@@ -2,6 +2,9 @@
 // The compile command names this folder last, so a real one comes first.
 #pragma once
 
+// Ahead of cfloat, which would keep it from defining INFINITY and NAN.
+#include <cmath>
+
 #include <cassert>
 #include <cctype>
 #include <cerrno>
@@ -10,7 +13,6 @@
 #include <cinttypes>
 #include <climits>
 #include <clocale>
-#include <cmath>
 #include <csetjmp>
 #include <csignal>
 #include <cstdarg>

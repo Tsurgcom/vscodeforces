@@ -39,7 +39,6 @@ const emptyPage = () => (isDark() ? 'data:text/html,<title>Codeforces</title><ht
 
 export class TabError extends Error {}
 export class TabClosed extends TabError {}
-class NoAnswer extends Error {}
 
 interface Reply {
   id?: number;
@@ -191,7 +190,6 @@ export class Tab {
   private nextId = 0;
   private readonly waiting = new Map<number, (reply: Reply) => void>();
   private closed = false;
-  private readonly watcher: vscode.Disposable;
 
   private constructor(
     private readonly tab: vscode.Tab,
@@ -202,25 +200,21 @@ export class Tab {
       const reply = JSON.parse(String(data)) as Reply;
       if (reply.id !== undefined) this.waiting.get(reply.id)?.(reply);
     };
-    socket.onclose = () => this.end();
-    // The debugger does not always notice that its tab is gone, and then keeps the connection.
-    this.watcher = vscode.window.tabGroups.onDidChangeTabs(({ closed }) => {
-      if (closed.includes(tab)) void this.checkClosed();
+    socket.onclose = () => {
+      this.closed = true;
+      watcher.dispose();
+      for (const answer of this.waiting.values()) answer({});
+    };
+    // The debugger keeps this connection when its tab is gone, and answers everything with an error.
+    const watcher = vscode.window.tabGroups.onDidChangeTabs(({ closed }) => {
+      if (closed.some(isBrowserTab)) void this.checkClosed();
     });
   }
 
-  private end() {
-    this.closed = true;
-    this.watcher.dispose();
-    for (const answer of this.waiting.values()) answer({});
-  }
-
-  /** A tab that moved to another group also counts as closed, but its page still answers. */
+  /** Asks the page itself: a tab that moves to another group is closed there and opened here. */
   private async checkClosed() {
-    const error = await this.send('Runtime.evaluate', { expression: '1' }, 2_000).catch(error => error);
-    if (!(error instanceof NoAnswer)) return;
-    this.end();
-    this.socket.close();
+    const { message } = await this.send('Runtime.evaluate', { expression: '1' }).catch((error: Error) => error);
+    if (/connection is closed|no answer/i.test(message ?? '')) this.socket.close();
   }
 
   static async connect(tab: vscode.Tab, session: vscode.DebugSession): Promise<Tab> {
@@ -241,11 +235,11 @@ export class Tab {
     throw new TabError('VS Code could not connect to its browser tab.');
   }
 
-  private async send(method: string, params: object = {}, patience = 10_000): Promise<any> {
+  private async send(method: string, params: object = {}): Promise<any> {
     if (this.closed) throw new TabClosed();
     const id = ++this.nextId;
-    const reply = await new Promise<Reply | undefined>(resolve => {
-      const timer = setTimeout(() => resolve(undefined), patience);
+    const reply = await new Promise<Reply>(resolve => {
+      const timer = setTimeout(() => resolve({ error: { message: `${method} got no answer` } }), 10_000);
       this.waiting.set(id, value => {
         clearTimeout(timer);
         resolve(value);
@@ -254,7 +248,6 @@ export class Tab {
     });
     this.waiting.delete(id);
     if (this.closed) throw new TabClosed();
-    if (!reply) throw new NoAnswer(`${method} got no answer`);
     if (reply.error) throw new Error(reply.error.message);
     return reply.result;
   }

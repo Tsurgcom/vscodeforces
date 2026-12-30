@@ -194,5 +194,7 @@ export type ContestMessage =
   | { type: 'open'; id: string }
   | { type: 'save'; ids: string[] }
   | { type: 'remove'; ids: string[] }
-  | { type: 'browse' }
+  | { type: 'start'; ids: string[] }
+  /** Opens problems on Codeforces, or the contest itself. */
+  | { type: 'browse'; ids?: string[] }
   | { type: 'reload' };

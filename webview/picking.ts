@@ -41,6 +41,11 @@ window.addEventListener('focus', () => document.activeElement === document.body 
 
 export const isRemoval = (event: KeyboardEvent) => event.key === 'Delete' || (isMac && event.metaKey && event.key === 'Backspace');
 
+const describe = (list: HTMLElement, picked: PickedProblems) => {
+  list.dataset.vscodeContext = JSON.stringify({ webviewSection: 'problems', preventDefaultContextMenuItems: true, ...picked });
+};
+const openAt = (list: HTMLElement, clientX: number, clientY: number) => list.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX, clientY }));
+
 /**
  * Gives VS Code what its context menu is about, for `contextmenu` events of a list. That is only worked out
  * now, because the selection may be thousands of rows. `about` gets the element that was clicked, or nothing
@@ -52,9 +57,16 @@ export function offerMenu(event: MouseEvent, about: (clicked?: Element) => Picke
   const list = event.currentTarget as HTMLElement;
   const isByKey = event.target === list && event.button !== 2;
   const picked = about(isByKey ? undefined : (event.target as Element));
-  if (picked) list.dataset.vscodeContext = JSON.stringify({ webviewSection: 'problems', preventDefaultContextMenuItems: true, ...picked });
+  if (picked) describe(list, picked);
   if (picked && !isByKey) return;
   event.preventDefault();
   const row = picked && current()?.getBoundingClientRect();
-  if (row) list.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: row.left + 30, clientY: row.bottom }));
+  if (row) openAt(list, row.left + 30, row.bottom);
+}
+
+/** Opens the same menu below a button. */
+export function openMenu(list: HTMLElement, picked: PickedProblems, button: Element) {
+  const { left, bottom } = button.getBoundingClientRect();
+  describe(list, picked);
+  openAt(list, left, bottom + 2);
 }

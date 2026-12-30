@@ -1115,8 +1115,10 @@ export class Studio implements vscode.Disposable {
         return this.toggleSaved(message.ids);
       case 'remove':
         return this.remove(message.ids);
+      case 'start':
+        return this.startAll(message.ids);
       case 'browse':
-        return this.showPage(contestUrl(id));
+        return message.ids ? this.browse(message.ids) : this.showPage(contestUrl(id));
       case 'reload':
         return this.loadRecord(id);
     }

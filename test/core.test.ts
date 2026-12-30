@@ -171,6 +171,13 @@ const node = (code: string) => [process.execPath, '-e', code];
 const outcome = (code: string, expected = '', limit = 5000, signal?: AbortSignal) =>
   runTest(node(code), { input: '1\n', expected }, folder, limit, signal);
 
+test('programs run with a big stack and leave no core dumps', { skip: process.platform !== 'linux' }, async () => {
+  const limits = await outcome('process.stdout.write(require("fs").readFileSync("/proc/self/limits", "utf8"))');
+  assert.match(limits.stdout, /^Max stack size +268435456 /m);
+  // 0 where prlimit is missing.
+  assert.match(limits.stdout, /^Max core file size +[01] /m);
+});
+
 test('outcomes', async () => {
   assert.equal((await outcome('console.log(7)', '7')).outcome, 'passed');
   assert.equal((await outcome('console.log(8)', '7')).outcome, 'wrong');

@@ -14,7 +14,6 @@ import {
   parseContestId,
   parseProblemRef,
   problemId,
-  problemTitle,
   problemUrl,
   slugify,
 } from './model';
@@ -24,19 +23,18 @@ export const FOLDER = '.codeforces';
 export const QUESTION = '.problem';
 /** Stands for a whole contest. Opening it shows what is solved. Holds the address. */
 const CONTEST = '.contest';
-const CONTEST_FILE = `All problems${CONTEST}`;
 const NAME = /^([A-Z0-9]+)\.json$/;
 
 let counter = 0;
 export const newTestId = () => `${Date.now().toString(36)}${(counter++).toString(36)}`;
 
 /** What comes from Codeforces. All of it can be downloaded again. */
-interface Downloaded extends Omit<Problem, 'tests' | 'source' | 'notes' | 'openedAt'> {
+interface Downloaded extends Omit<Problem, 'tests' | 'source' | 'notes' | 'openedAt' | 'namelessFile'> {
   samples: Omit<TestCase, 'sample'>[];
 }
 
 /** What only the user has. */
-interface Own extends Pick<Problem, 'name' | 'source' | 'openedAt' | 'notes'> {
+interface Own extends Pick<Problem, 'name' | 'source' | 'openedAt' | 'notes' | 'namelessFile'> {
   tests: Omit<TestCase, 'sample'>[];
 }
 
@@ -47,6 +45,14 @@ export interface ContestRecord {
   over: boolean;
   problems: ApiProblem[];
 }
+
+/** Patterns for the names of new files, without their extensions. Files that are there keep their names. */
+export interface FileNames {
+  question: string;
+  contest: string;
+}
+
+const DEFAULT_NAMES: FileNames = { question: '${index}. ${name}', contest: '' };
 
 interface Question {
   path: string;
@@ -109,7 +115,7 @@ const read = (path: string) => readFile(path, 'utf8').catch(() => undefined);
  *     2301 Codeforces Round 1053/
  *       C.py                         the solution
  *       C. Big XOR.problem           the question: its address and the user's notes
- *       All problems.contest         the contest: its address
+ *       .contest                     the contest: its address
  *     .codeforces/cache/2301/C.html  the statement
  *     .codeforces/cache/2301/C.json  name, limits and samples
  *     .codeforces/cache/2301/contest.json  the list of its problems
@@ -132,13 +138,17 @@ export class Store {
   /** Problems whose notes are on their way to the file. */
   private readonly noting = new Map<string, symbol>();
 
-  private constructor(readonly root: string) {
+  private constructor(
+    readonly root: string,
+    private readonly names: () => FileNames,
+  ) {
     this.folder = join(root, FOLDER);
     this.realRoot = root;
   }
 
-  static async open(root: string): Promise<Store> {
-    const store = new Store(root);
+  /** `names` is asked whenever a file is made. */
+  static async open(root: string, names = () => DEFAULT_NAMES): Promise<Store> {
+    const store = new Store(root, names);
     store.realRoot = await realpath(root).catch(() => root);
     await store.reload();
     return store;
@@ -188,7 +198,7 @@ export class Store {
     // A damaged file counts as a missing one.
     if (!downloaded && !own) return undefined;
     const id = problemId(ref);
-    const { samples = [], source: _, editorial, ...facts }: Partial<Downloaded & Own> = downloaded ?? {};
+    const { samples = [], source: _, namelessFile: __, editorial, ...facts }: Partial<Downloaded & Own> = downloaded ?? {};
     // Files at this path get opened, run, submitted and removed, so it must not lead out of the folder.
     const source = typeof own?.source === 'string' && this.relative(join(this.root, own.source)) !== undefined ? own.source : undefined;
     const problem: Problem = {
@@ -201,6 +211,7 @@ export class Store {
       ...(/^https?:\/\//.test(editorial ?? '') && { editorial }),
       ...(own?.openedAt && { openedAt: own.openedAt }),
       ...(own?.notes && { notes: own.notes }),
+      ...(own?.namelessFile && { namelessFile: own.namelessFile }),
       tests: [...samples.map(test => ({ ...test, sample: true })), ...(own?.tests ?? []).map(test => ({ ...test, sample: false }))],
     };
     if (problem.source) problem.notes = (await this.findQuestion(problem, questionsIn))?.notes;
@@ -229,17 +240,17 @@ export class Store {
   async findQuestion(problem: Problem, questionsIn = (folder: string) => this.questionsIn(folder)): Promise<Question | undefined> {
     if (!problem.source) return undefined;
     const all = await questionsIn(dirname(this.sourcePath(problem)!));
-    const named = `${fileName(problemTitle(problem))}${QUESTION}`;
+    const named = `${questionName(this.names().question, problem)}${QUESTION}`;
     return all.find(({ ref }) => ref && problemId(ref) === problem.id) ?? all.find(({ ref, path }) => !ref && basename(path) === named);
   }
 
-  /** Where the question goes, unless another problem of that name is there already. */
+  /** Where the question goes, unless a file of that name is there already. */
   private async newQuestionPath(problem: Problem) {
     const folder = dirname(this.sourcePath(problem)!);
-    const title = fileName(problemTitle(problem));
+    const title = questionName(this.names().question, problem);
     const path = join(folder, `${title}${QUESTION}`);
-    const { ref } = parseQuestion((await read(path)) ?? '');
-    return ref && problemId(ref) !== problem.id ? join(folder, `${title} (${problem.id})${QUESTION}`) : path;
+    const { ref } = parseQuestion((await read(path)) ?? problemUrl(problem));
+    return ref && problemId(ref) === problem.id ? path : join(folder, `${title} (${problem.id})${QUESTION}`);
   }
 
   /**
@@ -295,8 +306,9 @@ export class Store {
   }
 
   /** Puts a file for the whole contest beside its solutions, unless there is one. */
-  async saveContest(problem: Problem) {
-    const path = join(dirname(this.sourcePath(problem)!), CONTEST_FILE);
+  async saveContest(problem: Problem, contestName = problem.contestName) {
+    const name = contestFileName(this.names().contest, { ...problem, contestName });
+    const path = join(dirname(this.sourcePath(problem)!), `${name}${CONTEST}`);
     if (await this.findContest(problem.contestId)) return;
     await writeFile(path, `${contestUrl(problem.contestId)}\n`, { flag: 'wx' }).catch(error => {
       if (error.code !== 'EEXIST') throw error;
@@ -452,7 +464,7 @@ export class Store {
 
   /** The file was made before the name of the problem was known. */
   private isUnnamed({ path }: Question, problem: Problem) {
-    return basename(path) === `${problem.index}${QUESTION}` && problem.name !== problem.id;
+    return basename(path) === problem.namelessFile && problem.name !== problem.id;
   }
 
   /** Writes the question and the notes below it. */
@@ -464,7 +476,9 @@ export class Store {
     try {
       await this.inTurn(async () => {
         const old = await this.findQuestion(problem);
-        const path = !old || this.isUnnamed(old, problem) ? await this.newQuestionPath(problem) : old.path;
+        const isNew = !old || this.isUnnamed(old, problem);
+        const path = isNew ? await this.newQuestionPath(problem) : old.path;
+        if (isNew) problem.namelessFile = problem.name === problem.id ? basename(path) : undefined;
         const content = questionText(old?.address ?? problemUrl(problem), problem.notes);
         if (path !== old?.path || content !== (await read(path))) await replaceFile(path, content);
         if (old && path !== old.path) await rm(old.path, { force: true });
@@ -477,9 +491,9 @@ export class Store {
   async save(problem: Problem) {
     this.touch(problem.id);
     this.keep(problem);
-    const { source, openedAt, notes, tests, ...facts } = problem;
+    const { source, openedAt, notes, namelessFile, tests, ...facts } = problem;
     const samples = tests.filter(test => test.sample).map(unmarked);
-    const own: Own = { name: problem.name, source, openedAt, notes: source ? undefined : notes, tests: tests.filter(test => !test.sample).map(unmarked) };
+    const own: Own = { name: problem.name, source, openedAt, notes: source ? undefined : notes, namelessFile, tests: tests.filter(test => !test.sample).map(unmarked) };
     const downloaded: Downloaded = { ...facts, samples };
     const isUsed = Boolean(source || openedAt || own.notes || own.tests.length);
     const path = this.path('tests', problem);
@@ -573,19 +587,31 @@ export class Store {
 
 /** Fills in the file pattern. The result always stays inside the solutions folder. */
 export function sourceFor(pattern: string, problem: Problem, extension: string): string {
+  const parts = fill(pattern, problem).split(/[\\/]+/).map(usable).filter(part => part && part !== '.' && part !== '..');
+  return (parts.length ? parts.join('/') : problem.id) + extension;
+}
+
+/** The name of a question file. While the problem's name is unknown, only the rest of the pattern is left. */
+export const questionName = (pattern: string, problem: Problem) => usable(fileName(fill(pattern, problem))) || fileName(fill(DEFAULT_NAMES.question, problem));
+
+/** The name of a contest file. It may be empty, for a file called `.contest`. */
+export const contestFileName = (pattern: string, problem: Problem) => usable(fileName(fill(pattern, problem)));
+
+function fill(pattern: string, problem: Problem) {
   const values: Record<string, string> = {
     contest: String(problem.contestId),
     contestName: fileName(problem.contestName ?? ''),
     index: problem.index,
+    name: problem.name === problem.id ? '' : fileName(problem.name),
     slug: slugify(problem.name) || problem.index.toLowerCase(),
     rating: String(problem.rating ?? 'unrated'),
+    solution: stem(problem.source ?? '').split('/').at(-1)!,
   };
-  const filled = pattern.replace(/\$\{(\w+)\}/g, (all, name) => values[name] ?? all);
-  // Windows keeps some names for devices, whatever comes after the dot.
-  const usable = (part: string) => part.trim().replace(/^(con|prn|aux|nul|com\d|lpt\d)(?=\.|$)/i, '$1_');
-  const parts = filled.split(/[\\/]+/).map(usable).filter(part => part && part !== '.' && part !== '..');
-  return (parts.length ? parts.join('/') : problem.id) + extension;
+  return pattern.replace(/\$\{(\w+)\}/g, (all, name) => values[name] ?? all);
 }
+
+/** Windows keeps some names for devices, whatever comes after the dot. */
+const usable = (part: string) => part.trim().replace(/^(con|prn|aux|nul|com\d|lpt\d)(?=\.|$)/i, '$1_');
 
 /** Whether a file pattern gives every contest a folder of its own. */
 export const isByContest = (pattern: string) => /\$\{contest(Name)?\}.*[\\/]/.test(pattern) && !/\$\{(index|slug|rating)\}.*[\\/]/.test(pattern);

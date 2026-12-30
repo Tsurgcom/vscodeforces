@@ -143,6 +143,7 @@ function App({ catalog, state }: { catalog: CatalogData; state: ProblemsState })
   const [closed, setClosed] = useState<SectionId[]>(vscode.getState()?.closed ?? []);
   const [showFilters, setShowFilters] = useState(false);
   const list = useRef<HTMLDivElement>(null);
+  const box = useRef<HTMLInputElement>(null);
 
   const change = (part: Partial<Filters>) => {
     const next = { ...filters, ...part };
@@ -173,6 +174,7 @@ function App({ catalog, state }: { catalog: CatalogData; state: ProblemsState })
     <>
       <div class="search">
         <input
+          ref={box}
           type="text"
           aria-label="Search problems"
           placeholder="Search problems"
@@ -186,7 +188,19 @@ function App({ catalog, state }: { catalog: CatalogData; state: ProblemsState })
             e.preventDefault();
           }}
         />
-        <IconButton icon={filtered ? 'filter-filled' : 'filter'} label="Filter" pressed={showFilters} onClick={() => setShowFilters(!showFilters)} />
+        <div class="in-box">
+          {text && (
+            <IconButton
+              icon="close"
+              label="Clear"
+              onClick={() => {
+                change({ text: '' });
+                box.current?.focus();
+              }}
+            />
+          )}
+          <IconButton icon={filtered ? 'filter-filled' : 'filter'} label="Filter" pressed={showFilters} onClick={() => setShowFilters(!showFilters)} />
+        </div>
       </div>
       {showFilters && <FilterForm filters={filters} tags={catalog.tags} onChange={change} />}
       {state.error && <p class="error" role="alert">{state.error}</p>}
@@ -195,8 +209,10 @@ function App({ catalog, state }: { catalog: CatalogData; state: ProblemsState })
           <span role="status">
             {rows.length.toLocaleString()} {rows.length === 1 ? 'problem' : 'problems'}
           </span>
-          {rows.length > 1 && <button class="link" onClick={openRandom}>Open random</button>}
-          <button class="link" onClick={() => change(DEFAULTS)}>Clear</button>
+          <div>
+            {rows.length > 1 && <button class="link" onClick={openRandom}>Open random</button>}
+            {filtered && <button class="link" onClick={() => change({ ...DEFAULTS, text })}>Clear filters</button>}
+          </div>
         </div>
       )}
       {!catalog.rows.length && !state.error && <p class="empty">{state.loading ? 'Loading problems…' : 'No problems loaded.'}</p>}

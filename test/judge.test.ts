@@ -82,7 +82,8 @@ test('a checker that breaks is never a wrong answer', async () => {
     exception: 'x = [][0]',
     syntax: 'if:',
     testlibFail: 'import sys; print("FAIL no answer", file=sys.stderr); sys.exit(3)',
-    signal: 'import faulthandler; faulthandler._sigsegv()',
+    // There are no signals on Windows. Elsewhere, faulthandler would undo the limit that keeps the desktop from reporting the crash.
+    signal: process.platform === 'win32' ? 'import faulthandler; faulthandler._sigsegv()' : 'import os, signal; os.kill(os.getpid(), signal.SIGSEGV)',
   };
   for (const [name, source] of Object.entries(broken)) {
     const result = await judgeOutput(`${name}.py`, source, '1');

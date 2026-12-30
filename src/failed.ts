@@ -1,14 +1,14 @@
-import type { JudgedAnswer, JudgedTest } from './protocol';
+import type { JudgedAnswer, JudgedQuestion } from './protocol';
 import { type Account, arrive, PageError, SETTLE_MS, type Visit } from './session';
 
 const ANSWER_MS = 30_000;
 const pause = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 
-/** Gets to the page of a submission and reads the test it failed, or nothing if Codeforces does not show it. */
-export async function readFailedTest(visit: Visit, url: string, submissionId: number, number: number, account: Account, pollMs = 150): Promise<JudgedTest | undefined> {
+/** Gets to the page of a submission and reads its tests, or nothing if Codeforces does not show them. */
+export async function readJudged(visit: Visit, url: string, question: JudgedQuestion, account: Account, pollMs = 150): Promise<JudgedAnswer | undefined> {
   await arrive(visit, url, account, false, pollMs);
   const { pathname } = new URL(url);
-  const ask = `CodeforcesPage.judged(${JSON.stringify({ submissionId, number })})`;
+  const ask = `CodeforcesPage.judged(${JSON.stringify(question)})`;
   const deadline = Date.now() + ANSWER_MS;
   let wentBack = false;
   let lostSince: number | undefined;
@@ -23,7 +23,7 @@ export async function readFailedTest(visit: Visit, url: string, submissionId: nu
         if (error instanceof PageError) throw error;
         return undefined;
       });
-      if (answer && !answer.waiting) return answer.test;
+      if (answer && !answer.waiting) return answer;
     } else {
       // Signing in can lead somewhere else. So does a submission one may not look at, every time.
       lostSince ??= Date.now();

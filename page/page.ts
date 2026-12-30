@@ -6,7 +6,7 @@ import type { PageForm, PageState } from '../src/session';
 import type { ImportedProblem } from '../src/model';
 import { isSubmitPathOf, pictureSource } from '../src/address';
 import { pickEditorial } from '../src/editorial';
-import { type JudgedAnswer, type JudgedTest, testFrom } from '../src/protocol';
+import { type JudgedAnswer, type JudgedQuestion, type JudgedTest, testsFrom } from '../src/protocol';
 
 /** Marks a page whose form was sent. The next page starts without it. */
 const SENT = '__codeforcesStudioSent';
@@ -244,28 +244,29 @@ export function fill({ contestId, index, code, submitAs }: PageForm): { language
   return { language: option?.text.trim(), exact };
 }
 
-/** How asking for the tests of a submission is going. Kept on the page between calls. */
+/** How asking about a submission is going. Kept on the page between calls. */
 const ASKED = '__codeforcesStudioTests';
-type Asked = { protocol?: Record<string, unknown>; failed?: boolean; clicked?: number };
+type Asked = { answer?: unknown; failed?: boolean; clicked?: number };
 const CLICK_MS = 8_000;
 
 /**
- * The test that a submission failed, on the page of that submission. Asks Codeforces
- * for it the way the page does when one clicks to see test details. Call until it stops waiting.
+ * The tests of a submission, on its page. Asks Codeforces for them the way the page
+ * does when one clicks to see test details. Call until it stops waiting.
  */
-export function judged({ submissionId, number }: { submissionId: number; number: number }): JudgedAnswer {
+export function judged({ submissionId, number, compiler }: JudgedQuestion): JudgedAnswer {
   const store = window as { [ASKED]?: Asked };
-  const shown = shownTest(number);
-  if (shown) return { waiting: false, test: shown };
   const asked = store[ASKED];
   if (!asked) {
     store[ASKED] = {};
-    void askForTests(submissionId).then(answer => (store[ASKED] = answer));
+    void ask(compiler ? '/data/judgeProtocol' : '/data/submitSource', submissionId).then(answer => (store[ASKED] = answer));
     return { waiting: true };
   }
-  if (asked.protocol) return { waiting: false, test: testFrom(asked.protocol, number) };
-  if (!asked.failed) return { waiting: true };
+  if (compiler) return { waiting: !asked.failed && asked.answer === undefined, compiler: typeof asked.answer === 'string' ? asked.answer : undefined };
+  if (asked.answer && typeof asked.answer === 'object') return { waiting: false, tests: testsFrom(asked.answer as Record<string, unknown>) };
+  if (!asked.failed) return { waiting: asked.answer === undefined };
   // Codeforces may have changed how that works. Its own link would still do it.
+  const tests = shownTests(number);
+  if (number ? tests.some(test => test.number === number) : tests.length) return { waiting: false, tests };
   if (!asked.clicked) {
     const link = document.querySelector<HTMLElement>('.click-to-view-tests');
     if (!link) return { waiting: false };
@@ -275,35 +276,35 @@ export function judged({ submissionId, number }: { submissionId: number; number:
   return { waiting: Date.now() - asked.clicked < CLICK_MS };
 }
 
-async function askForTests(submissionId: number): Promise<Asked> {
+async function ask(path: string, submissionId: number): Promise<Asked> {
   const token =
     document.querySelector('meta[name="X-Csrf-Token"]')?.getAttribute('content') ||
     document.querySelector('.csrf-token[data-csrf]')?.getAttribute('data-csrf') ||
     document.querySelector<HTMLInputElement>('input[name="csrf_token"]')?.value;
   try {
-    const response = await fetch('/data/submitSource', {
+    const response = await fetch(path, {
       method: 'POST',
       headers: { 'X-Requested-With': 'XMLHttpRequest', ...(token && { 'X-Csrf-Token': token }) },
       body: new URLSearchParams({ submissionId: String(submissionId), ...(token && { csrf_token: token }) }),
     });
-    const protocol = (await response.json()) as Record<string, unknown> | null;
-    if (response.ok && protocol && typeof protocol === 'object') return { protocol };
+    const answer = (await response.json()) as unknown;
+    if (response.ok && answer) return { answer };
   } catch {
     // Not reached, or an answer that is not data.
   }
   return { failed: true };
 }
 
-/** A test whose details are on the page already. Parts that Codeforces left out are hidden, not absent. */
-function shownTest(number: number): JudgedTest | undefined {
+/** Tests whose details are on the page already. Parts that Codeforces left out are hidden, not absent. */
+function shownTests(failed: number | undefined): JudgedTest[] {
   const visible = (element: Element) => getComputedStyle(element).display !== 'none';
-  const box = [...document.querySelectorAll('.tests-placeholder .roundbox')].find(
-    box => visible(box) && Number(/\d+/.exec(box.querySelector('.test')?.textContent ?? '')?.[0]) === number,
-  );
-  if (!box) return undefined;
-  const part = (name: string) => {
-    const text = box.querySelector(`pre.${name}`);
-    return text && visible(text.closest('.file') ?? text) ? text.textContent! : undefined;
-  };
-  return { number, input: part('input'), answer: part('answer'), comment: part('checkerComment') };
+  return [...document.querySelectorAll('.tests-placeholder .roundbox')].filter(visible).flatMap(box => {
+    const number = Number(/\d+/.exec(box.querySelector('.test')?.textContent ?? '')?.[0]);
+    if (!number) return [];
+    const part = (name: string) => {
+      const text = box.querySelector(`pre.${name}`);
+      return text && visible(text.closest('.file') ?? text) ? text.textContent! : undefined;
+    };
+    return { number, passed: number !== failed, input: part('input'), answer: part('answer'), output: part('output'), comment: part('checkerComment') };
+  });
 }

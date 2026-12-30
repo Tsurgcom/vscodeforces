@@ -6,7 +6,7 @@ Find [Codeforces](https://codeforces.com) problems, test your solutions and subm
 
 - Search the problemset, or pick from suggestions based on what you have solved
 - Run the samples and your own tests with `Ctrl+Alt+T`
-- Submit with `Ctrl+Alt+S` and see the verdict in the sidebar
+- Submit with `Ctrl+Alt+S`, follow the verdict live and see the test that failed
 - See what you have solved in a contest, and load its problems as it starts
 - Debug a test, stress test, or write a checker or judge
 

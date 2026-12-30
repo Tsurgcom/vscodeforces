@@ -105,14 +105,26 @@ export class Catalog {
     return { progress, loading: this.busy > 0, error: this.error };
   }
 
-  /** Reads the saved problem list, without going online. Resolves to the time it was fetched. */
-  restore(): Promise<number> {
+  /** Reads the saved problem list and progress, without going online. Resolves to the time the list was fetched. */
+  async restore(): Promise<number> {
     this.restored ??= readJson<{ at: number; problems: CatalogProblem[] }>(this.file).then(saved => {
       if (!Array.isArray(saved?.problems)) return 0;
       if (!this.byId.size) this.setProblems(saved.problems);
       return saved.at;
     });
+    await this.adopt();
     return this.restored;
+  }
+
+  /** Makes the saved progress of the current handle the one that is shown and added to. */
+  private async adopt() {
+    const handle = this.handle();
+    if (!handle || same(this.current.handle, handle)) return;
+    const saved = await readJson<Progress>(this.progressFile(handle));
+    // Someone else may have been faster, or the user may have switched.
+    if (same(this.current.handle, handle) || !same(this.handle(), handle)) return;
+    this.current = saved?.version === 3 ? { ...saved, handle } : emptyProgress(handle);
+    this.events.onChange();
   }
 
   async load(force = false) {
@@ -136,11 +148,8 @@ export class Catalog {
     if (!force && same(this.current.handle, handle) && isRecent(this.syncedAt, PROGRESS_AGE)) return;
     await this.track(async () => {
       const file = this.progressFile(handle);
-      if (!same(this.current.handle, handle)) {
-        const saved = await readJson<Progress>(file);
-        this.current = saved?.version === 3 ? { ...saved, handle } : emptyProgress(handle);
-        this.events.onChange();
-      }
+      await this.adopt();
+      if (!same(this.current.handle, handle)) return;
       const progress = this.current;
       this.syncedAt = Date.now();
       try {
@@ -164,8 +173,12 @@ export class Catalog {
 
   /** Counts one submission right away, ahead of the next sync. */
   add(submission: ApiSubmission) {
-    this.count(this.progress, [submission]);
-    this.events.onChange();
+    const count = () => {
+      this.count(this.progress, [submission]);
+      this.events.onChange();
+    };
+    if (same(this.current.handle, this.handle())) count();
+    else void this.adopt().then(count);
   }
 
   /** Brings in what was sent in the last minutes, on the site or from another window. For use during a round. */

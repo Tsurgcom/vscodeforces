@@ -37,7 +37,15 @@ html { scrollbar-gutter: stable; }
 .page { max-width: 780px; margin: 0 auto; padding: 14px clamp(16px, 5vw, 40px) 64px; }
 .top { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 10px 16px; }
 .names { flex: 1 1 14em; min-width: 0; }
-.actions { display: flex; gap: 6px; }
+.side { max-width: 100%; }
+.actions { display: flex; justify-content: flex-end; gap: 6px; }
+/* As high as the line it is beside, whether there is something to tell or not. */
+.latest { display: flex; justify-content: flex-end; min-height: 1.4em; margin-top: 6px; }
+.submission { display: flex; align-items: center; gap: 6px; min-width: 0; color: var(--muted); }
+.submission.accepted { color: var(--good-text); }
+.submission.rejected { color: var(--bad-text); }
+.bar .submission { flex: none; padding: 0 4px; visibility: hidden; }
+.bar.scrolled .submission { visibility: visible; }
 /* As wide while the tests run, so that the other button stays where it is. */
 .actions .primary { min-width: 86px; }
 .facts { margin: 6px 0 0; color: var(--muted); }
@@ -105,6 +113,12 @@ html { scrollbar-gutter: stable; }
 .verdict { display: flex; flex: 1; align-items: center; gap: 6px; min-width: 0; }
 .verdict.good { color: var(--good-text); }
 .bad { color: var(--bad-text); }
+.failure { display: flex; flex-wrap: wrap; margin: 14px 0 20px; }
+.failure .sample-head { flex: 1 0 100%; }
+.failure .pane { flex: 1 1 220px; }
+.failure .pane.wide { flex-basis: 100%; }
+.failure .wide pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+.failure > pre { flex: 1 1 100%; min-width: 0; white-space: pre-wrap; }
 .samples-tools { display: flex; align-items: center; gap: 12px; font-size: var(--vscode-font-size, 13px); font-weight: normal; }
 .pane { min-width: 0; }
 .pane:only-of-type { grid-column: 1 / -1; }

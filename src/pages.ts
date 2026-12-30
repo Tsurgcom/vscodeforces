@@ -2,8 +2,8 @@ import { readFile } from 'node:fs/promises';
 import * as vscode from 'vscode';
 import { UNREACHABLE } from './api';
 import { type Account, arrive, HOME, NeedsCheck, type OnCheck, PageError, type PageForm, type PageState, isFormAt, leave, orFailure, send, SETTLE_MS, signInUrl } from './session';
-import { readFailedTest } from './failed';
-import type { JudgedTest } from './protocol';
+import { readJudged } from './failed';
+import type { JudgedAnswer, JudgedQuestion } from './protocol';
 import { settings } from './settings';
 import { type Opening, type Places, type Tab, TabClosed, TabError, Tabs } from './tab';
 
@@ -144,11 +144,11 @@ export class Pages implements vscode.Disposable {
     }
   }
 
-  /** The test a submission failed, from its page. Never comes to the front, and gives up instead. */
-  async failedTest(url: string, submissionId: number, number: number, account: Account): Promise<JudgedTest | undefined> {
+  /** The tests of a submission, from its page. Never comes to the front, and gives up instead. */
+  async judged(url: string, question: JudgedQuestion, account: Account): Promise<JudgedAnswer | undefined> {
     const page = await this.open(url, { isForm: true });
     try {
-      return await readFailedTest(page, url, submissionId, number, account);
+      return await readJudged(page, url, question, account);
     } finally {
       await page.close();
     }

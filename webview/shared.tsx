@@ -1,5 +1,5 @@
 import type { ComponentChildren } from 'preact';
-import type { Outcome, TestResult } from '../src/model';
+import type { Outcome, SubmissionState, TestResult } from '../src/model';
 
 interface VsCodeApi<Message> {
   postMessage(message: Message): void;
@@ -28,6 +28,14 @@ export const isFailure = (result?: TestResult) =>
 export const seconds = (ms: number) => (ms < 1000 ? `${ms} ms` : `${(ms / 1000).toFixed(ms % 1000 ? 1 : 0)} s`);
 
 /** Spelled out, for reading. */
+export const SUBMISSION_ICONS: Record<SubmissionState['phase'], string> = {
+  waiting: 'browser',
+  judging: 'loading',
+  accepted: 'pass-filled',
+  rejected: 'error',
+  'gave-up': 'question',
+};
+
 export const inSeconds = (ms: number) => `${ms / 1000} ${ms === 1000 ? 'second' : 'seconds'}`;
 
 const TIERS: [number, string][] = [

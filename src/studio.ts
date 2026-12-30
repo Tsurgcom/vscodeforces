@@ -45,7 +45,7 @@ import { Outgoing } from './outgoing';
 import { NeedsPerson, PageClosed, PageError, type PageState, Pages, explain } from './pages';
 import { ReviewList } from './review';
 import { describeProblem } from './rounds';
-import { bringBack } from './protocol';
+import { type Brought, type JudgeTests, bringBack } from './protocol';
 import { CompileError, build, runAll, runTest } from './runner';
 import { changeSetting, settings } from './settings';
 import { resized, within } from './values';
@@ -860,6 +860,7 @@ export class Studio implements vscode.Disposable {
       next: neighbour(1),
       textSize: this.textSize / 100,
       filterTags: this.filterTags,
+      submission: this.submissions.get(problem.id),
     };
   }
 
@@ -890,6 +891,11 @@ export class Studio implements vscode.Disposable {
       case 'filter':
         await vscode.commands.executeCommand('codeforces.problems.focus', { preserveFocus: true });
         return this.problemsView.send({ type: 'filter', tag: message.tag, on: message.on });
+      case 'hide-failure': {
+        const state = this.submissions.get(problem.id);
+        if (state) this.submissions.set(problem.id, { ...state, failure: undefined });
+        return this.refresh();
+      }
       case 'notes': {
         // Sent after a pause, when another problem may already be on show.
         const target = this.store?.get(message.id);
@@ -1158,7 +1164,7 @@ export class Studio implements vscode.Disposable {
           tries: this.catalog.tries(ref),
           started: Boolean(this.store?.get(problemId(ref))?.source),
           abandoned: Boolean(this.store?.get(problemId(ref))?.abandoned),
-          judging: this.judgingText(problemId(ref)),
+          submission: this.submissions.get(problemId(ref)),
           saved: this.library.isSaved(problemId(ref)),
         };
       }),
@@ -2786,15 +2792,18 @@ export class Studio implements vscode.Disposable {
       if (state.phase === 'accepted') void vscode.window.showInformationMessage(plain(`${state.text}: ${name}`));
       else void vscode.window.showWarningMessage(plain(`${state.text}: ${name}`));
     }
-    const number = settings().get('addFailedTests', true) ? failedTest(submission) : undefined;
-    if (number && handle) void this.fetchFailedTest(state.problemId, submission.id, number, handle);
+    if (handle) void this.fetchTests(state.problemId, submission, handle);
   }
 
   /**
-   * Adds the test a submission failed to the problem's own tests. The verdict is out
-   * already, so when this does not work out there is nothing to report.
+   * Gets what Codeforces tells about a submission: what went wrong, to show it, and its tests, to
+   * add them. The verdict is out already, so when this does not work out there is nothing to report.
    */
-  private async fetchFailedTest(id: string, submissionId: number, number: number, handle: string) {
+  private async fetchTests(id: string, submission: ApiSubmission, handle: string) {
+    const which = settings().get<JudgeTests>('addJudgeTests', 'all');
+    const number = failedTest(submission);
+    const compiler = submission.verdict === 'COMPILATION_ERROR';
+    if (!number && !compiler && !(submission.verdict === 'OK' && which === 'all')) return;
     const account: Account = {
       handle,
       // Only what is saved, and only for the account in use: this is no reason to ask, or to switch.
@@ -2804,21 +2813,22 @@ export class Studio implements vscode.Disposable {
       const contestId = this.find(id)?.contestId;
       if (!contestId) return;
       // Codeforces shows no tests before the end of a round.
-      if (!isGym(contestId) && !isOver(await this.contests.find(contestId))) return;
-      const judged = await this.pages.failedTest(`${contestUrl(contestId)}/submission/${submissionId}`, submissionId, number, account);
-      if (!judged) return;
-      const note = await this.exclusively(async () => {
+      if (!compiler && !isGym(contestId) && !isOver(await this.contests.find(contestId))) return;
+      const answer = await this.pages.judged(`${contestUrl(contestId)}/submission/${submission.id}`, { submissionId: submission.id, number, compiler }, account);
+      if (!answer) return;
+      const { note, failure } = await this.exclusively(async (): Promise<Partial<Brought>> => {
+        if (answer.compiler?.trim()) return { failure: { comment: answer.compiler.trim() } };
         const problem = this.find(id);
-        if (!problem) return undefined;
-        const { test, note } = bringBack(problem.tests, judged, problem.interactive);
-        if (test) {
-          problem.tests.push({ id: newTestId(), ...test });
+        if (!problem) return {};
+        const brought = bringBack(problem.tests, answer.tests ?? [], { failed: number, which, interactive: problem.interactive });
+        if (brought.tests.length) {
+          problem.tests.push(...brought.tests.map(test => ({ id: newTestId(), ...test })));
           await this.storeOf(problem).save(problem);
         }
-        return note;
+        return brought;
       });
       const state = this.submissions.get(id);
-      if (note && state?.submissionId === submissionId) this.submissions.set(id, { ...state, note });
+      if (state?.submissionId === submission.id) this.submissions.set(id, { ...state, note, failure });
       this.refresh();
     } catch (error) {
       if (!(error instanceof PageError)) console.error(error);

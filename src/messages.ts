@@ -146,6 +146,7 @@ export interface StatementContext {
   textSize: number;
   /** The tags that the problem list is filtered by. */
   filterTags: string[];
+  submission?: SubmissionState;
 }
 
 export interface StatementState extends StatementContext {
@@ -172,6 +173,7 @@ export type StatementMessage =
   /** Runs one test, or all of them. */
   | { type: 'run'; id?: string }
   | { type: 'submit' }
+  | { type: 'hide-failure' }
   | FilterChange
   /** `base` is what the notes were before, as far as the page knows. */
   | { type: 'notes'; id: string; text: string; base: string };
@@ -189,8 +191,8 @@ export interface ContestRow {
   /** There is a solution file. */
   started: boolean;
   abandoned: boolean;
-  /** How it is going with a submission that has no verdict yet. */
-  judging?: string;
+  /** How the last submission since VS Code started is going, or went. */
+  submission?: SubmissionState;
   saved: boolean;
 }
 

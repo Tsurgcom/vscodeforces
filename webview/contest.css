@@ -32,6 +32,7 @@ tr:hover .check, .choosing .check, .list:focus-visible .current .check { opacity
 .state.tried { color: var(--warn); }
 .name { overflow: hidden; width: 100%; max-width: 0; text-overflow: ellipsis; }
 .progress { color: var(--muted); }
+.progress.bad, .state.bad { color: var(--bad-text); }
 .star { width: 1px; padding: 0; }
 .star .icon-button { display: grid; color: inherit; }
 .star:not(.saved) .icon-button { opacity: 0; }
@@ -40,4 +41,4 @@ tr:hover .star .icon-button, .star:focus-within .icon-button, .list:focus .curre
 .failed { display: grid; gap: 12px; justify-items: start; margin-top: 18px; color: var(--muted); }
 
 /* Names matter most. The icon still tells how it went. */
-@media (max-width: 480px) { .progress { display: none; } }
+@media (max-width: 480px) { .progress:not(.live) { display: none; } }

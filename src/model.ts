@@ -190,9 +190,23 @@ export interface SubmissionState {
   text: string;
   submissionId?: number;
   detail?: string;
-  /** What became known about the failed test after the verdict. */
+  /** What became of the tests of the submission. */
   note?: string;
+  failure?: Failure;
 }
+
+/** The test that a submission failed, as far as Codeforces shows it, or why it did not compile. */
+export interface Failure {
+  number?: number;
+  input?: string;
+  expected?: string;
+  output?: string;
+  /** What the checker or the compiler said. */
+  comment?: string;
+}
+
+/** Whether two inputs are the same but for white space. */
+export const sameInput = (a: string, b: string) => a.trim().replace(/\s+/g, ' ') === b.trim().replace(/\s+/g, ' ');
 
 /** Problems at or above this number come from the gym. */
 const GYM_START = 100000;

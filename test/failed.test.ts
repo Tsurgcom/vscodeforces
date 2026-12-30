@@ -5,9 +5,9 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { type ApiSubmission, failedTest } from '../src/api';
 import { type Material, pickEditorial } from '../src/editorial';
-import { readFailedTest } from '../src/failed';
+import { readJudged } from '../src/failed';
 import type { TestCase } from '../src/model';
-import { bringBack, isShortened, type JudgedAnswer, testFrom } from '../src/protocol';
+import { bringBack, isShortened, type JudgedAnswer, testsFrom } from '../src/protocol';
 import { NeedsPerson, type PageState, type Visit } from '../src/session';
 import { Store } from '../src/store';
 
@@ -23,14 +23,15 @@ test('knows which verdicts come from a test', () => {
   assert.equal(failedTest(submission(undefined)), undefined);
 });
 
-test('reads the failed test from the data', () => {
+test('reads all tests from the data', () => {
   const protocol = {
-    source: 'print(1)', testCount: '7', 'accepted#6': 'true', 'input#6': 'no', 'accepted#7': 'false', 'rejected#7': 'true',
-    'input#7': '1 2\r\n', 'answer#7': '3\r\n', 'checkerStdoutAndStderr#7': 'wrong answer\r\n',
+    source: 'print(1)', testCount: '10', 'accepted#10': 'false', 'input#10': '1 2\r\n', 'answer#10': '3\r\n', 'output#10': '4\r\n',
+    'checkerStdoutAndStderr#10': 'wrong answer\r\n', 'accepted#9': 'true', 'input#9': '5', 'answer#9': '5', 'verdict#8': 'OK', 'input#8': '1',
   };
-  assert.deepEqual(testFrom(protocol, 7), { number: 7, input: '1 2\r\n', answer: '3\r\n', comment: 'wrong answer\r\n' });
-  assert.equal(testFrom(protocol, 6), undefined);
-  assert.equal(testFrom({ source: 'print(1)', testCount: '0' }, 7), undefined);
+  const tests = testsFrom(protocol);
+  assert.deepEqual(tests.map(({ number, passed }) => [number, passed]), [[8, true], [9, true], [10, false]]);
+  assert.deepEqual(tests[2], { number: 10, passed: false, input: '1 2\r\n', answer: '3\r\n', output: '4\r\n', comment: 'wrong answer\r\n' });
+  assert.deepEqual(testsFrom({ source: 'print(1)', testCount: '0' }), []);
 });
 
 test('tells shortened data from a grid of dots', () => {
@@ -43,26 +44,44 @@ test('tells shortened data from a grid of dots', () => {
   assert.ok(!isShortened('3\n1 2 3\n'));
 });
 
+const failedAt = (number: number, parts: object) => [{ number, passed: false, ...parts }];
+
 test('adds a whole test once and never a shortened one', () => {
-  const comment = "wrong answer 1st numbers differ - expected: '4', found: '2'\r\n";
-  assert.deepEqual(bringBack([sample], { number: 7, input: '2\r\n1 3\r\n', answer: '4\r\n', comment }), {
-    test: { input: '2\n1 3\n', expected: '4\n', sample: false, judgeTest: 7 },
-    note: `Checker: ${comment.trim()}`,
+  const comment = "wrong answer 1st numbers differ - expected: '4', found: '2'";
+  const how = { failed: 7, which: 'failed' } as const;
+  assert.deepEqual(bringBack([sample], failedAt(7, { input: '2\r\n1 3\r\n', answer: '4\r\n', output: '2\r\n', comment: `${comment}\r\n` }), how), {
+    tests: [{ input: '2\n1 3\n', expected: '4\n', sample: false, judgeTest: 7 }],
+    failure: { number: 7, input: '2\r\n1 3\r\n', expected: '4\r\n', output: '2\r\n', comment },
+    note: undefined,
   });
-  assert.equal(bringBack([sample], { number: 1, input: '3\r\n1 2 3 \r\n', answer: '6' }).test, undefined);
-  assert.deepEqual(bringBack([sample], { number: 9, input: `100000\n${long}...`, answer: '4', comment }), {
-    test: undefined,
-    note: `Test 9 is too long to fetch. Checker: ${comment.trim()}`,
-  });
-  const cut = bringBack([sample], { number: 9, input: '100000', answer: `${long}...` });
-  assert.equal(cut.test?.expected, '', 'half an answer would call every output wrong');
-  assert.equal(cut.note, 'The expected output of test 9 is too long to fetch.');
+  assert.deepEqual(bringBack([sample], failedAt(7, { input: '3\r\n1 2 3 \r\n', answer: '6' }), how).tests, []);
+  const large = bringBack([sample], failedAt(7, { input: `100000\n${long}...`, answer: '4' }), how);
+  assert.deepEqual([large.tests, large.note, large.failure?.expected], [[], 'Test 7 is too long to add.', '4']);
+  const cut = bringBack([sample], failedAt(7, { input: '100000', answer: `${long}...` }), how);
+  assert.equal(cut.tests[0].expected, '', 'half an answer would call every output wrong');
+  assert.equal(cut.note, 'The expected output of test 7 is too long to add.');
+});
+
+test('adds the tests that passed as well, unless the user wants fewer', () => {
+  const judged = [
+    { number: 1, passed: true, input: '3\n1 2 3', answer: '6' },
+    { number: 2, passed: true, input: '1\n5', answer: '5' },
+    { number: 3, passed: true, input: ' 1 5 ', answer: '5' },
+    { number: 4, passed: true, input: `9\n${long}...`, answer: '5' },
+    { number: 5, passed: true, input: '8', answer: `${long}...` },
+    { number: 6, passed: false, input: '2\n1 1', answer: '2' },
+  ];
+  const added = (which: 'all' | 'failed' | 'none', failed?: number) => bringBack([sample], judged, { failed, which }).tests.map(({ judgeTest }) => judgeTest);
+  assert.deepEqual([added('all', 6), added('failed', 6), added('none', 6), added('all')], [[2, 6], [6], [], [2, 6]]);
+  assert.equal(bringBack([sample], judged, { failed: 6, which: 'all' }).note, 'Added 2 tests from Codeforces.');
+  assert.equal(bringBack([sample], judged, { failed: 6, which: 'none' }).failure?.input, '2\n1 1', 'what failed is shown in any case');
 });
 
 test('stays quiet about what Codeforces hides', () => {
-  assert.deepEqual(bringBack([sample], { number: 7 }), { test: undefined, note: undefined });
-  assert.deepEqual(bringBack([sample], { number: 7, input: '', answer: '', comment: '' }), { test: undefined, note: undefined });
-  assert.equal(bringBack([], { number: 7, input: '42\n' }, true).test, undefined, 'the input of an interactive problem is for the judge');
+  const nothing = { tests: [], failure: undefined, note: undefined };
+  assert.deepEqual(bringBack([sample], failedAt(7, {}), { failed: 7, which: 'all' }), nothing);
+  assert.deepEqual(bringBack([sample], failedAt(7, { input: '', answer: '', comment: '' }), { failed: 7, which: 'all' }), nothing);
+  assert.deepEqual(bringBack([], failedAt(7, { input: '42\n', answer: '1' }), { failed: 7, which: 'all', interactive: true }).tests, [], 'the input of an interactive problem is for the judge');
 });
 
 test('problems from before keep loading, and the number of a test is saved', async () => {
@@ -104,27 +123,27 @@ class Page implements Visit {
   async run<T>(expression: string): Promise<T> {
     if (expression.includes('signIn')) return (this.handle = 'me'), (this.path = '/'), true as T;
     assert.equal(expression, 'CodeforcesPage.judged({"submissionId":77,"number":7})');
-    const answer: JudgedAnswer = ++this.asked < 3 ? { waiting: true } : { waiting: false, test: { number: 7, input: '1' } };
+    const answer: JudgedAnswer = ++this.asked < 3 ? { waiting: true } : { waiting: false, tests: [{ number: 7, passed: false, input: '1' }] };
     return answer as T;
   }
 }
 
 test('waits for the page to answer', async () => {
   const page = new Page('me');
-  assert.equal((await readFailedTest(page, URL_, 77, 7, { handle: 'me', password: async () => undefined }, 1))?.input, '1');
+  assert.equal((await readJudged(page, URL_, { submissionId: 77, number: 7 }, { handle: 'me', password: async () => undefined }, 1))?.tests?.[0].input, '1');
   assert.deepEqual(page.log, []);
 });
 
 test('signs in with a saved password and goes back, or else gives up', async () => {
   const page = new Page(undefined);
-  assert.equal((await readFailedTest(page, URL_, 77, 7, { handle: 'me', password: async () => 'saved' }, 1))?.number, 7);
+  assert.equal((await readJudged(page, URL_, { submissionId: 77, number: 7 }, { handle: 'me', password: async () => 'saved' }, 1))?.tests?.[0].number, 7);
   assert.equal(page.log.at(-1), '/contest/4/submission/77');
-  await assert.rejects(readFailedTest(new Page(undefined), URL_, 77, 7, { handle: 'me', password: async () => undefined }, 1), NeedsPerson);
+  await assert.rejects(readJudged(new Page(undefined), URL_, { submissionId: 77, number: 7 }, { handle: 'me', password: async () => undefined }, 1), NeedsPerson);
 });
 
 test('a submission one may not look at is asked for twice at most', async () => {
   const page = new Page('me', false);
-  assert.equal(await readFailedTest(page, URL_, 77, 7, { handle: 'me', password: async () => undefined }, 1), undefined);
+  assert.equal(await readJudged(page, URL_, { submissionId: 77, number: 7 }, { handle: 'me', password: async () => undefined }, 1), undefined);
   assert.deepEqual(page.log, ['/contest/4/submission/77']);
 });
 

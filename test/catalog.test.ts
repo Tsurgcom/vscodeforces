@@ -43,3 +43,22 @@ test('setting the clock back does not hold up the API', async t => {
   const late = new Promise(resolve => setTimeout(resolve, 5000, 'late').unref());
   assert.deepEqual(await Promise.race([api.contests(), late]), []);
 });
+
+test('a verdict counts even if progress was never loaded, and adds to what is saved', async () => {
+  const sent = (id: number, index: string, verdict: string) => ({ id, verdict, creationTimeSeconds: 1, problem: { contestId: 4, index, name: index, tags: [] }, author: {} });
+  const saved = { version: 3, handle: 'me', newest: 1, contests: {}, shared: {}, problems: { '4B': { sent: { 1: [1, true] }, solved: true } } };
+  const api = { problemset: async () => problems } as unknown as Api;
+  const open = async () => {
+    const catalog = new Catalog(api, folder, () => ({ handle: 'Me' }) as never, { onProblems() {}, onChange() {}, onUser: async () => {} });
+    await writeFile((catalog as unknown as { progressFile(handle: string): string }).progressFile('Me'), JSON.stringify(saved));
+    return catalog;
+  };
+  const statuses = (catalog: Catalog) => ['A', 'B'].map(index => catalog.status({ contestId: 4, index, name: index }));
+  const early = await open();
+  early.add(sent(9, 'A', 'OK') as never);
+  await new Promise(resolve => setTimeout(resolve, 200));
+  assert.deepEqual(statuses(early), ['solved', 'solved']);
+  const late = await open();
+  await late.restore();
+  assert.deepEqual(statuses(late), [undefined, 'solved'], 'shown without opening the sidebar');
+});

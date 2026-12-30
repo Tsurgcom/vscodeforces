@@ -2,11 +2,11 @@ import { render } from 'preact';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { markOutput, tokens } from '../src/checker';
 import type { PageLoad, SolveMessage, SolveRequest, SolveState, StressPart } from '../src/messages';
-import { type Exchange, type SubmissionState, type TestCase, type TestResult, problemHeading, testNames } from '../src/model';
+import { type Exchange, type SubmissionState, type TestCase, type TestResult, problemHeading, sameInput, testNames } from '../src/model';
 import { CheckBox, Count, Toolbar, useChoosing } from './operations';
 import { useReorder } from './reorder';
 import { type Selection, follow, move, rowsOf, select, selectAll, selectOne, startWith, targets } from './selection';
-import { Button, Icon, IconButton, OUTCOMES, Rating, inSeconds, isFailure, seconds, vscode } from './shared';
+import { Button, Icon, IconButton, inSeconds, isFailure, OUTCOMES, Rating, seconds, SUBMISSION_ICONS, vscode } from './shared';
 import './solve.css';
 
 const send = (message: SolveMessage) => vscode.postMessage(message);
@@ -125,13 +125,8 @@ function App({ state }: { state: SolveState }) {
   );
 }
 
-const SUBMISSION_ICONS: Record<SubmissionState['phase'], string> = {
-  waiting: 'browser',
-  judging: 'loading',
-  accepted: 'pass-filled',
-  rejected: 'error',
-  'gave-up': 'question',
-};
+const LONG_COMMENT = 300;
+const shorten = (text: string) => (text.length > LONG_COMMENT ? `${text.slice(0, LONG_COMMENT)}…` : text);
 
 const Submission = ({ submission }: { submission: SubmissionState }) => (
   <div class={`notice ${submission.phase}`} role="status">
@@ -139,6 +134,7 @@ const Submission = ({ submission }: { submission: SubmissionState }) => (
     <p>
       {submission.text}
       {submission.detail && (submission.phase === 'accepted' ? <span class="detail">{submission.detail}</span> : ` ${submission.detail}`)}
+      {submission.failure?.comment && <span class="note">{shorten(submission.failure.comment)}</span>}
       {submission.note && <span class="note">{submission.note}</span>}
     </p>
   </div>
@@ -339,6 +335,7 @@ function Tests({ state, tests }: { state: SolveState; tests: TestCase[] }) {
             result={results[test.id]}
             pending={pending.includes(test.id)}
             found={run.phase === 'done' && run.stress?.found?.test === test.id}
+            isRejected={state.submission?.failure?.input !== undefined && sameInput(state.submission.failure.input, test.input)}
             canRun={Boolean(source)}
             canDebug={Boolean(source && state.debug)}
             tests={tests}
@@ -369,6 +366,8 @@ interface TestProps {
   pending: boolean;
   /** A stress test has just ended with it. */
   found: boolean;
+  /** Codeforces turned the last submission down because of it. */
+  isRejected: boolean;
   canRun: boolean;
   canDebug: boolean;
   tests: TestCase[];
@@ -395,14 +394,14 @@ const signature = (result?: TestResult) => result && JSON.stringify([result.outc
 
 const isMac = navigator.platform.startsWith('Mac');
 
-function Test({ problem, test, name, result, pending, found, canRun, canDebug, tests, list, isTabStop, onChange, isChecked, onCheck, marks, onGrab, isRenaming, onRenamed }: TestProps) {
+function Test({ problem, test, name, result, pending, found, isRejected, canRun, canDebug, tests, list, isTabStop, onChange, isChecked, onCheck, marks, onGrab, isRenaming, onRenamed }: TestProps) {
   const { id } = test;
   const failed = isFailure(result);
   const latest = signature(result);
   const remembered = folds()[id];
   // Open what needs attention, but never fold away something the user is reading,
   // and never open again what they folded.
-  const [open, setOpenNow] = useState(remembered && remembered.result === latest ? remembered.open : failed || (!test.sample && !test.input));
+  const [open, setOpenNow] = useState(remembered && remembered.result === latest ? remembered.open : failed || isRejected || (!test.sample && !test.input));
   const lastResult = useRef(latest);
   const setOpen = (next: boolean) => {
     vscode.setState({ ...vscode.getState(), folds: { ...folds(), [id]: { open: next, result: latest } } });
@@ -424,6 +423,11 @@ function Test({ problem, test, name, result, pending, found, canRun, canDebug, t
   useEffect(() => {
     if (found) element.current!.scrollIntoView({ block: 'nearest' });
   }, [found]);
+  const wasRejected = useRef(isRejected);
+  useEffect(() => {
+    if (isRejected && !wasRejected.current) setOpen(true);
+    wasRejected.current = isRejected;
+  }, [isRejected]);
 
   // As in VS Code's own trees, a plain click selects and folds, and one with a key only selects.
   const click = (e: MouseEvent) => {

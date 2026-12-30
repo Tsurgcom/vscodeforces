@@ -1,11 +1,12 @@
-import { render } from 'preact';
+import { type ComponentChildren, render } from 'preact';
 import { markOutput } from '../src/checker';
 import type { PageLoad, StatementMessage, StatementState } from '../src/messages';
-import { type RunState, type TestResult, problemHeading, testNames } from '../src/model';
+import { type Failure, type RunState, type SubmissionState, type TestResult, problemHeading, sameInput, testNames } from '../src/model';
+import { isShortened } from '../src/protocol';
 import { type Article, type Sample, buildArticle, copyButton, element, limitElement } from './article';
 import { Notes } from './notes';
 import { hide } from './popover';
-import { Button, Fact, Icon, IconButton, OUTCOMES, PageLink, Rating, Star, Title, inSeconds, isFailure, vscode } from './shared';
+import { Button, Fact, Icon, IconButton, OUTCOMES, PageLink, Rating, SUBMISSION_ICONS, Star, Title, inSeconds, isFailure, vscode } from './shared';
 import './statement.css';
 
 const send = (message: StatementMessage) => vscode.postMessage(message);
@@ -35,7 +36,61 @@ function Bar({ state }: { state: StatementState }) {
       <span class="bar-title" aria-hidden="true">
         {problemHeading(problem)}
       </span>
+      {state.submission && <Verdict submission={state.submission} />}
     </>
+  );
+}
+
+/** How the last submission is going, or went. */
+const Verdict = ({ submission: { phase, text, detail } }: { submission: SubmissionState }) => (
+  <span class={`submission ${phase}`} title={detail}>
+    <Icon name={SUBMISSION_ICONS[phase]} spin={phase === 'judging'} />
+    {text}
+  </span>
+);
+
+const LONG = 20_000;
+
+function Pane({ label, text, wide, children }: { label: string; text: string; wide?: boolean; children?: ComponentChildren }) {
+  return (
+    <div class={`pane ${wide ? 'wide' : ''}`}>
+      <div class="pane-label">
+        {label}
+        <IconButton icon="copy" label={`Copy ${label.toLowerCase()}`} onClick={() => copy(text)} />
+      </div>
+      <pre>{children ?? text.replace(/\r/g, '').trimEnd().slice(0, LONG)}</pre>
+    </div>
+  );
+}
+
+/** The test that a submission failed, as far as Codeforces shows it. */
+function Failed({ number, input, expected, output, comment }: Failure) {
+  const isWhole = expected !== undefined && output !== undefined && !isShortened(expected) && !isShortened(output);
+  return (
+    <div class="sample failure">
+      <div class="sample-head">
+        <span class="sample-name">{number ? `Codeforces test ${number}` : 'Compiler'}</span>
+        <span class="verdict" />
+        <IconButton icon="close" label="Hide" onClick={() => send({ type: 'hide-failure' })} />
+      </div>
+      {input?.trim() && <Pane label="Input" text={input} />}
+      {expected?.trim() && <Pane label="Expected output" text={expected} />}
+      {output !== undefined && number && (
+        <Pane label="Your output" text={output} wide={!input?.trim() || !expected?.trim()}>
+          {!output.trim()
+            ? '(empty stdout)'
+            : !isWhole
+              ? undefined
+              : markOutput(expected, output).map((line, i) => (
+                <div key={i} class="line">
+                  {line.map(piece => (piece.wrong ? <mark>{piece.text}</mark> : piece.text))}
+                  {'\u200b'}
+                </div>
+              ))}
+        </Pane>
+      )}
+      {comment && (number ? <Pane label="Checker" text={comment} wide /> : <pre>{comment.slice(0, LONG)}</pre>)}
+    </div>
   );
 }
 
@@ -75,10 +130,16 @@ function Heading({ state, limits, files }: { state: StatementState; limits: Arti
             </button>
           </p>
         </div>
-        <div class="actions">
-          <Actions {...state} />
+        <div class="side">
+          <div class="actions">
+            <Actions {...state} />
+          </div>
+          <div class="latest" role="status">
+            {state.submission && <Verdict submission={state.submission} />}
+          </div>
         </div>
       </div>
+      {state.submission?.failure && <Failed {...state.submission.failure} />}
       <dl class="details">
         {(status === 'solved' || problem.abandoned) && <Fact name="Status">{status === 'solved' ? 'Solved' : 'Abandoned'}</Fact>}
         {problem.rating && (
@@ -192,8 +253,6 @@ function showOutput(sample: Sample, result: TestResult | undefined) {
   const label = result.by ? (result.by === 'judge' ? 'Judge' : 'Checker') : result.exit ? `Your output (${result.exit})` : 'Your output';
   sample.element.append(element('div', 'pane yours', element('div', 'pane-label', label, ...(result.by ? [] : [copyButton(result.stdout, copy, 'Copy your output')])), pre));
 }
-
-const sameInput = (a: string, b: string) => a.trim().replace(/\s+/g, ' ') === b.trim().replace(/\s+/g, ' ');
 
 function update(next: StatementState) {
   const { problem, html, run } = next;

@@ -21,23 +21,28 @@ interface RowProps {
 const submittableOf = (problems: ContestRow[]) => problems.filter(({ started, abandoned, status }) => started && !abandoned && status !== 'solved').map(({ id }) => id);
 
 function Row({ problem, isSelected, isChecked, isCurrent, onPress, onCheck }: RowProps) {
-  const { id, index, rating, solvedCount, status, tries, started, abandoned, judging, saved } = problem;
+  const { id, index, rating, solvedCount, status, tries, started, abandoned, submission, saved } = problem;
   const wrong = tries > 0 && `${tries} wrong ${tries === 1 ? 'try' : 'tries'}`;
-  const progress = judging || (status !== 'solved' && ((abandoned && 'Abandoned') || wrong || (started && 'Started')));
+  // Being accepted shows in its state.
+  const isJudging = submission?.phase === 'judging';
+  const isRejected = submission?.phase === 'rejected' && status !== 'solved';
+  const progress = isJudging || isRejected ? submission.text : (status !== 'solved' && ((abandoned && 'Abandoned') || wrong || (started && 'Started')));
   const label = status === 'solved' ? 'Solved' : abandoned ? 'Abandoned' : status === 'tried' ? 'Tried' : started ? 'Started' : 'Not started';
   return (
     <tr id={`row-${id}`} data-id={id} class={`${isSelected ? 'selected' : ''}${isCurrent ? ' current' : ''}`} role="row" aria-selected={isSelected} onMouseDown={onPress} onClick={e => isPlain(e) && send({ type: 'open', id })}>
-      <td class={`state ${status ?? ''}`} role="gridcell">
+      <td class={`state ${isRejected ? 'bad' : status ?? ''}`} role="gridcell">
         {/* In the margin, so that it takes no room. */}
         <CheckBox name={index} checked={isChecked} onCheck={onCheck} />
         <span role="img" aria-label={label} title={label}>
-          <Icon name={status === 'solved' ? 'pass-filled' : abandoned ? 'circle-slash' : status === 'tried' || started ? 'circle-large-filled' : 'circle-large'} />
+          <Icon spin={isJudging} name={isJudging ? 'loading' : isRejected ? 'error' : status === 'solved' ? 'pass-filled' : abandoned ? 'circle-slash' : status === 'tried' || started ? 'circle-large-filled' : 'circle-large'} />
         </span>
       </td>
       <td class="name" role="gridcell">
         {index}. {problem.name}
       </td>
-      <td class="progress" role="gridcell">{progress}</td>
+      <td class={`progress ${isRejected ? 'bad' : ''}${isJudging || isRejected ? ' live' : ''}`} role="gridcell" title={isRejected ? submission.failure?.comment : undefined}>
+        {progress}
+      </td>
       {/* A button for this row alone, which must not also open or select it. Tab only goes to the one of the current row. */}
       <td class={`star${saved ? ' saved' : ''}`} role="gridcell" onMouseDown={e => e.stopPropagation()} onClick={e => e.stopPropagation()}>
         <Star saved={saved} tabIndex={isCurrent ? 0 : -1} onClick={() => send({ type: 'save', ids: [id] })} />

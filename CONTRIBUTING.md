@@ -13,6 +13,7 @@ Press `F5` in VS Code to start a second window with the extension in it. After a
 npm run check      # types
 npm test           # tests
 npm run package    # makes the .vsix
+npm run smoke      # downloads VS Code and starts the .vsix in it, needs Node.js 24
 code --install-extension vscodeforces-*.vsix
 ```
 

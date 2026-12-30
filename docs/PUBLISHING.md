@@ -36,13 +36,9 @@ On the [publisher page](https://marketplace.visualstudio.com/manage), choose **N
 1. On the publisher page, open **Trusted Publishing** > **Create**.
 2. Enter repository owner `Tsurgcom`, repository `vscodeforces` and workflow `release.yml`. Leave the environment empty unless the workflow names one.
 
-The job in `release.yml` must have the permission `id-token: write` and publish with `vsce publish --oidc`.
+3. On GitHub, open Settings > Secrets and variables > Actions > **Variables** and add `PUBLISH_MARKETPLACE` with the value `true`. Until then, a release only goes to GitHub.
 
-**A token** in the secret `VSCE_PAT` is the old way. The Marketplace needs a token for *All accessible organizations*, and Azure DevOps [turns those off on 27 January 2027](https://devblogs.microsoft.com/devops/retirement-of-global-personal-access-tokens-in-azure-devops/). If you still want one until then:
-
-1. At <https://dev.azure.com>, open User settings > **Personal access tokens** > **New Token**.
-2. Organization: **All accessible organizations**. Scopes: **Custom defined** > Marketplace > **Manage**.
-3. Save it as below.
+While the repository is private, a new policy lapses after 48 hours without a release.
 
 ### 5. Open VSX (optional)
 
@@ -52,12 +48,8 @@ This is the registry that VSCodium and other editors use. ([Steps](https://githu
 2. Log in to <https://open-vsx.org> with GitHub. In Settings > Profile, log in with Eclipse and sign the Publisher Agreement.
 3. In Settings > Access Tokens, generate a token.
 4. Create the namespace: `npx ovsx create-namespace tsurgcom -p <token>`
-5. Save the token as `OVSX_PAT`, as below.
+5. Save the token as the secret `OVSX_PAT`: on GitHub, open Settings > Secrets and variables > Actions > **New repository secret**. Or run `gh secret set OVSX_PAT` and paste it when asked, so that it does not end up in the shell history.
 6. To lose the "unverified" warning, [claim the namespace](https://github.com/eclipse-openvsx/openvsx/wiki/Namespace-Access). That is a public issue on GitHub.
-
-### Saving a secret
-
-On GitHub, open Settings > Secrets and variables > Actions > **New repository secret**. Or run `gh secret set VSCE_PAT` (or `OVSX_PAT`) and paste it when asked, so that it does not end up in the shell history.
 
 ## Every release
 

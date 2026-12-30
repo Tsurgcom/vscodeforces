@@ -17,6 +17,8 @@ export interface Group {
   /** Titles of the questions in it. */
   questions: string[];
   contests: number;
+  /** Browser tabs that we opened in it. */
+  pages?: number;
   /** Paths of the text files in it. */
   files: string[];
   /** Those of them that solve a problem. */
@@ -75,8 +77,8 @@ export function sideOf(place: Place | undefined, other: Place | undefined): Side
   return place.left >= other.right - EPSILON ? 'right' : undefined;
 }
 
-/** A group that is there for questions. A contest that is open on its own keeps their place. */
-const isAside = (group: Group) => group.questions.length > 0 || isContestAlone(group);
+/** A group that is there for questions. Contests and browser tabs that are open on their own keep their place. */
+const isAside = ({ questions, contests, pages = 0, tabs }: Group) => questions.length > 0 || (contests + pages > 0 && contests + pages === tabs);
 const isContestAlone = ({ contests, tabs }: Group) => contests > 0 && contests === tabs;
 
 /** The first group that passes the first test that any group passes. Columns count from 1. */

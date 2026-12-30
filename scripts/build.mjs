@@ -21,6 +21,8 @@ await Promise.all([
 // The licences of what ends up in the package ask to be passed on with it.
 const parts = { katex: ['LICENSE'], preact: ['LICENSE'], dompurify: ['LICENSE'], '@vscode/codicons': ['LICENSE', 'LICENSE-CODE'] };
 const notices = Object.entries(parts).flatMap(([name, files]) => files.map(async file => `${name}\n\n${await readFile(`node_modules/${name}/${file}`, 'utf8')}`));
+// The fonts of KaTeX have a licence of their own, which its package only mentions inside the fonts.
+notices.push(readFile('scripts/katex-fonts-license.txt', 'utf8').then(text => `KaTeX fonts\n\n${text}`));
 await writeFile('dist/ThirdPartyNotices.txt', (await Promise.all(notices)).join(`\n${'-'.repeat(80)}\n\n`));
 
 const configs = [

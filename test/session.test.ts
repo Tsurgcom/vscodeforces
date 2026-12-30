@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { type Account, arrive, isFormAt, NeedsPerson, type PageForm, type PageState, send, type Visit } from '../src/session';
+import { type Account, arrive, isFormAt, leave, NeedsPerson, type PageForm, type PageState, send, type Visit } from '../src/session';
 
 const FORM = 'https://codeforces.com/problemset/submit/4/A';
 
@@ -141,4 +141,25 @@ test('a password is only taken for right once it has signed in', async () => {
   await arrive(site, 'https://codeforces.com/', me, false, 1, true);
   assert.deepEqual(refusals, [undefined, 'Invalid handle/email or password']);
   assert.ok(site.log.includes('signOut'));
+});
+
+test('removing an account signs it out, and nobody else', async () => {
+  const visit = (handle: string | undefined) => {
+    const site = new Site(handle);
+    site.path = '/';
+    return site;
+  };
+  const mine = visit('Me');
+  assert.ok(await leave(mine, 'me', 1));
+  assert.deepEqual([mine.handle, mine.log], [undefined, ['signOut']]);
+
+  for (const handle of ['other', undefined]) {
+    const site = visit(handle);
+    assert.ok(await leave(site, 'me', 1));
+    assert.deepEqual([site.handle, site.log], [handle, []]);
+  }
+
+  const stuck = visit('me');
+  stuck.run = async <T>() => true as T;
+  assert.equal(await leave(stuck, 'me', 1), false);
 });

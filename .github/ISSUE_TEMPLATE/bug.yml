@@ -1,0 +1,29 @@
+name: Something doesn't work
+description: Report a bug
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This page is public. Don't paste passwords, cookies or tokens, and don't post solutions to a contest that is still running.
+        For a security problem, use **Report a vulnerability** on the Security tab instead.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+      description: Include the steps, the problem (such as 4A) and any error message.
+    validations:
+      required: true
+  - type: input
+    id: versions
+    attributes:
+      label: Versions
+      description: This extension, VS Code and your operating system.
+      placeholder: Extension 0.10.1, VS Code 1.151.1, Windows 11
+    validations:
+      required: true
+  - type: input
+    id: language
+    attributes:
+      label: Language and compiler, if it is about running code
+      placeholder: C++ with g++ 15

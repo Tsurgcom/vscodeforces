@@ -95,6 +95,11 @@ const parse = <T>(text: string | undefined): T | undefined => {
     return undefined;
   }
 };
+/** Only what has the shape we write. Someone else may have made the folder. */
+const parseWith = <T>(list: keyof T, text: string | undefined): T | undefined => {
+  const content = parse<T>(text);
+  return Array.isArray(content?.[list]) ? content : undefined;
+};
 const read = (path: string) => readFile(path, 'utf8').catch(() => undefined);
 
 /**
@@ -174,22 +179,25 @@ export class Store {
     const { contestId, index } = ref;
     const paths = [this.path('cache', ref), this.path('tests', ref)];
     const texts = await Promise.all(paths.map(read));
-    const downloaded = parse<Downloaded>(texts[0]);
-    const own = parse<Own>(texts[1]);
+    const downloaded = parseWith<Downloaded>('samples', texts[0]);
+    const own = parseWith<Own>('tests', texts[1]);
     // Whatever is wrong with it, only the user has what is in there.
     if (!own && (await stat(paths[1]).catch(() => undefined))) this.damaged.add(paths[1]);
     else this.damaged.delete(paths[1]);
     // A damaged file counts as a missing one.
     if (!downloaded && !own) return undefined;
     const id = problemId(ref);
-    const { samples = [], ...facts } = downloaded ?? {};
+    const { samples = [], source: _, editorial, ...facts }: Partial<Downloaded & Own> = downloaded ?? {};
+    // Files at this path get opened, run, submitted and removed, so it must not lead out of the folder.
+    const source = typeof own?.source === 'string' && this.relative(join(this.root, own.source)) !== undefined ? own.source : undefined;
     const problem: Problem = {
       ...facts,
       contestId,
       index,
       id,
       name: downloaded?.name ?? own?.name ?? id,
-      ...(own?.source && { source: own.source }),
+      ...(source && { source }),
+      ...(/^https?:\/\//.test(editorial ?? '') && { editorial }),
       ...(own?.openedAt && { openedAt: own.openedAt }),
       ...(own?.notes && { notes: own.notes }),
       tests: [...samples.map(test => ({ ...test, sample: true })), ...(own?.tests ?? []).map(test => ({ ...test, sample: false }))],

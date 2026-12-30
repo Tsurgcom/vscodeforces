@@ -1,26 +1,31 @@
-# VSCodeforces
+# Codeforces for Visual Studio Code
 
-Solve [Codeforces](https://codeforces.com) problems in VS Code: find one, test your solution and submit it without leaving the editor. Unofficial, not affiliated with Codeforces.
+Find [Codeforces](https://codeforces.com) problems, test your solutions and submit them from VS Code. Unofficial, and not endorsed by Codeforces.
 
-- Search the whole problemset, or pick from suggestions based on what you have solved
-- Read statements beside your code
+![A statement beside its solution](docs/solve.png)
+
+- Search the problemset, or pick from suggestions based on what you have solved
 - Run the samples and your own tests with `Ctrl+Alt+T`
 - Submit with `Ctrl+Alt+S` and see the verdict in the sidebar
-- Get the test you failed added to your tests, when Codeforces shows it in full
-- See what you have solved in each contest, and load a contest's problems as it starts
-- Stress test, debug, and write checkers or interactive judges
+- See what you have solved in a contest, and load its problems as it starts
+- Debug a test, stress test, or write a checker or judge
 
-C++, C, Python, Java, Kotlin, Rust, Go and JavaScript work if their compiler or interpreter is installed. Others can be added in the settings.
+On a Mac, press `Cmd` instead of `Ctrl`.
 
 ## Install
 
+Search for “Codeforces for Visual Studio Code” in the Extensions view, or run:
+
 ```sh
-npm install
-npm run package
-code --install-extension vscodeforces-*.vsix
+code --install-extension tsurgcom.codeforces
 ```
 
-Click the Codeforces icon in the activity bar, open a problem and press **Start solving**. The first time, you choose a folder and a language.
+You need:
+
+- VS Code 1.151 or newer, with its built-in JavaScript Debugger left on. Codeforces pages are loaded through it.
+- The compiler or interpreter of your language on your `PATH`. C++, C, Python, Java, Kotlin, Rust, Go and JavaScript are set up already.
+
+Click Codeforces in the activity bar, open a problem and press **Start solving**.
 
 ## Your files
 
@@ -34,13 +39,15 @@ Click the Codeforces icon in the activity bar, open a problem and press **Start 
   tests/                    your own tests
 ```
 
-## Your account
+## Account and privacy
 
-Add your handle with the person icon to see your progress. If you also save your password, submitting happens in the background. The password is kept in VS Code's secret storage and only entered on codeforces.com.
+An account is optional. With your handle, the extension loads your public submissions and rating, also in the background. When you submit, your code goes to Codeforces.
 
-If Codeforces wants to check that you are a person, its form opens with everything filled in, and you press Submit there.
+If you give your password, it is kept in VS Code's secret storage until you remove it, and only entered on codeforces.com. Without it, you press Submit on the Codeforces page yourself.
 
-## Your own languages and helpers
+There is no telemetry. Codeforces pages and pictures can load from other sites, as in a browser. Codeforces belongs to a company in the United Arab Emirates and has its own [privacy policy](https://codeforces.com/privacy).
+
+## Other languages and helpers
 
 A language is a few commands in `codeforces.languages`:
 
@@ -50,12 +57,8 @@ A language is a few commands in `codeforces.languages`:
 }
 ```
 
-Generators, slow solutions, checkers and judges are programs beside your solution, such as `F.gen.py`, `F.brute.py`, `F.checker.cpp` and `F.judge.py`. The `…` menu of the Solve view creates them. Checkers follow the conventions of testlib.
-
-Your own C and C++ headers and Python modules are merged into the file that is submitted. **Show Code to Submit** shows the result.
+The `…` menu of the Solve view creates checkers, judges and generators beside your solution. Checkers follow testlib. Your own C and C++ headers and Python modules are merged into what is submitted.
 
 ## Development
 
-Run `npm run watch`, then press `F5` in VS Code. `npm test` runs the tests.
-
-[MIT](LICENSE)
+See [CONTRIBUTING](CONTRIBUTING.md) to build from source. [MIT](LICENSE)

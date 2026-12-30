@@ -242,6 +242,7 @@ export class Studio implements vscode.Disposable {
         extensionUri,
         memento: context.workspaceState,
         storeOf: problem => this.storeOf(problem),
+        pictureFolders: () => [this.store, this.cache].flatMap(store => store?.pictures ?? []),
         context: problem => this.statementContext(problem),
         onMessage: (message, problem, file) => void this.guard(() => this.onStatement(message, problem, file)),
         onFocus: problem => void this.guard(() => this.onQuestion(problem)),
@@ -347,6 +348,7 @@ export class Studio implements vscode.Disposable {
         if (changed('folder')) void this.guard(() => this.openStore());
         this.onLayoutChange(changed);
         if (changed('textSize')) this.statement.update();
+        if (changed('saveQuestionText') && this.active) void this.guard(() => this.store?.ensureQuestion(this.active!));
         if (changed('timeLimitFactor')) void this.guard(() => this.syncHelpers());
         if (changed('reviewAfterDays')) {
           this.library.invalidate();
@@ -447,7 +449,7 @@ export class Studio implements vscode.Disposable {
       if (!root && (await inspectFolder(path)) === 'codeforces') root = path;
     }
     if (root === this.store?.root) return;
-    this.store = root ? await Store.open(root, () => ({ question: settings().get('questionFile', ''), contest: settings().get('contestFile', '') })) : undefined;
+    this.store = root ? await Store.open(root, () => ({ question: settings().get('questionFile', ''), contest: settings().get('contestFile', ''), withText: settings().get('saveQuestionText', false) })) : undefined;
     this.watchNotes();
     const { store } = this;
     if (store) {
@@ -921,14 +923,22 @@ export class Studio implements vscode.Disposable {
         await this.statement.show(this.active, true);
         await this.revealSolution(problem);
       });
-      if (this.loads.get(problem.id)?.phase !== 'loading' && (await this.isIncomplete(problem))) await this.load(problem);
+      await this.completeFile(problem, uri);
       return;
     }
     panel.onDidChangeViewState(() => panel.active && activate());
     activate();
     await this.statement.open(problem, panel, uri.fsPath, notes);
+    await this.completeFile(problem, uri);
+  }
+
+  /** Gets what is missing of a question whose file was opened, for the page and for the file. */
+  private async completeFile(problem: Problem, { scheme, fsPath }: vscode.Uri) {
     // After opening, so that there is something to see meanwhile. Pressing the file is a wish to try again.
     if (this.loads.get(problem.id)?.phase !== 'loading' && (await this.isIncomplete(problem))) await this.load(problem);
+    const known = this.find(problem.id);
+    // An old version from Git is no file to write to.
+    if (known && scheme === 'file') await this.store?.saveText(known, await this.storeOf(known).statement(known.id), false, fsPath);
   }
 
   /** Shows the problem again that was being read before a restart. */
@@ -1122,6 +1132,7 @@ export class Studio implements vscode.Disposable {
         return merged;
       });
       this.loads.delete(problem.id);
+      void this.storeOf(problem).savePictures(problem.id);
       received.push(problem);
     }
     const active = received.find(problem => problem.id === this.active?.id);

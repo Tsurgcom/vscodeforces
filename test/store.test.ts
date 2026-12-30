@@ -37,7 +37,7 @@ test('what can be downloaded again is kept apart from what cannot', async () => 
     '2302/A. Ooowl.problem',
     '2302/A.py',
   ]);
-  assert.equal(await readFile(join(root, '2302', 'A. Ooowl.problem'), 'utf8'), 'https://codeforces.com/contest/2302/problem/A\n');
+  assert.equal(await readFile(join(root, '2302', 'A. Ooowl.problem'), 'utf8'), '---\nurl: https://codeforces.com/contest/2302/problem/A\n---\n');
   assert.ok(!(await readFile(join(root, '.codeforces/cache/2302/A.json'), 'utf8')).includes('mine'));
 });
 
@@ -285,7 +285,7 @@ test('opening a problem never writes old notes over newer ones', async () => {
   assert.match(await readFile(file, 'utf8'), /pulled from Git/);
   await rm(file);
   await store.ensureQuestion(problem);
-  assert.match(await readFile(file, 'utf8'), /problem\/A\n\npulled from Git/);
+  assert.match(await readFile(file, 'utf8'), /problem\/A\n---\n\npulled from Git/);
 });
 
 test('tests in a damaged file are put aside, not deleted', async () => {
@@ -449,7 +449,7 @@ test('notes typed while their file changes keep both', async () => {
 
   await put('changed');
   await writeNotes(file, ref, 'typed', 'old');
-  assert.match(await readFile(file, 'utf8'), /problem\/A\n\ntyped\n\nchanged\n$/);
+  assert.match(await readFile(file, 'utf8'), /problem\/A\n---\n\ntyped\n\nchanged\n$/);
 });
 
 test('notes that cannot be read are left alone', { skip: process.platform === 'win32' || process.getuid?.() === 0 }, async () => {
@@ -496,7 +496,7 @@ test('a question that lost its address keeps its notes, whatever its name', asyn
   for (const contestId of [1, 2]) await store.start(await store.merge({ contestId, index: 'A' }, page), `${contestId}A.py`);
   await writeFile(join(root, 'A. Ooowl (2A).problem'), 'only notes');
   await store.ensureQuestion(store.get('2A')!);
-  assert.equal(await readFile(join(root, 'A. Ooowl (2A).problem'), 'utf8'), 'https://codeforces.com/contest/2/problem/A\n\nonly notes\n');
+  assert.equal(await readFile(join(root, 'A. Ooowl (2A).problem'), 'utf8'), '---\nurl: https://codeforces.com/contest/2/problem/A\n---\n\nonly notes\n');
 });
 
 test('an empty contest file is filled in again', async () => {

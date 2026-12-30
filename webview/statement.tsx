@@ -191,7 +191,7 @@ function update(next: StatementState) {
 
   if (changed) {
     hide();
-    article = html ? buildArticle(html, copy) : undefined;
+    article = html ? buildArticle(html, next.pictures, copy) : undefined;
     if (other) {
       // Lets the notes save what was just typed.
       for (const part of page.children) render(null, part);

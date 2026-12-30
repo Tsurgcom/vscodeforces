@@ -162,7 +162,7 @@ test('starting a problem keeps the notes that are there', async () => {
   const known = problem('4A', { notes: 'taken before' });
   await store.save(known);
   await store.start(known, '4/A.py');
-  assert.equal(await readFile(join(store.root, '4', 'A.problem'), 'utf8'), 'https://codeforces.com/problemset/problem/4/A\n\nfrom the file\n\ntaken before\n');
+  assert.equal(await readFile(join(store.root, '4', 'A.problem'), 'utf8'), '---\nurl: https://codeforces.com/problemset/problem/4/A\n---\n\nfrom the file\n\ntaken before\n');
   await store.reload();
   assert.equal(store.get('4A')!.notes, 'from the file\n\ntaken before\n');
 });

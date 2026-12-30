@@ -1,0 +1,5 @@
+{
+  "name": "Codeforces Problem",
+  "scopeName": "text.codeforces.problem",
+  "patterns": [{ "include": "text.html.markdown" }]
+}

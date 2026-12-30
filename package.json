@@ -801,6 +801,12 @@
             "maximum": 200,
             "markdownDescription": "Text size of questions, in percent.",
             "order": 9
+          },
+          "codeforces.saveQuestionText": {
+            "type": "boolean",
+            "default": false,
+            "markdownDescription": "Save the text of a question in its `.problem` file as Markdown, above your notes. The text belongs to Codeforces and the authors, so think before you put it in a public repository. Questions you already have get it when you open them.",
+            "order": 10
           }
         }
       },
@@ -916,6 +922,13 @@
           "light": "./media/tab.svg",
           "dark": "./media/tab.svg"
         }
+      }
+    ],
+    "grammars": [
+      {
+        "language": "codeforces-problem",
+        "scopeName": "text.codeforces.problem",
+        "path": "./media/problem.tmLanguage.json"
       }
     ],
     "configurationDefaults": {

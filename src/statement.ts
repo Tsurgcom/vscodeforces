@@ -6,7 +6,7 @@ import type { Problem } from './model';
 import { settings } from './settings';
 import type { Store } from './store';
 import { QUESTION_TITLE, questionTitle } from './titles';
-import { setUpWebview } from './webview';
+import { allowFolders, setUpWebview } from './webview';
 
 /** One tab that shows the active problem, and not a tab for each. */
 export const isSingle = () => settings().get('questionTabs') !== 'perProblem';
@@ -26,6 +26,8 @@ interface Host {
   readonly extensionUri: vscode.Uri;
   readonly memento: vscode.Memento;
   storeOf(problem: Problem): Store;
+  /** The folders that have the pictures of statements. */
+  pictureFolders(): string[];
   context(problem: Problem): StatementContext;
   onMessage(message: StatementMessage, problem: Problem, file?: string): void;
   /** The user went to a question. */
@@ -42,6 +44,8 @@ interface QuestionFile {
 class StatementView {
   problem?: Problem;
   private html = '';
+  private pictures: Record<string, string> = {};
+  private folders: string[];
   private ready = false;
 
   constructor(
@@ -60,16 +64,32 @@ class StatementView {
       }
     });
     panel.onDidDispose(() => (this.problem = undefined));
-    setUpWebview(panel.webview, host.extensionUri, 'statement');
+    this.folders = host.pictureFolders();
+    setUpWebview(panel.webview, host.extensionUri, 'statement', this.folders);
   }
 
   async load(problem: Problem) {
     this.problem = problem;
     this.retitle();
-    const html = (await this.host.storeOf(problem).statement(problem.id)) ?? '';
+    const store = this.host.storeOf(problem);
+    const html = (await store.statement(problem.id)) ?? '';
+    const files = await store.findPictures(problem, html);
     if (this.problem !== problem) return;
     this.html = html;
+    this.allowPictures();
+    this.pictures = Object.fromEntries([...files].map(([address, file]) => [address, this.panel.webview.asWebviewUri(vscode.Uri.file(file)).toString()]));
     this.update();
+    // The page loads the others from the web meanwhile.
+    void store.savePictures(problem.id);
+  }
+
+  /** The user may have chosen another folder for the solutions. */
+  private allowPictures() {
+    const folders = this.host.pictureFolders();
+    if (folders.join('\n') === this.folders.join('\n')) return;
+    this.folders = folders;
+    this.ready = false;
+    allowFolders(this.panel.webview, this.host.extensionUri, folders);
   }
 
   private retitle() {
@@ -79,14 +99,14 @@ class StatementView {
 
   /** Sends the latest state. The page only rebuilds what changed. */
   update() {
-    const { panel, problem, html } = this;
+    const { panel, problem, html, pictures } = this;
     if (!problem) return;
     this.retitle();
     if (!this.ready) return;
     // The file of a problem that has no solution here only has its own notes.
     const file = problem.source ? undefined : this.fileOf(problem.id);
     const notes = problem.source ? (problem.notes ?? '') : file?.notes;
-    const state: StatementState = { problem, html, notes, file: file?.path, ...this.host.context(problem) };
+    const state: StatementState = { problem, html, pictures, notes, file: file?.path, ...this.host.context(problem) };
     void panel.webview.postMessage(state);
   }
 

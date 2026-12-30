@@ -3,10 +3,17 @@ import * as vscode from 'vscode';
 
 export type Post<State> = (state: State) => void;
 
+const distOf = (extensionUri: vscode.Uri) => vscode.Uri.joinPath(extensionUri, 'dist');
+
+/** Sets which folders a page may show files from, besides its own parts. Changing that later loads the page again. */
+export function allowFolders(webview: vscode.Webview, extensionUri: vscode.Uri, folders: string[]) {
+  webview.options = { enableScripts: true, localResourceRoots: [distOf(extensionUri), ...folders.map(folder => vscode.Uri.file(folder))] };
+}
+
 /** Builds the page for one of our webviews and locks it down to its own scripts. */
-export function setUpWebview(webview: vscode.Webview, extensionUri: vscode.Uri, name: string) {
-  const dist = vscode.Uri.joinPath(extensionUri, 'dist');
-  webview.options = { enableScripts: true, localResourceRoots: [dist] };
+export function setUpWebview(webview: vscode.Webview, extensionUri: vscode.Uri, name: string, folders: string[] = []) {
+  const dist = distOf(extensionUri);
+  allowFolders(webview, extensionUri, folders);
   const uri = (...path: string[]) => webview.asWebviewUri(vscode.Uri.joinPath(dist, ...path));
   const nonce = randomBytes(16).toString('base64');
   const policy = [

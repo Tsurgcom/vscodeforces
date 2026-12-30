@@ -109,7 +109,7 @@ test('notes live in the file of the question', async () => {
   const root = join(folder, 'notes');
   const store = await Store.open(root);
   const problem: Problem = { id: '4A', contestId: 4, index: 'A', name: 'Watermelon', tests: [], source: '4/A.py' };
-  const address = 'https://codeforces.com/contest/4/problem/A\n';
+  const address = '---\nurl: https://codeforces.com/contest/4/problem/A\n---\n';
   await store.save(problem);
   await store.saveNotes(problem, 'even and above two');
   const file = join(root, '4', 'A. Watermelon.problem');

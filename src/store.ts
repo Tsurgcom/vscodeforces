@@ -1,6 +1,6 @@
 import { isUtf8 } from 'node:buffer';
 import { randomUUID } from 'node:crypto';
-import { mkdir, readdir, realpath, rm, rmdir, stat, writeFile } from 'node:fs/promises';
+import { cp, mkdir, readdir, realpath, rm, rmdir, stat, writeFile } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path';
 import type { ApiProblem } from './api';
 import { create, move, putAside, readIfThere } from './files';
@@ -14,14 +14,16 @@ import {
   cut,
   fileName,
   parseContestId,
-  parseProblemRef,
   problemId,
   problemUrl,
   slugify,
 } from './model';
+import { findPictures, loadPictures } from './pictures';
+import { type QuestionFile, describe, isWithoutText, parseQuestion, questionText } from './question';
 
+export { parseQuestion };
 export const FOLDER = '.codeforces';
-/** Stands for the question beside its solution. Opening it shows the statement. Holds the address, and the notes below it. */
+/** Stands for the question beside its solution. Opening it shows the statement. See `question.ts` for what is in it. */
 export const QUESTION = '.problem';
 /** Stands for a whole contest. Opening it shows what is solved. Holds the address. */
 const CONTEST = '.contest';
@@ -52,35 +54,25 @@ export interface ContestRecord {
 export interface FileNames {
   question: string;
   contest: string;
+  /** Question files get the text of the question. */
+  withText?: boolean;
 }
 
 const DEFAULT_NAMES: FileNames = { question: '${index}. ${name}', contest: '' };
 
-interface Question {
+interface Question extends QuestionFile {
   path: string;
-  address?: string;
-  ref?: ProblemRef;
-  notes?: string;
   /** Why it could not be read. */
   error?: unknown;
 }
 
-/** Takes a `.problem` file apart. */
-export function parseQuestion(text: string): { address?: string; ref?: ProblemRef; notes?: string } {
-  const [first, ...rest] = text.replaceAll('\r\n', '\n').trimStart().split('\n');
-  const ref = parseProblemRef(first);
-  const notes = (ref ? rest : [first, ...rest]).join('\n').trim();
-  return { ...(ref && { address: first.trim(), ref }), notes: notes ? `${notes}\n` : undefined };
-}
-
 const json = (content: Downloaded | Own) => `${JSON.stringify(content, null, 2)}\n`;
 const tidy = (notes: string) => (notes.trim() ? `${notes.trim()}\n` : undefined);
-const questionText = (address: string, notes: string | undefined) => `${address}\n${notes ? `\n${notes}` : ''}`;
 
 /** Changes the notes in the file of a question that belongs to no solution we know. `base` is what they were made from. */
 export async function writeNotes(file: string, ref: ProblemRef, notes: string, base?: string) {
   const old = parseQuestion((await readText(file)) ?? '');
-  await replaceQuestion(file, questionText(old.address ?? problemUrl(ref), tidy(withChanges(notes, base, old.notes))));
+  await replaceQuestion(file, questionText(old, old.address ?? problemUrl(ref), withChanges(notes, base, old.notes)));
 }
 
 /** Adds to notes what someone else has written into their file since `base`. */
@@ -102,7 +94,7 @@ async function replaceQuestion(path: string, text: string) {
 }
 
 /** Writes a file in one go, so that nobody ever finds half of one. */
-async function replaceFile(path: string, text: string) {
+async function replaceFile(path: string, text: string | Buffer) {
   await mkdir(dirname(path), { recursive: true });
   const draft = `${path}.${randomUUID()}.tmp`;
   try {
@@ -142,6 +134,7 @@ const read = (path: string) => readText(path).catch(() => undefined);
  *     .codeforces/cache/2301/C.html  the statement
  *     .codeforces/cache/2301/C.json  name, limits and samples
  *     .codeforces/cache/2301/contest.json  the list of its problems
+ *     .codeforces/cache/pictures/2301/C/   the pictures in the statement
  *     .codeforces/tests/2301/C.json  the user's own tests, and which file is the solution
  *
  * The cache can be deleted at any time. What is missing is downloaded again.
@@ -160,6 +153,8 @@ export class Store {
   private readonly noting = new Map<string, symbol>();
   /** Folders whose notes are about to be read. */
   private readonly refreshing = new Set<string>();
+  /** Problems whose pictures are on their way. */
+  private readonly picturing = new Map<string, Promise<void>>();
 
   private constructor(
     readonly root: string,
@@ -512,6 +507,24 @@ export class Store {
     if (found === null) return;
     if (found) problem.notes = found.notes;
     if (!found?.address || this.isUnnamed(found, problem)) await this.saveNotes(problem);
+    else await this.saveText(problem, await this.statement(problem.id));
+  }
+
+  /**
+   * Puts the text of a question into its file, if the user wants that. One that is there only changes if this is a `newer`
+   * one. The notes are read right before, and stay as they are. `file` is for a question without a solution.
+   */
+  async saveText(problem: Problem, html: string | undefined, newer = false, file?: string): Promise<void> {
+    const question = html && this.names().withText ? describe(problem, html) : undefined;
+    if (!question || (file && this.relative(file) === undefined)) return;
+    await this.inTurn(async () => {
+      const old = file ? { path: file, ...parseQuestion((await readText(file)) ?? '') } : await this.findQuestion(problem);
+      if (old?.address && (newer || isWithoutText(old))) await this.writeQuestion(old.path, questionText(old, old.address, old.notes, question));
+    });
+  }
+
+  private async writeQuestion(path: string, text: string) {
+    if (text !== (await readText(path))?.replaceAll('\r\n', '\n')) await replaceQuestion(path, text);
   }
 
   /** The file was made before the name of the problem was known. */
@@ -532,8 +545,8 @@ export class Store {
         const isNew = !old || this.isUnnamed(old, problem);
         const path = isNew ? await this.newQuestionPath(problem) : old.path;
         if (isNew) problem.namelessFile = problem.name === problem.id ? basename(path) : undefined;
-        const content = questionText(old?.address ?? problemUrl(problem), problem.notes);
-        if (path !== old?.path || content !== (await readText(path))) await replaceQuestion(path, content);
+        const html = this.names().withText ? await this.statement(problem.id) : undefined;
+        await this.writeQuestion(path, questionText(old, old?.address ?? problemUrl(problem), problem.notes, html ? describe(problem, html) : undefined));
         if (old && path !== old.path) await rm(old.path, { force: true });
       });
     } finally {
@@ -627,14 +640,48 @@ export class Store {
     await this.writing;
     const files = [this.path('cache', problem), this.path('cache', problem, 'html'), this.path('tests', problem)];
     for (const file of files) this.written.delete(file);
-    await Promise.all(files.map(file => rm(file, { force: true })));
+    const pictures = this.picturesOf(problem);
+    await Promise.all([...files, pictures].map(file => rm(file, { recursive: true, force: true })));
     // Only goes if it is empty now.
-    for (const folder of new Set(files.map(dirname))) await rmdir(folder).catch(() => {});
+    for (const folder of new Set([...files, pictures].map(dirname))) await rmdir(folder).catch(() => {});
   }
 
   async statement(id: string): Promise<string | undefined> {
     const problem = this.problems.get(id);
     return problem && read(this.path('cache', problem, 'html'));
+  }
+
+  /** Has the pictures of all statements and nothing else. */
+  get pictures() {
+    return join(this.folder, 'cache', 'pictures');
+  }
+
+  private picturesOf({ contestId, index }: ProblemRef) {
+    return join(this.pictures, String(contestId), index);
+  }
+
+  /** The files of the pictures in a statement, by their address on the web. */
+  findPictures(problem: ProblemRef, html: string): Promise<Map<string, string>> {
+    return findPictures(this.picturesOf(problem), html);
+  }
+
+  /** Saves the pictures of a statement that are not here yet. Never fails: those that are missing stay on the web. */
+  savePictures(id: string): Promise<void> {
+    const saving = this.picturing.get(id) ?? this.savePicturesNow(id).catch(() => {}).finally(() => this.picturing.delete(id));
+    this.picturing.set(id, saving);
+    return saving;
+  }
+
+  private async savePicturesNow(id: string) {
+    const problem = this.problems.get(id);
+    const html = problem && (await this.statement(id));
+    if (!html) return;
+    for await (const { name, content } of loadPictures(html, await this.findPictures(problem, html))) {
+      await this.inTurn(async () => {
+        // It may be gone by now, or in another folder.
+        if (this.problems.has(id)) await replaceFile(join(this.picturesOf(problem), name), content);
+      });
+    }
   }
 
   /** Takes over a problem from another store, statement and all. */
@@ -643,6 +690,7 @@ export class Store {
     const own = this.keep(structuredClone(problem));
     await this.save(own);
     if (statement) await this.saveStatement(own, statement);
+    await cp(from.picturesOf(problem), this.picturesOf(own), { recursive: true }).catch(() => {});
     await from.remove(problem.id);
     return own;
   }
@@ -669,6 +717,8 @@ export class Store {
     this.written.delete(this.path('cache', problem));
     await this.save(problem);
     if (imported.statement) await this.saveStatement(problem, imported.statement);
+    // The statement is here, whatever becomes of the file.
+    if (problem.source) await this.saveText(problem, imported.statement, true).catch(() => {});
     return problem;
   }
 }

@@ -1,5 +1,6 @@
 import DOMPurify from 'dompurify';
 import katex from 'katex';
+import { pictureSource, webAddress } from '../src/address';
 import { casesOfOutput } from './cases';
 import { type Limit, type Token, findLimits, htmlToTex, variableOf } from './limits';
 import { attachPopover } from './popover';
@@ -31,21 +32,30 @@ export function element<K extends keyof HTMLElementTagNameMap>(tag: K, className
   return node;
 }
 
+/** The pictures that have been saved, for the statement that is being cleaned. */
+let saved: Record<string, string> = {};
+
 DOMPurify.addHook('afterSanitizeAttributes', node => {
   // Inline colours assume a white page. Sizes on figures are worth keeping.
   if (node.tagName !== 'IMG') node.removeAttribute('style');
+  else {
+    const source = pictureSource(node.getAttribute('src'), node.getAttribute('srcset'));
+    if (source) node.setAttribute('src', source);
+    node.removeAttribute('srcset');
+  }
   for (const name of ['src', 'href']) {
     const value = node.getAttribute(name);
     if (!value || /^data:image\//i.test(value)) continue;
-    const url = URL.parse(value, 'https://codeforces.com');
-    if (!url) {
-      node.removeAttribute(name);
-      continue;
-    }
-    // Old statements use plain http, which VS Code blocks.
-    if (/(^|\.)codeforces\.(com|ru)$/.test(url.hostname)) url.protocol = 'https:';
-    node.setAttribute(name, url.href);
+    const address = webAddress(value);
+    if (address) node.setAttribute(name, address);
+    else node.removeAttribute(name);
   }
+  if (node.tagName !== 'IMG') return;
+  const web = node.getAttribute('src') ?? '';
+  node.removeAttribute('data-web');
+  if (!Object.hasOwn(saved, web)) return;
+  node.setAttribute('src', saved[web]);
+  node.setAttribute('data-web', web);
 });
 
 export function formula(tex: string, displayMode = false): HTMLElement {
@@ -228,9 +238,14 @@ function fileOf(body: HTMLElement, side: 'input' | 'output'): string | undefined
   return name && !/^(standard\s|стандартный\s|std(in|out)$)/i.test(name) ? name : undefined;
 }
 
-export function buildArticle(html: string, copy: (text: string) => void): Article {
+export function buildArticle(html: string, pictures: Record<string, string>, copy: (text: string) => void): Article {
+  saved = pictures;
   const body = element('div', 'text');
-  body.innerHTML = DOMPurify.sanitize(html, { FORBID_TAGS: ['style', 'form', 'input', 'button', 'iframe'] });
+  body.innerHTML = DOMPurify.sanitize(html, { FORBID_TAGS: ['style', 'form', 'input', 'button', 'iframe', 'picture', 'source'] });
+  for (const image of body.querySelectorAll<HTMLImageElement>('img[data-web]')) {
+    // Someone may have emptied the cache.
+    image.addEventListener('error', () => (image.src = image.dataset.web!), { once: true });
+  }
   const files = { input: fileOf(body, 'input'), output: fileOf(body, 'output') };
   body.querySelector('.header')?.remove();
   const samples = rebuildSamples(body, copy);

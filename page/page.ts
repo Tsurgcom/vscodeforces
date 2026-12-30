@@ -4,6 +4,7 @@
  */
 import type { PageForm, PageState } from '../src/session';
 import type { ImportedProblem } from '../src/model';
+import { pictureSource } from '../src/address';
 import { pickEditorial } from '../src/editorial';
 import { type JudgedAnswer, type JudgedTest, testFrom } from '../src/protocol';
 
@@ -65,8 +66,11 @@ function problems(): ImportedProblem[] {
     const index = holder.getAttribute('problemindex') ?? '';
     const copy = statement.cloneNode(true) as Element;
     restoreTex(copy);
-    for (const image of copy.querySelectorAll('img[src]')) {
-      image.setAttribute('src', new URL(image.getAttribute('src')!, location.href).href);
+    for (const image of copy.querySelectorAll('img')) {
+      const source = pictureSource(image.getAttribute('src'), image.getAttribute('srcset'));
+      const url = source && URL.parse(source, location.href);
+      if (url) image.setAttribute('src', url.href);
+      image.removeAttribute('srcset');
     }
     for (const extra of copy.querySelectorAll('script, style, .input-output-copier')) extra.remove();
 

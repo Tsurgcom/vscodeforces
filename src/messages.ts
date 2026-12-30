@@ -105,6 +105,8 @@ export interface StatementState extends StatementContext {
   problem: Problem;
   /** Empty when the statement has not been imported. */
   html: string;
+  /** Where the pictures in it are that have been saved, by their address on the web. */
+  pictures: Record<string, string>;
   /** The user's notes, once there is a file to keep them in. */
   notes?: string;
   /** That file, if the problem has no solution yet. */

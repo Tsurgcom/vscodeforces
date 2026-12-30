@@ -24,9 +24,9 @@ function Row({ problem, isSelected, isCurrent, onPress }: { problem: ContestRow;
         {index}. {problem.name}
       </td>
       <td class="progress" role="gridcell">{progress}</td>
-      {/* A button for this row alone, which must not also open or select it. */}
+      {/* A button for this row alone, which must not also open or select it. Tab only goes to the one of the current row. */}
       <td class={`star${saved ? ' saved' : ''}`} role="gridcell" onMouseDown={e => e.stopPropagation()} onClick={e => e.stopPropagation()}>
-        <IconButton icon={saved ? 'star-full' : 'star-empty'} label={saved ? 'Remove from Saved' : 'Save'} pressed={saved} onClick={() => send({ type: 'save', ids: [id] })} />
+        <IconButton icon={saved ? 'star-full' : 'star-empty'} label={saved ? 'Remove from Saved' : 'Save'} pressed={saved} tabIndex={isCurrent ? 0 : -1} onClick={() => send({ type: 'save', ids: [id] })} />
       </td>
       <td class="number" role="gridcell">{rating ? <Rating value={rating} /> : solvedCount !== undefined && <span title={`Solved by ${solvedCount.toLocaleString('en')}`}>×{solvedCount.toLocaleString('en')}</span>}</td>
     </tr>

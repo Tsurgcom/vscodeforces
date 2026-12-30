@@ -5,7 +5,7 @@ header { display: flex; flex-wrap: wrap; align-items: flex-start; justify-conten
 h1 { flex: 1 1 16em; margin: 0; font-size: 1.75em; font-weight: 600; line-height: 1.25; text-wrap: balance; }
 .facts { margin-top: 6px; color: var(--muted); }
 
-table { width: 100%; margin-top: 18px; border-collapse: collapse; }
+table { width: 100%; margin-top: 18px; border-spacing: 0; }
 /* The current row shows where the keyboard is. */
 .list:focus { outline: none; }
 tr { cursor: pointer; user-select: none; }
@@ -20,10 +20,8 @@ tr:last-child td { border-bottom: 1px solid var(--line); }
 .progress { color: var(--muted); }
 .star { width: 1px; padding: 0; }
 .star .icon-button { display: grid; color: inherit; }
-/* Out of sight, but still reachable with Tab from the current row. */
 .star:not(.saved) .icon-button { opacity: 0; }
-tr:not(.current, :hover) .star:not(.saved) .icon-button { visibility: hidden; }
-tr:hover .icon-button, .star:focus-within .icon-button, .list:focus .current .icon-button { opacity: 1; }
+tr:hover .star .icon-button, .star:focus-within .icon-button, .list:focus .current .icon-button { opacity: 1; }
 .number { text-align: right; font-variant-numeric: tabular-nums; }
 .failed { display: grid; gap: 12px; justify-items: start; margin-top: 18px; color: var(--muted); }
 

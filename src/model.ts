@@ -149,6 +149,15 @@ export function parseContestId(text: string): number | undefined {
   return match ? Number(match[1] ?? match[2]) : undefined;
 }
 
+/** `F. Rank Removal`, or only the letter while the name is unknown. */
+export const problemTitle = ({ id, index, name }: Problem) => (name === id ? index : `${index}. ${name}`);
+
+/** Makes a title fit for a file or folder on any system. */
+export const fileName = (title: string) => {
+  const clean = title.replace(/[<>:"/\\|?*\x00-\x1f]+/g, ' ').replace(/\s+/g, ' ').trim();
+  return [...clean].slice(0, 60).join('').replace(/[. ]+$/, '');
+};
+
 export const slugify = (name: string) =>
   name
     .normalize('NFKD')

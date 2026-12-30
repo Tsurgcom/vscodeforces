@@ -90,6 +90,18 @@ export class ContestTree implements vscode.TreeDataProvider<Node> {
     return this.rounds.get(contestId)?.latest;
   }
 
+  /** The problems of any contest, in the list or not. */
+  async problems(contestId: number): Promise<RoundProblem[]> {
+    const contest = await this.find(contestId);
+    return contest ? this.problemsOf(contest) : this.api.contestProblems(contestId);
+  }
+
+  /** When a contest was, or how long it still goes on. */
+  timeOf(contestId: number): string | undefined {
+    const contest = this.known(contestId);
+    return contest && describeTime(contest);
+  }
+
   private problemsOf(contest: ApiContest): Promise<RoundProblem[]> {
     const { id } = contest;
     const running = isRunning(contest, Date.now() / 1000);

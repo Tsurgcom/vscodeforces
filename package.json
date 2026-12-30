@@ -1,9 +1,9 @@
 {
-  "name": "codeforces-studio",
-  "displayName": "Codeforces Studio",
+  "name": "vscodeforces",
+  "displayName": "VSCodeforces",
   "description": "Browse, solve, test and submit Codeforces problems without leaving the editor.",
-  "version": "0.9.0",
-  "publisher": "tsurg",
+  "version": "0.10.0",
+  "publisher": "tsurgcom",
   "license": "MIT",
   "private": true,
   "engines": {
@@ -249,6 +249,12 @@
         "title": "Don't Load Problems at Start",
         "category": "Codeforces",
         "icon": "$(close)"
+      },
+      {
+        "command": "codeforces.showContest",
+        "title": "Show Contest",
+        "category": "Codeforces",
+        "icon": "$(list-unordered)"
       }
     ],
     "menus": {
@@ -360,6 +366,11 @@
         }
       ],
       "view/item/context": [
+        {
+          "command": "codeforces.showContest",
+          "when": "view == codeforces.contests && viewItem == contest.open",
+          "group": "inline@0"
+        },
         {
           "command": "codeforces.importRound",
           "when": "view == codeforces.contests && viewItem == contest.open",
@@ -531,6 +542,10 @@
         {
           "command": "codeforces.cancelLoadAtStart",
           "when": "false"
+        },
+        {
+          "command": "codeforces.showContest",
+          "when": "codeforces.hasProblem"
         }
       ]
     },
@@ -549,7 +564,7 @@
       }
     ],
     "configuration": {
-      "title": "Codeforces Studio",
+      "title": "VSCodeforces",
       "properties": {
         "codeforces.folder": {
           "type": "string",
@@ -572,8 +587,8 @@
         },
         "codeforces.filePattern": {
           "type": "string",
-          "default": "${contest}/${index}",
-          "markdownDescription": "Where new solutions go inside the solutions folder, without the extension. Variables: `${contest}`, `${index}`, `${slug}`, `${rating}`.",
+          "default": "${contest} ${contestName}/${index}",
+          "markdownDescription": "Where new solutions go inside the solutions folder, without the extension. Variables: `${contest}`, `${contestName}`, `${index}`, `${slug}`, `${rating}`.",
           "order": 3
         },
         "codeforces.templates": {
@@ -644,6 +659,16 @@
           }
         ],
         "priority": "default"
+      },
+      {
+        "viewType": "codeforces.contest",
+        "displayName": "Codeforces Contest",
+        "selector": [
+          {
+            "filenamePattern": "*.contest"
+          }
+        ],
+        "priority": "default"
       }
     ],
     "languages": [
@@ -654,6 +679,19 @@
         ],
         "extensions": [
           ".problem"
+        ],
+        "icon": {
+          "light": "./media/tab.svg",
+          "dark": "./media/tab.svg"
+        }
+      },
+      {
+        "id": "codeforces-contest",
+        "aliases": [
+          "Codeforces Contest"
+        ],
+        "extensions": [
+          ".contest"
         ],
         "icon": {
           "light": "./media/tab.svg",
@@ -685,5 +723,9 @@
     "playwright-core": "^1.66.1",
     "preact": "^11.3.0",
     "typescript": "^7.1.2"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/tsurgcom/vscodeforces.git"
   }
 }

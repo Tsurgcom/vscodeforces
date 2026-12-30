@@ -51,7 +51,7 @@ export function brokenHelper({ ended, signal, code, stderr }: Finished): string 
 const words = ({ stdout, stderr }: Pick<Finished, 'stdout' | 'stderr'>) => (stderr.trim() || stdout.trim()).slice(0, 20_000);
 
 async function withFolder<T>(work: (folder: string) => Promise<T>): Promise<T> {
-  const folder = await mkdtemp(join(tmpdir(), 'codeforces-studio-'));
+  const folder = await mkdtemp(join(tmpdir(), 'vscodeforces-'));
   try {
     return await work(folder);
   } finally {

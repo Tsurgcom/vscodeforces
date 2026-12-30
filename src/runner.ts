@@ -34,7 +34,7 @@ interface ExecOptions {
 export async function exec(command: string[], options: ExecOptions): Promise<Finished> {
   // Input comes from a real file, the way the judge does it. Node connects its own
   // pipes through sockets, and programs that open /dev/stdin fail on those.
-  const folder = await mkdtemp(join(tmpdir(), 'codeforces-studio-'));
+  const folder = await mkdtemp(join(tmpdir(), 'vscodeforces-'));
   try {
     const file = join(folder, 'input');
     await writeFile(file, options.input ?? '');

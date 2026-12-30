@@ -57,7 +57,7 @@ export async function mayNeedOthers(file: string, source: string): Promise<boole
 
 /** Compiles code the way the judge would, away from the user's other files. Returns what is wrong with it, if anything. */
 export async function compileAlone(file: string, language: Language, code: string): Promise<string | undefined> {
-  const folder = await mkdtemp(join(tmpdir(), 'codeforces-studio-'));
+  const folder = await mkdtemp(join(tmpdir(), 'vscodeforces-'));
   try {
     const source = join(folder, 'source');
     await mkdir(source);

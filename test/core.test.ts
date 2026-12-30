@@ -68,6 +68,10 @@ test('solution paths stay inside the folder', () => {
   assert.equal(sourceFor('${rating}/${contest}${index}-${slug}', problem, '.py'), 'unrated/4A-water-melon.py');
   assert.equal(sourceFor('../../${index}', problem, '.cpp'), 'A.cpp');
   assert.equal(sourceFor('', problem, '.cpp'), '4A.cpp');
+  const named = (contestName?: string) => sourceFor('${contest} ${contestName}/${index}', { ...problem, contestName }, '.py');
+  assert.equal(named('Codeforces Round 1120 (Div. 1)'), '4 Codeforces Round 1120 (Div. 1)/A.py');
+  assert.equal(named('a/b: "$&" ../..'), '4 a b $&/A.py');
+  assert.equal(named(), '4/A.py');
 });
 
 test('store keeps own tests across imports and reloads', async () => {
@@ -104,7 +108,7 @@ test('notes live in the file of the question', async () => {
   const address = 'https://codeforces.com/contest/4/problem/A\n';
   await store.save(problem);
   await store.saveNotes(problem, 'even and above two');
-  const file = join(root, '4', 'A.problem');
+  const file = join(root, '4', 'A. Watermelon.problem');
   assert.equal(await readFile(file, 'utf8'), `${address}\neven and above two\n`);
 
   await writeFile(file, `${address}edited as a file\n\nsee https://codeforces.com/contest/5/problem/B`);
@@ -112,31 +116,14 @@ test('notes live in the file of the question', async () => {
   await store.reload();
   assert.equal(store.get('4A'), problem, 'the same object, so nothing on screen goes stale');
   assert.equal(problem.notes, 'edited as a file\n\nsee https://codeforces.com/contest/5/problem/B\n');
-  for (const name of ['A.problem', 'A.rs', 'A.py']) assert.equal(store.findByFile(join(root, '4', name)), problem, name);
+  for (const name of ['A.rs', 'A.py']) assert.equal(store.findByFile(join(root, '4', name)), problem, name);
   assert.equal(store.findByFile(join(root, '4', 'B.py')), undefined);
 
   await store.saveNotes(problem, '  \n');
   assert.equal(await readFile(file, 'utf8'), address);
   await writeFile(file, 'someone removed the address');
-  await store.saveNotes(problem, (await store.readNotes(problem))!);
+  await store.saveNotes(problem, (await store.findQuestion(problem))!.notes);
   assert.equal(await readFile(file, 'utf8'), `${address}\nsomeone removed the address\n`);
-});
-
-test('notes from before 0.9 move to the question', async () => {
-  const root = join(folder, 'old-notes');
-  const old = { id: '5B', contestId: 5, index: 'B', name: 'Center', tests: [], source: '5/B.cpp' };
-  await mkdir(join(root, '.codeforces'), { recursive: true });
-  await mkdir(join(root, '5'));
-  await writeFile(join(root, '.codeforces', '5B.json'), JSON.stringify({ ...old, notes: 'from the JSON file' }));
-  await writeFile(join(root, '5', 'B.md'), 'pad left\n');
-  for (let i = 0; i < 2; i++) {
-    assert.equal((await Store.open(root)).get('5B')?.notes, 'pad left\n\nfrom the JSON file\n');
-    assert.deepEqual(await readdir(join(root, '5')), ['B.problem']);
-  }
-  // From now on, such a file is the user's own business.
-  await writeFile(join(root, '5', 'B.md'), 'my write-up');
-  await Store.open(root);
-  assert.equal(await readFile(join(root, '5', 'B.md'), 'utf8'), 'my write-up');
 });
 
 test('starting a problem moves it out of the reading store', async () => {

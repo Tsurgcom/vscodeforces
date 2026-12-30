@@ -1,10 +1,11 @@
-import { mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, readdir, stat, writeFile } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join } from 'node:path';
 import * as vscode from 'vscode';
 import { Accounts } from './accounts';
-import { Api, type ApiContest, type ApiSubmission, failedTest } from './api';
+import { Api, type ApiContest, type RoundProblem, type ApiSubmission, failedTest } from './api';
 import { merge } from './bundle';
 import { Catalog } from './catalog';
+import { CONTEST_EDITOR, ContestPages } from './contestPages';
 import { ContestTree, contestIdOf, duration, isOver } from './contests';
 import { chooseFolder } from './folder';
 import { asksForReals } from './checker';
@@ -16,7 +17,7 @@ import { TestDebugger } from './debug';
 import { canDebug } from './debuggers';
 import { type Language, isInstalled, languageForFile, resolveLanguages, toolOf } from './languages';
 import { Library } from './library';
-import type { PageLoad, ProblemsMessage, ProblemsState, SolveMessage, SolveState, StatementContext, StatementMessage } from './messages';
+import type { PageLoad, ProblemsMessage, ProblemsState, SolveMessage, SolveState, StatementContext, StatementMessage, ContestMessage, ContestState } from './messages';
 import {
   type Problem,
   type ProblemRef,
@@ -43,7 +44,7 @@ import { testVerdict } from './verdict';
 import { RoundStarter } from './starter';
 import { expandHome, inspectFolder } from './paths';
 import { QUESTION_EDITOR, Statements } from './statement';
-import { QUESTION, Store, newTestId, parseQuestion, sourceFor } from './store';
+import { type ContestRecord, QUESTION, Store, isByContest, newTestId, parseQuestion } from './store';
 import type { Account, PageForm } from './session';
 import { stress } from './stress';
 import { SubmissionTracker } from './submissions';
@@ -109,6 +110,10 @@ export class Studio implements vscode.Disposable {
   private readonly accounts: Accounts;
   private readonly catalog: Catalog;
   private readonly contests: ContestTree;
+  private readonly contestPages: ContestPages;
+  /** What the open contest pages list. */
+  private readonly records = new Map<number, ContestRecord>();
+  private readonly recordLoads = new Map<number, PageLoad>();
   private readonly library: Library;
   private readonly reviews: ReviewList;
   private readonly starter: RoundStarter;
@@ -200,6 +205,11 @@ export class Studio implements vscode.Disposable {
       context: problem => this.statementContext(problem),
       onMessage: (message, problem) => void this.guard(() => this.onStatement(message, problem)),
     });
+    this.contestPages = new ContestPages({
+      extensionUri,
+      state: id => this.contestState(id),
+      onMessage: (message, id) => void this.guard(() => this.onContest(message, id)),
+    });
     this.tracker = new SubmissionTracker(this.api, (...update) => this.onSubmission(...update));
     this.solveView = new SidebarView(extensionUri, 'solve', () => this.solveState(), m => void this.guard(() => this.onSolve(m)));
     this.problemsView = new SidebarView(
@@ -214,8 +224,6 @@ export class Studio implements vscode.Disposable {
   async start() {
     const storage = this.context.globalStorageUri.fsPath;
     this.cache = await Store.open(join(storage, 'read'));
-    // Left behind by versions before 0.5.
-    void rm(join(storage, 'browser-companion'), { recursive: true, force: true });
     await this.openStore();
     const command = (name: string, action: (...args: any[]) => unknown) =>
       vscode.commands.registerCommand(`codeforces.${name}`, (...args) => this.guard(async () => action(...args)));
@@ -243,6 +251,14 @@ export class Studio implements vscode.Disposable {
           resolveCustomEditor: ({ uri }, panel) => void this.guard(() => this.openQuestion(uri, panel)),
         },
         { supportsMultipleEditorsPerDocument: true, webviewOptions: { enableFindWidget: true, retainContextWhenHidden: true } },
+      ),
+      vscode.window.registerCustomEditorProvider(
+        CONTEST_EDITOR,
+        {
+          openCustomDocument: uri => ({ uri, dispose() {} }),
+          resolveCustomEditor: ({ uri }, panel) => void this.guard(() => this.openContestFile(uri, panel)),
+        },
+        { webviewOptions: { enableFindWidget: true } },
       ),
       vscode.window.registerWebviewViewProvider('codeforces.solve', this.solveView),
       vscode.window.registerWebviewViewProvider('codeforces.problems', this.problemsView, {
@@ -283,6 +299,7 @@ export class Studio implements vscode.Disposable {
       // VS Code passes the selected round to the button in the title too, which is there to ask for another.
       command('importContest', () => this.importContest()),
       command('importRound', (node: unknown) => this.importContest(contestIdOf(node))),
+      command('showContest', (node: unknown) => this.showContest(contestIdOf(node))),
       command('contestPage', (node: { contest: { id: number } }) => this.showPage(contestUrl(node.contest.id))),
       command('accounts', () => this.accounts.manage()),
       command('addAccount', () => this.accounts.manage()),
@@ -369,11 +386,7 @@ export class Studio implements vscode.Disposable {
     if (!store) return;
     const watcher = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(vscode.Uri.file(store.root), `**/*${QUESTION}`));
     const read = async ({ fsPath }: vscode.Uri) => {
-      const problem = store.findByFile(fsPath);
-      if (!problem) return;
-      const notes = await store.readNotes(problem);
-      if (notes === problem.notes) return;
-      problem.notes = notes;
+      if (!(await store.refreshNotes(dirname(fsPath)))) return;
       this.refresh();
       this.problemsView.update();
     };
@@ -453,13 +466,15 @@ export class Studio implements vscode.Disposable {
 
   /** A solution that is not known, for instance because `.codeforces` was deleted. The question beside it tells. */
   private async recover(file: string) {
-    const problem = await this.exclusively(async () => this.store?.recover(file));
+    const problem = await this.exclusively(async () => this.store?.recover(file, this.nameOf));
     if (!problem) return;
     this.addListing(problem);
     this.problemsView.update();
     const { activeTextEditor } = vscode.window;
     if (activeTextEditor?.document.uri.fsPath === file) this.onEditor(activeTextEditor);
   }
+
+  private readonly nameOf = (id: string) => this.catalog.get(id)?.name;
 
   /** Downloads what is missing. After a failure, only the user starts it again. */
   private async complete(problem: Problem) {
@@ -500,6 +515,7 @@ export class Studio implements vscode.Disposable {
     setContext('interactive', Boolean(this.active?.interactive));
     this.solveView.update();
     this.statement.update();
+    this.contestPages.update();
   }
 
   private statementContext(problem: Problem): StatementContext {
@@ -530,6 +546,8 @@ export class Studio implements vscode.Disposable {
         return this.openCommand(message.id);
       case 'start':
         return this.startSolving(problem);
+      case 'contest':
+        return this.showContest(problem.contestId);
       case 'notes': {
         // Sent after a pause, when another problem may already be on show.
         const target = this.store?.get(message.id);
@@ -635,12 +653,8 @@ export class Studio implements vscode.Disposable {
     }
     await this.catalog.restore();
     const { store } = this;
-    const beside = uri.fsPath.slice(0, -QUESTION.length);
-    if (store && !store.findByFile(uri.fsPath)) {
-      for (const { extension } of Object.values(this.languages())) {
-        if (await stat(beside + extension).catch(() => undefined)) await this.exclusively(() => store.recover(beside + extension));
-      }
-    }
+    const source = store?.get(problemId(ref))?.source;
+    if (store && !(source && (await stat(join(store.root, source)).catch(() => undefined)))) await this.recoverAll(dirname(uri.fsPath));
     const problem = await this.known({ contestId: ref.contestId, index: ref.index });
     const activate = () => {
       const now = this.find(problem.id);
@@ -651,6 +665,96 @@ export class Studio implements vscode.Disposable {
     await this.statement.open(problem, panel);
     // After opening, so that there is something to see meanwhile. Pressing the file is a wish to try again.
     if (this.loads.get(problem.id)?.phase !== 'loading' && (await this.isIncomplete(problem))) await this.load(problem);
+  }
+
+  /** Recognises the solutions in a folder that was moved here, or whose `.codeforces` is gone. */
+  private async recoverAll(folder: string) {
+    const { store } = this;
+    for (const name of store ? await readdir(folder) : []) {
+      const file = join(folder, name);
+      if (this.languageOf(file)) await this.exclusively(() => store!.recover(file, this.nameOf));
+    }
+  }
+
+  /** Shows the page for a `.contest` file. */
+  private async openContestFile(uri: vscode.Uri, panel: vscode.WebviewPanel) {
+    const id = parseContestId(await readFile(uri.fsPath, 'utf8'));
+    if (!id) {
+      panel.webview.html = '<p>This file has no address of a Codeforces contest in it.</p>';
+      return;
+    }
+    await this.recoverAll(dirname(uri.fsPath));
+    this.contestPages.open(id, panel);
+    await this.loadRecord(id);
+  }
+
+  /** Shows all problems of a contest and what is done of them. */
+  private async showContest(id = this.active?.contestId) {
+    if (!id) return;
+    const file = await this.store?.findContest(id);
+    if (file) return vscode.commands.executeCommand('vscode.openWith', vscode.Uri.file(file), CONTEST_EDITOR);
+    this.contestPages.show(id);
+    await this.loadRecord(id);
+  }
+
+  /** Gets the list of problems, unless it is here and final. */
+  private async loadRecord(id: number) {
+    await this.catalog.restore();
+    const store = this.store ?? this.cache;
+    const saved = this.records.get(id) ?? (await store.readContest(id));
+    if (saved) this.records.set(id, saved);
+    this.contestPages.update();
+    if (saved?.over || this.recordLoads.get(id)?.phase === 'loading') return;
+    this.recordLoads.set(id, { phase: 'loading' });
+    this.contestPages.update();
+    try {
+      const problems = await this.contests.problems(id);
+      const contest = this.contests.known(id);
+      const record = { name: contest?.name, startTimeSeconds: contest?.startTimeSeconds, over: contest?.phase === 'FINISHED', problems };
+      this.records.set(id, record);
+      this.recordLoads.delete(id);
+      await store.writeContest(id, record);
+    } catch (error) {
+      this.recordLoads.set(id, { phase: 'failed', text: error instanceof Error ? error.message : String(error) });
+    }
+    this.contestPages.update();
+  }
+
+  private contestState(id: number): ContestState {
+    const record = this.records.get(id);
+    const known = this.round(id);
+    const problems: RoundProblem[] = this.contests.running(id) ?? record?.problems ?? known.map(problem => ({ ...problem, tags: [] }));
+    const start = record?.startTimeSeconds;
+    return {
+      name: record?.name ?? this.contests.nameOf(id) ?? known.find(problem => problem.contestName)?.contestName ?? `Contest ${id}`,
+      time: record?.over && start ? new Date(start * 1000).toLocaleDateString(undefined, { dateStyle: 'medium' }) : this.contests.timeOf(id),
+      page: this.recordLoads.get(id),
+      problems: problems.map(({ index, name, rating, solvedCount }) => {
+        const ref = { contestId: id, index, name };
+        return {
+          id: problemId(ref),
+          index,
+          name,
+          // Ratings come some days after the contest.
+          rating: this.catalog.get(this.catalog.idOf(ref))?.rating ?? rating,
+          solvedCount: record?.over ? undefined : solvedCount,
+          status: this.catalog.status(ref),
+          tries: this.catalog.tries(ref),
+          started: Boolean(this.store?.get(problemId(ref))?.source),
+        };
+      }),
+    };
+  }
+
+  private async onContest(message: ContestMessage, id: number) {
+    switch (message.type) {
+      case 'open':
+        return this.openCommand(message.id);
+      case 'browse':
+        return this.showPage(contestUrl(id));
+      case 'reload':
+        return this.loadRecord(id);
+    }
   }
 
   /** Whether the statement or what came with it is missing. */
@@ -747,8 +851,8 @@ export class Studio implements vscode.Disposable {
       const known = problem.source && this.languageOf(problem.source);
       const { key, language } = known || (await this.language());
       if (!problem.source) {
-        const source = sourceFor(settings().get('filePattern', ''), problem, language.extension);
-        await store.start(problem, store.freeSource(source, problem.id));
+        const named = { ...problem, contestName: this.contests.nameOf(problem.contestId) ?? problem.contestName };
+        await store.start(problem, store.newSource(settings().get('filePattern', ''), named, language.extension));
       }
       const path = store.sourcePath(problem)!;
       const template = await this.template(key, language);
@@ -764,6 +868,7 @@ export class Studio implements vscode.Disposable {
     problem.openedAt = Date.now();
     await store.save(problem);
     await store.saveNotes(problem);
+    if (isByContest(settings().get('filePattern', ''))) await store.saveContest(problem);
     if (!current()) return;
     this.activate(problem);
     this.problemsView.update();
@@ -1353,7 +1458,7 @@ export class Studio implements vscode.Disposable {
     const files: string[] = [];
     const source = store.sourcePath(problem);
     const helpers = source ? Object.values(await findHelpers(source, Object.values(this.languages()))) : [];
-    for (const path of [source, store.questionPath(problem), ...helpers]) {
+    for (const path of [source, (await store.findQuestion(problem))?.path, ...helpers]) {
       if (path && (await stat(path).catch(() => undefined))) files.push(path);
     }
     const confirm = 'Remove';

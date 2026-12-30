@@ -47,13 +47,17 @@ function Bar({ state }: { state: StatementState }) {
 
 function Heading({ state, limits }: { state: StatementState; limits: Article['limits'] }) {
   const { problem, status } = state;
-  const facts = [problem.contestName, status === 'solved' && 'Solved'].filter(Boolean);
   return (
     <>
       <h1>
         {problem.index}. {problem.name}
       </h1>
-      {facts.length > 0 && <p class="facts">{facts.join(' · ')}</p>}
+      <p class="facts">
+        <button class="link" title="Show all problems of this contest" onClick={() => send({ type: 'contest' })}>
+          {problem.contestName ?? `Contest ${problem.contestId}`}
+        </button>
+        {status === 'solved' && ' · Solved'}
+      </p>
       <dl class="limits">
         {problem.rating && (
           <Row name="Rating">

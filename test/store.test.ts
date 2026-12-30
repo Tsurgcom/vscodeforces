@@ -34,10 +34,10 @@ test('what can be downloaded again is kept apart from what cannot', async () => 
     '.codeforces/cache/2302/A.html',
     '.codeforces/cache/2302/A.json',
     '.codeforces/tests/2302/A.json',
-    '2302/A.problem',
+    '2302/A. Ooowl.problem',
     '2302/A.py',
   ]);
-  assert.equal(await readFile(join(root, '2302', 'A.problem'), 'utf8'), 'https://codeforces.com/contest/2302/problem/A\n');
+  assert.equal(await readFile(join(root, '2302', 'A. Ooowl.problem'), 'utf8'), 'https://codeforces.com/contest/2302/problem/A\n');
   assert.ok(!(await readFile(join(root, '.codeforces/cache/2302/A.json'), 'utf8')).includes('mine'));
 });
 
@@ -87,33 +87,10 @@ test('without .codeforces, the question beside a solution tells what it is', asy
   await rename(join(root, '2302'), join(root, 'done'));
   assert.equal((await store.recover(join(root, 'done', 'A.py')))?.source, 'done/A.py');
   await mkdir(join(root, 'copy'));
-  for (const name of ['A.py', 'A.problem']) await writeFile(join(root, 'copy', name), await readFile(join(root, 'done', name)));
+  for (const name of ['A.py', 'A. Ooowl.problem']) await writeFile(join(root, 'copy', name), await readFile(join(root, 'done', name)));
   assert.equal(await store.recover(join(root, 'copy', 'A.py')), undefined);
   await writeFile(join(root, 'other.py'), '');
   assert.equal(await store.recover(join(root, 'other.py')), undefined);
-});
-
-test('the files of 0.8 and before move to their new places', async () => {
-  const root = join(folder, 'old');
-  await mkdir(join(root, '.codeforces'), { recursive: true });
-  const old = { ...ref, id: '2302A', name: 'Ooowl', tests: [{ ...own, id: 's', sample: true }, own], rating: 1100, timeLimitMs: 2000, source: '2302/A.py', openedAt: 5 };
-  const put = (name: string, text: string) => writeFile(join(root, '.codeforces', name), text);
-  await put('2302A.json', JSON.stringify(old));
-  await put('2302A.html', '<p>owl</p>');
-  await put('5B.json', '{ damaged');
-  const store = await Store.open(root);
-  const { tests, notes, ...rest } = store.get('2302A')!;
-  assert.deepEqual({ ...rest, tests }, old);
-  assert.equal(await store.statement('2302A'), '<p>owl</p>');
-  assert.deepEqual(await readdir(join(root, '.codeforces')), ['5B.json', 'cache', 'tests'], 'a file nobody can read stays where it is');
-  assert.ok((await files(root)).includes('2302/A.problem'));
-
-  // A window that still runs the old version writes the old file again.
-  store.get('2302A')!.tests.push({ ...own, id: 'new' });
-  await store.save(store.get('2302A')!);
-  await put('2302A.json', JSON.stringify({ ...old, tests: [...old.tests, { ...own, id: 'late' }] }));
-  await store.reload();
-  assert.deepEqual((await Store.open(root)).get('2302A')!.tests.map(({ id }) => id).sort(), ['late', 'mine', 'new', 's']);
 });
 
 test('removing a problem leaves no empty folders', async () => {
@@ -140,4 +117,85 @@ test('submitting is questioned unless every test has passed', () => {
     assert.deepEqual(say(run), { sure: false, doubt: 'Not all tests of 4A have been run.' });
   }
   assert.match(say(done('passed', 'passed', 'checker-failed')).doubt!, /checker or judge failed/);
+});
+
+test('the file of a question may have any name', async () => {
+  const { root, store, problem } = await started('renamed');
+  const put = (name: string) => join(root, '2302', name);
+  await rename(put('A. Ooowl.problem'), put('birds.problem'));
+  await store.saveNotes(problem, 'mine');
+  assert.deepEqual(await readdir(join(root, '2302')), ['A.py', 'birds.problem']);
+  assert.equal((await Store.open(root)).get('2302A')!.notes, 'mine\n');
+
+  // Except when it only has the letter, because the name was not known yet.
+  await rename(put('birds.problem'), put('A.problem'));
+  await store.saveNotes(problem);
+  assert.deepEqual(await readdir(join(root, '2302')), ['A. Ooowl.problem', 'A.py']);
+  assert.match(await readFile(put('A. Ooowl.problem'), 'utf8'), /mine/);
+});
+
+test('notes changed in a file are brought in, but not over newer ones', async () => {
+  const { root, store, problem } = await started('notes');
+  const file = join(root, '2302', 'A. Ooowl.problem');
+  await writeFile(file, `${await readFile(file, 'utf8')}\nby hand\n`);
+  assert.equal(await store.refreshNotes(join(root, '2302')), true);
+  assert.equal(problem.notes, 'by hand\n');
+  assert.equal(await store.refreshNotes(join(root, '2302')), false);
+  const reading = store.refreshNotes(join(root, '2302'));
+  const saving = store.saveNotes(problem, 'typed');
+  await Promise.all([reading, saving]);
+  assert.equal(problem.notes, 'typed\n');
+  await rm(file);
+  assert.equal(await store.refreshNotes(join(root, '2302')), true);
+  assert.equal(problem.notes, undefined);
+});
+
+test('two problems of one name in one folder keep their own questions', async () => {
+  const root = join(folder, 'flat');
+  const store = await Store.open(root);
+  for (const contestId of [1, 2]) {
+    const problem = await store.merge({ contestId, index: 'A' }, page);
+    await store.start(problem, `${contestId}A.py`);
+    await store.saveNotes(problem, `note ${contestId}`);
+  }
+  assert.deepEqual((await readdir(root)).filter(name => name.endsWith('.problem')), ['A. Ooowl (2A).problem', 'A. Ooowl.problem']);
+  const again = await Store.open(root);
+  assert.deepEqual(['1A', '2A'].map(id => again.get(id)!.notes), ['note 1\n', 'note 2\n']);
+});
+
+test('a solution finds its question among several', async () => {
+  const root = join(folder, 'several');
+  await mkdir(join(root, 'all'), { recursive: true });
+  for (const id of ['1A', '2A', '3B', '4C']) {
+    await writeFile(join(root, 'all', `${id}.problem`), `https://codeforces.com/contest/${id[0]}/problem/${id[1]}\n`);
+  }
+  const store = await Store.open(root);
+  const found = async (name: string) => (await store.recover(join(root, 'all', name), id => (id === '4C' ? 'Big XOR' : undefined)))?.id;
+  assert.equal(await found('A.py'), undefined, 'two of them are called A');
+  assert.equal(await found('helper.py'), undefined);
+  assert.equal(await found('B.gen.py'), undefined);
+  assert.equal(await found('A-2A.py'), '2A');
+  assert.equal(await found('B.py'), '3B');
+  assert.equal(await found('big-xor.py'), '4C');
+});
+
+test('a contest has one folder and one file', async () => {
+  const pattern = '${contest} ${contestName}/${index}';
+  const { root, store, problem } = await started('contest');
+  const next = await store.merge({ ...ref, index: 'B' }, { ...page, contestName: 'Codeforces Round 1142' });
+  assert.equal(store.newSource(pattern, next, '.py'), '2302/B.py', 'where the first one is');
+  assert.equal(store.newSource('${slug}/main', next, '.py'), 'ooowl/main.py');
+  assert.equal(store.newSource(pattern, { ...next, id: '9B', contestId: 9 }, '.py'), '9 Codeforces Round 1142/B.py');
+
+  await store.saveContest(problem);
+  const file = join(root, '2302', 'All problems.contest');
+  assert.equal(await readFile(file, 'utf8'), 'https://codeforces.com/contest/2302\n');
+  await rename(file, join(root, '2302', 'round.contest'));
+  await store.saveContest(problem);
+  assert.equal(await store.findContest(2302), join(root, '2302', 'round.contest'));
+  assert.deepEqual((await readdir(join(root, '2302'))).filter(name => name.endsWith('.contest')), ['round.contest']);
+
+  await store.writeContest(2302, { over: true, problems: [{ index: 'A', name: 'Ooowl', tags: [] }] });
+  assert.equal((await store.readContest(2302))!.problems[0].name, 'Ooowl');
+  assert.equal((await Store.open(root)).all().length, 2, 'the list of problems is not taken for one');
 });

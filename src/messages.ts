@@ -103,4 +103,33 @@ export type StatementMessage =
   | { type: 'command'; command: string }
   | { type: 'open'; id: string }
   | { type: 'start' }
+  | { type: 'contest' }
   | { type: 'notes'; id: string; text: string };
+
+export interface ContestRow {
+  id: string;
+  index: string;
+  name: string;
+  rating?: number;
+  /** Participants who solved it, while the contest is running. */
+  solvedCount?: number;
+  status?: ProgressStatus;
+  /** Rejected submissions before the first accepted one. */
+  tries: number;
+  /** There is a solution file. */
+  started: boolean;
+}
+
+export interface ContestState {
+  name: string;
+  /** When it was, or how long it still goes on. */
+  time?: string;
+  problems: ContestRow[];
+  page?: PageLoad;
+}
+
+export type ContestMessage =
+  | { type: 'ready' }
+  | { type: 'open'; id: string }
+  | { type: 'browse' }
+  | { type: 'reload' };

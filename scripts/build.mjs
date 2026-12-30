@@ -23,7 +23,7 @@ const configs = [
   { ...common, entryPoints: ['page/page.ts'], outfile: 'dist/page.js', platform: 'browser', format: 'iife', globalName: 'CodeforcesPage', target: 'chrome128', sourcemap: false },
   {
     ...common,
-    entryPoints: ['webview/solve.tsx', 'webview/problems.tsx', 'webview/statement.tsx'],
+    entryPoints: ['webview/solve.tsx', 'webview/problems.tsx', 'webview/statement.tsx', 'webview/contest.tsx'],
     outdir: 'dist',
     platform: 'browser',
     format: 'iife',

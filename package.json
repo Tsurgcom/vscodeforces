@@ -749,7 +749,6 @@
             "default": 112,
             "minimum": 80,
             "maximum": 200,
-            "scope": "application",
             "markdownDescription": "Text size of questions, in percent.",
             "order": 5
           }

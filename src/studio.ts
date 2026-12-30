@@ -548,7 +548,9 @@ export class Studio implements vscode.Disposable {
   }
 
   private async resizeText(larger: boolean) {
-    await settings().update('textSize', resized(this.textSize, larger), vscode.ConfigurationTarget.Global);
+    // A size that a project sets for itself would hide one in the user settings.
+    const inProject = settings().inspect('textSize')?.workspaceValue !== undefined;
+    await settings().update('textSize', resized(this.textSize, larger), inProject ? vscode.ConfigurationTarget.Workspace : vscode.ConfigurationTarget.Global);
   }
 
   /** Repaints everything that shows the active problem. */

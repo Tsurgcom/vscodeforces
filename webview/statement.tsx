@@ -1,10 +1,11 @@
-import { render } from 'preact';
+import { type ComponentChildren, render } from 'preact';
 import { markOutput } from '../src/checker';
 import type { PageLoad, StatementMessage, StatementState } from '../src/messages';
 import type { TestResult } from '../src/model';
 import { type Article, type Sample, buildArticle, copyButton, element, limitElement } from './article';
+import { Notes } from './notes';
 import { hide } from './popover';
-import { Button, IconButton, OUTCOMES, Rating, isFailure, seconds, vscode } from './shared';
+import { Button, IconButton, OUTCOMES, Rating, inSeconds, isFailure, vscode } from './shared';
 import './statement.css';
 
 const send = (message: StatementMessage) => vscode.postMessage(message);
@@ -22,8 +23,7 @@ let article: Article | undefined;
 const positions = new Map<string, number>();
 
 function Bar({ state }: { state: StatementState }) {
-  const { problem, previous, next, run } = state;
-  const busy = run.phase === 'compiling' || run.phase === 'running';
+  const { problem, previous, next } = state;
   return (
     <>
       {(previous || next) && (
@@ -35,14 +35,8 @@ function Bar({ state }: { state: StatementState }) {
       <span class="bar-title" aria-hidden="true">
         {problem.index}. {problem.name}
       </span>
-      {problem.source ? (
-        <>
-          <Button disabled={!busy && !problem.tests.length} onClick={() => command(busy ? 'stop' : 'run')}>
-            {busy ? 'Stop' : 'Run tests'}
-          </Button>
-          <Button onClick={() => command('submit')}>Submit</Button>
-        </>
-      ) : (
+      <Button onClick={() => command('openPage')}>Open on Codeforces</Button>
+      {!problem.source && (
         <Button primary onClick={() => send({ type: 'start' })}>
           Start solving
         </Button>
@@ -53,36 +47,39 @@ function Bar({ state }: { state: StatementState }) {
 
 function Heading({ state, limits }: { state: StatementState; limits: Article['limits'] }) {
   const { problem, status } = state;
-  const facts = [
-    problem.timeLimitMs && seconds(problem.timeLimitMs),
-    problem.memoryLimitMb && `${problem.memoryLimitMb} MB`,
-    problem.contestName,
-    status && (status === 'solved' ? 'Solved' : 'Tried'),
-  ].filter(Boolean);
+  const facts = [problem.contestName, status === 'solved' && 'Solved'].filter(Boolean);
   return (
     <>
-      <div class="title">
-        <h1>
-          {problem.index}. {problem.name}
-        </h1>
-        {problem.rating && <Rating value={problem.rating} />}
-      </div>
-      <p class="facts">
-        {facts.map(fact => `${fact} · `)}
-        <button class="link" onClick={() => command('openPage')}>
-          Open on Codeforces
-        </button>
-      </p>
-      {limits.length > 0 && (
-        <section class="limits" aria-label="Limits">
-          {limits.map(limit => (
-            <span key={limit.tex} ref={node => node?.replaceChildren(limitElement(limit))} />
-          ))}
-        </section>
-      )}
+      <h1>
+        {problem.index}. {problem.name}
+      </h1>
+      {facts.length > 0 && <p class="facts">{facts.join(' · ')}</p>}
+      <dl class="limits">
+        {problem.rating && (
+          <Row name="Rating">
+            <Rating value={problem.rating} />
+          </Row>
+        )}
+        {problem.timeLimitMs && <Row name="Time limit">{inSeconds(problem.timeLimitMs)}</Row>}
+        {problem.memoryLimitMb && <Row name="Memory limit">{problem.memoryLimitMb} MB</Row>}
+        {limits.length > 0 && (
+          <Row name="Input limits">
+            {limits.map(limit => (
+              <span key={limit.tex} class="limit" ref={node => node?.replaceChildren(limitElement(limit))} />
+            ))}
+          </Row>
+        )}
+      </dl>
     </>
   );
 }
+
+const Row = ({ name, children }: { name: string; children: ComponentChildren }) => (
+  <>
+    <dt>{name}</dt>
+    <dd>{children}</dd>
+  </>
+);
 
 const Topics = ({ tags }: { tags: string[] }) => (
   <details class="topics">
@@ -114,8 +111,7 @@ function showResult(sample: Sample, result: TestResult | undefined) {
   if (!result || result.outcome === 'stopped') return;
   const failed = isFailure(result);
   const icon = element('i', `codicon codicon-${failed ? 'error' : 'pass-filled'}`);
-  const time = result.outcome === 'timeout' ? '' : ` · ${seconds(result.ms)}`;
-  sample.element.prepend(element('div', `verdict ${failed ? 'bad' : 'good'}`, icon, `${OUTCOMES[result.outcome]}${time}`));
+  sample.element.prepend(element('div', `verdict ${failed ? 'bad' : 'good'}`, icon, OUTCOMES[result.outcome]));
   if (!failed) return;
 
   const expected = state!.problem.tests.find(test => sameInput(test.input, sample.input))?.expected ?? '';
@@ -147,13 +143,20 @@ function update(next: StatementState) {
   if (changed) {
     hide();
     article = html ? buildArticle(html, copy) : undefined;
-    render(null, page);
+    // Lets the notes save what was just typed.
+    for (const part of page.children) render(null, part);
     page.replaceChildren(element('div', 'heading'), article?.body ?? element('div'), element('div', 'footer'));
   }
   const [heading, body, footer] = page.children;
   render(<Heading state={next} limits={article?.limits ?? []} />, heading);
   if (!article) render(<Missing page={next.page} />, body);
-  render(article && problem.tags?.length ? <Topics key={problem.id} tags={problem.tags} /> : null, footer);
+  render(
+    <>
+      {article && problem.tags?.length ? <Topics tags={problem.tags} /> : null}
+      {problem.source && <Notes text={problem.notes ?? ''} onSave={text => send({ type: 'notes', id: problem.id, text })} />}
+    </>,
+    footer,
+  );
 
   const results = run.phase === 'running' || run.phase === 'done' ? run.results : {};
   for (const sample of article?.samples ?? []) {

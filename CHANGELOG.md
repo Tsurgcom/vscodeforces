@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.9.0
+
+- Submitting runs your tests first if the code has changed, and asks before sending anything that has not passed them all.
+- Every problem you start gets a file beside the solution, such as `2301/C.problem`. Click it to read the question.
+- Notes are below the question and are kept in that same file. Separate `.md` note files move in by themselves.
+- `.codeforces` is tidier: `cache` holds statements and samples, sorted by contest, and `tests` holds your own tests. Anything missing from the cache is downloaded again. Old files move by themselves.
+- The statement labels its limits, and has Open on Codeforces next to Start solving. The Solve view no longer repeats the limits, and only one of its buttons is filled.
+- The statement's editor group is locked, so other files open beside it and not over it.
+- No more white flash while submitting with a blank browser tab open. Codeforces pages that need you are dark in dark themes.
+
 ## 0.8.0
 
 - After a verdict such as "Wrong answer on test 7", that test is added to your own, with the checker's comment beside the verdict. Codeforces cuts long tests short, and those are not added

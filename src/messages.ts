@@ -30,9 +30,7 @@ export type SolveMessage =
   | { type: 'accept-output'; id: string }
   | { type: 'diff'; id: string }
   | { type: 'open'; id: string }
-  | { type: 'start' }
-  | { type: 'notes'; id: string; text: string }
-  | { type: 'open-notes' };
+  | { type: 'start' };
 
 /** id, name, rating (0 when unrated), tag positions, number of people who solved it */
 export type CatalogRow = [string, string, number, number[], number];
@@ -104,4 +102,5 @@ export type StatementMessage =
   | { type: 'link'; url: string }
   | { type: 'command'; command: string }
   | { type: 'open'; id: string }
-  | { type: 'start' };
+  | { type: 'start' }
+  | { type: 'notes'; id: string; text: string };

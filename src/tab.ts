@@ -26,6 +26,16 @@ const QUIET = {
 
 const pause = (ms: number) => new Promise<undefined>(resolve => setTimeout(resolve, ms));
 
+/** Codeforces has no dark version, and a white page in a dark editor hurts the eyes. */
+const DARK = `if (window === top) {
+  const sheet = new CSSStyleSheet();
+  sheet.replaceSync('html { background: #fff; filter: invert(.9) hue-rotate(180deg); } img, video, iframe { filter: invert(1) hue-rotate(180deg); }');
+  document.adoptedStyleSheets = [sheet];
+}`;
+const isDark = () => [vscode.ColorThemeKind.Dark, vscode.ColorThemeKind.HighContrast].includes(vscode.window.activeColorTheme.kind);
+/** Blank, and not white in a dark editor either. */
+const emptyPage = () => (isDark() ? 'data:text/html,<title>Codeforces</title><html style="background:%23181818">' : 'about:blank');
+
 export class TabError extends Error {}
 export class TabClosed extends TabError {}
 
@@ -123,7 +133,7 @@ export class Tabs implements vscode.Disposable {
           // Tabs that show a file forget who is signed in, so this one has to be a new one.
           // The debugger can only open those in front.
           if (quiet) throw new TabError('Another blank browser tab is open.');
-          target = { request: 'launch', url: 'about:blank' };
+          target = { request: 'launch', url: emptyPage() };
         }
       }
       const started = await vscode.debug.startDebugging(
@@ -143,6 +153,12 @@ export class Tabs implements vscode.Disposable {
       const session = started && (await Promise.race([page, pause(10_000)]));
       if (!session || !tab) throw new TabError('VS Code could not connect to its browser tab.');
       const connected = await Tab.connect(tab, session);
+      if (!background) {
+        if (isDark()) await connected.darken();
+      } else if (target.request === 'launch') {
+        // Out of sight again, before there is anything to see.
+        await vscode.commands.executeCommand('workbench.action.openPreviousRecentlyUsedEditorInGroup');
+      }
       await connected.go(url);
       return connected;
     } catch (error) {
@@ -225,6 +241,13 @@ export class Tab {
     const { errorText } = await this.send('Page.navigate', { url });
     // Moving on to another address before this one has loaded also ends up here.
     if (errorText && errorText !== 'net::ERR_ABORTED') throw new TabError('Can’t reach Codeforces. Check your connection.');
+  }
+
+  /** Shows every page from here on in dark colours. */
+  async darken() {
+    // A tab that has never had a page does not answer.
+    await this.go(emptyPage());
+    await this.send('Page.addScriptToEvaluateOnNewDocument', { source: DARK });
   }
 
   /** Runs an expression in the page and returns its value. */

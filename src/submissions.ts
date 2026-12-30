@@ -54,7 +54,7 @@ export class SubmissionTracker {
       const { final, accepted, text } = describeVerdict(submission);
       const phase = final ? (accepted ? 'accepted' : 'rejected') : 'judging';
       const memory = `${Math.round(submission.memoryConsumedBytes / 1048576)} MB`;
-      const detail = final ? `${submission.timeConsumedMillis} ms, ${memory}` : undefined;
+      const detail = accepted ? `ran for ${submission.timeConsumedMillis} ms, used ${memory}` : undefined;
       this.onUpdate({ problemId: problem.id, phase, text, detail, submissionId: submission.id }, submission, handle);
       if (final) return;
     }

@@ -80,7 +80,8 @@ test('store keeps own tests across imports and reloads', async () => {
   await store.save(problem);
   await store.merge({ contestId: 4, index: 'A' }, imported);
 
-  await writeFile(join(root, '.codeforces', '5B.json'), '{ damaged');
+  await mkdir(join(root, '.codeforces', 'tests', '5'));
+  await writeFile(join(root, '.codeforces', 'tests', '5', 'B.json'), '{ damaged');
   const again = await Store.open(root);
   assert.equal(again.all().length, 1);
   const loaded = again.findByFile(join(root, '4', 'A.cpp'))!;
@@ -96,38 +97,46 @@ test('store keeps own tests across imports and reloads', async () => {
   assert.equal((await Store.open(root)).all().length, 3);
 });
 
-test('notes live beside the solution', async () => {
+test('notes live in the file of the question', async () => {
   const root = join(folder, 'notes');
   const store = await Store.open(root);
   const problem: Problem = { id: '4A', contestId: 4, index: 'A', name: 'Watermelon', tests: [], source: '4/A.py' };
+  const address = 'https://codeforces.com/contest/4/problem/A\n';
   await store.save(problem);
   await store.saveNotes(problem, 'even and above two');
-  const file = join(root, '4', 'A.md');
-  assert.equal(await readFile(file, 'utf8'), 'even and above two\n');
+  const file = join(root, '4', 'A.problem');
+  assert.equal(await readFile(file, 'utf8'), `${address}\neven and above two\n`);
 
-  await writeFile(file, 'edited as a file\n');
+  await writeFile(file, `${address}edited as a file\n\nsee https://codeforces.com/contest/5/problem/B`);
   await store.save(problem);
-  assert.equal(await readFile(file, 'utf8'), 'edited as a file\n', 'saving tests leaves the notes alone');
   await store.reload();
   assert.equal(store.get('4A'), problem, 'the same object, so nothing on screen goes stale');
-  assert.equal(problem.notes, 'edited as a file\n');
-  for (const name of ['A.md', 'A.rs', 'A.py']) assert.equal(store.findByFile(join(root, '4', name)), problem, name);
+  assert.equal(problem.notes, 'edited as a file\n\nsee https://codeforces.com/contest/5/problem/B\n');
+  for (const name of ['A.problem', 'A.rs', 'A.py']) assert.equal(store.findByFile(join(root, '4', name)), problem, name);
   assert.equal(store.findByFile(join(root, '4', 'B.py')), undefined);
 
   await store.saveNotes(problem, '  \n');
-  await assert.rejects(readFile(file));
+  assert.equal(await readFile(file, 'utf8'), address);
+  await writeFile(file, 'someone removed the address');
+  await store.saveNotes(problem, (await store.readNotes(problem))!);
+  assert.equal(await readFile(file, 'utf8'), `${address}\nsomeone removed the address\n`);
 });
 
-test('notes from before 0.5 move out of the JSON file', async () => {
+test('notes from before 0.9 move to the question', async () => {
   const root = join(folder, 'old-notes');
-  const old = { id: '5B', contestId: 5, index: 'B', name: 'Center', tests: [], source: '5/B.cpp', notes: 'pad left\n' };
+  const old = { id: '5B', contestId: 5, index: 'B', name: 'Center', tests: [], source: '5/B.cpp' };
   await mkdir(join(root, '.codeforces'), { recursive: true });
-  await writeFile(join(root, '.codeforces', '5B.json'), JSON.stringify(old));
+  await mkdir(join(root, '5'));
+  await writeFile(join(root, '.codeforces', '5B.json'), JSON.stringify({ ...old, notes: 'from the JSON file' }));
+  await writeFile(join(root, '5', 'B.md'), 'pad left\n');
   for (let i = 0; i < 2; i++) {
-    assert.equal((await Store.open(root)).get('5B')?.notes, 'pad left\n');
-    assert.equal(await readFile(join(root, '5', 'B.md'), 'utf8'), 'pad left\n');
-    assert.ok(!(await readFile(join(root, '.codeforces', '5B.json'), 'utf8')).includes('pad left'));
+    assert.equal((await Store.open(root)).get('5B')?.notes, 'pad left\n\nfrom the JSON file\n');
+    assert.deepEqual(await readdir(join(root, '5')), ['B.problem']);
   }
+  // From now on, such a file is the user's own business.
+  await writeFile(join(root, '5', 'B.md'), 'my write-up');
+  await Store.open(root);
+  assert.equal(await readFile(join(root, '5', 'B.md'), 'utf8'), 'my write-up');
 });
 
 test('starting a problem moves it out of the reading store', async () => {

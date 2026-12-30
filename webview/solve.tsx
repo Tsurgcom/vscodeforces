@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import { markOutput, tokens } from '../src/checker';
 import type { PageLoad, SolveMessage, SolveState } from '../src/messages';
 import { type Exchange, type SubmissionState, type TestCase, type TestResult, testNames } from '../src/model';
-import { Button, Icon, IconButton, OUTCOMES, Rating, isFailure, seconds, vscode } from './shared';
+import { Button, Icon, IconButton, OUTCOMES, Rating, inSeconds, isFailure, seconds, vscode } from './shared';
 import './solve.css';
 
 const send = (message: SolveMessage) => vscode.postMessage(message);
@@ -16,11 +16,6 @@ function App({ state }: { state: SolveState }) {
   if (!problem) return null;
 
   const busy = run.phase === 'compiling' || run.phase === 'running';
-  const facts = [
-    problem.timeLimitMs && seconds(problem.timeLimitMs),
-    problem.memoryLimitMb && `${problem.memoryLimitMb} MB`,
-    problem.contestName,
-  ].filter(Boolean);
 
   return (
     <>
@@ -31,7 +26,7 @@ function App({ state }: { state: SolveState }) {
           </h1>
           {problem.rating && <Rating value={problem.rating} />}
         </div>
-        <p class="meta">{facts.length ? facts.join(' · ') : problem.id}</p>
+        <p class="meta">{problem.contestName ?? problem.id}</p>
         <div class="actions">
           {!problem.source ? (
             <Button primary onClick={() => send({ type: 'start' })}>
@@ -110,51 +105,7 @@ function App({ state }: { state: SolveState }) {
           </pre>
         </details>
       )}
-      {problem.source && <Notes id={problem.id} text={problem.notes ?? ''} file={problem.source.replace(/\.[^./]*$/, '.md')} />}
     </>
-  );
-}
-
-/** The same text as the Markdown file beside the solution. */
-function Notes({ id, text, file }: { id: string; text: string; file: string }) {
-  const [draft, setDraft] = useState(text);
-  const timer = useRef<number | undefined>(undefined);
-  const unsaved = useRef<string | undefined>(undefined);
-  const flush = () => {
-    window.clearTimeout(timer.current);
-    if (unsaved.current !== undefined) send({ type: 'notes', id, text: unsaved.current });
-    unsaved.current = undefined;
-  };
-  useEffect(() => flush, []);
-  // The file may be edited too. What is being typed here wins, until it has been saved.
-  useEffect(() => {
-    if (unsaved.current === undefined) setDraft(text);
-  }, [text]);
-  return (
-    <section class="notes">
-      <div class="field-label">
-        <label for="notes">Notes</label>
-        <IconButton
-          icon="go-to-file"
-          label={`Open ${file}`}
-          onClick={() => {
-            flush();
-            send({ type: 'open-notes' });
-          }}
-        />
-      </div>
-      <textarea
-        id="notes"
-        value={draft}
-        onBlur={flush}
-        onKeyDown={e => (e.ctrlKey || e.metaKey) && flush()}
-        onInput={e => {
-          setDraft((unsaved.current = e.currentTarget.value));
-          window.clearTimeout(timer.current);
-          timer.current = window.setTimeout(flush, 500);
-        }}
-      />
-    </section>
   );
 }
 
@@ -266,6 +217,9 @@ interface TestProps {
   debug?: boolean;
 }
 
+const took = ({ outcome, ms }: TestResult, limit?: number) =>
+  outcome === 'stopped' ? undefined : outcome === 'timeout' ? `Stopped after ${inSeconds(limit ?? 2000)}` : `Ran for ${seconds(ms)}`;
+
 /** What makes one result differ from the next. Every update brings new copies of the same ones. */
 const signature = (result?: TestResult) => result && JSON.stringify([result.outcome, result.ms, result.stdout.length, result.exit]);
 
@@ -305,10 +259,9 @@ function Test({ problem, test, name, result, pending, limit, found, debug }: Tes
           <Icon name={open ? 'chevron-down' : 'chevron-right'} />
           <Icon name={icon} spin={pending} />
           <span class="test-name">{name}</span>
-          {result && result.outcome !== 'passed' && <span class="outcome">{OUTCOMES[result.outcome]}</span>}
-          {result && result.outcome !== 'stopped' && (
-            <span class="time">
-              {result.outcome === 'timeout' ? `>${seconds(limit ?? 2000)}` : seconds(result.ms)}
+          {result && (
+            <span class="outcome" title={took(result, limit)}>
+              {result.outcome === 'passed' ? seconds(result.ms) : OUTCOMES[result.outcome]}
             </span>
           )}
         </button>

@@ -27,6 +27,9 @@ export const isFailure = (result?: TestResult) =>
 
 export const seconds = (ms: number) => (ms < 1000 ? `${ms} ms` : `${(ms / 1000).toFixed(ms % 1000 ? 1 : 0)} s`);
 
+/** Spelled out, for reading. */
+export const inSeconds = (ms: number) => `${ms / 1000} ${ms === 1000 ? 'second' : 'seconds'}`;
+
 const TIERS: [number, string][] = [
   [3000, 'legendary'],
   [2400, 'grandmaster'],
@@ -40,7 +43,7 @@ const TIERS: [number, string][] = [
 export const tier = (rating: number) => TIERS.find(([from]) => rating >= from)?.[1] ?? 'newbie';
 
 export const Rating = ({ value }: { value: number }) => (
-  <span class={`rating ${tier(value)}`}>
+  <span class={`rating ${tier(value)}`} title={`Rating ${value}`}>
     {value}
   </span>
 );

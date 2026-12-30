@@ -138,11 +138,11 @@ const problem = (id: string, more: Partial<Problem> = {}): Problem => ({ id, con
 test('starting a problem keeps the notes that are there', async () => {
   const store = await Store.open(join(folder, 'notes'));
   await mkdir(join(store.root, '4'), { recursive: true });
-  await writeFile(join(store.root, '4', 'A.md'), 'from the file\n');
+  await writeFile(join(store.root, '4', 'A.problem'), 'https://codeforces.com/problemset/problem/4/A\nfrom the file\n');
   const known = problem('4A', { notes: 'taken before' });
   await store.save(known);
   await store.start(known, '4/A.py');
-  assert.equal(await readFile(join(store.root, '4', 'A.md'), 'utf8'), 'from the file\n\ntaken before\n');
+  assert.equal(await readFile(join(store.root, '4', 'A.problem'), 'utf8'), 'https://codeforces.com/problemset/problem/4/A\n\nfrom the file\n\ntaken before\n');
   await store.reload();
   assert.equal(store.get('4A')!.notes, 'from the file\n\ntaken before\n');
 });

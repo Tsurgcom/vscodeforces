@@ -9,12 +9,12 @@ Browse, solve, test and submit Codeforces problems without leaving VS Code. Made
 - **Stress Test**, in the `…` menu of the Solve view, runs random tests until your solution fails one, and adds that one to your tests. You write two small programs beside your solution: a generator, `C.gen.py`, and a slow solution that is sure to be right, `C.brute.py`.
 - **Checkers and judges**: for problems with several right answers, **Create Checker** makes the program that decides. For interactive ones, **Create Judge** makes the program your solution talks to, and each test shows who said what.
 - **Contests**: live and upcoming rounds with countdowns. A running round shows how many have solved each problem and how you are doing. Load a whole round at once and switch between its problems with one press, or have an upcoming one loaded the moment it starts: hover it and press the cloud. VS Code has to be open then.
-- **Submit** with `Ctrl+Alt+S`. It happens in the background, and the verdict appears beside your tests. If your tests fail, you are asked first.
+- **Submit** with `Ctrl+Alt+S`. It happens in the background, and the verdict appears beside your tests. Tests that have not run since your last change run first, and you are asked before anything goes out that has not passed them all.
 - **Failed tests come back**: after a verdict such as “Wrong answer on test 7”, that test is added to yours, so the next run shows the failure. Codeforces shortens long tests and hides them during a round; those are not added.
 - **Editorial and accepted solutions** are in the `…` menu of the Solve view and of the statement once the round is over. If you haven't solved the problem yet, you are asked before the editorial opens.
 - **Your own library**: headers you `#include` in C and C++ and modules you `import` in Python are merged into the one file Codeforces takes. Your files stay as they are.
 - **Debug** a single test with the bug icon beside it. The test's input is fed in for you.
-- **Notes** are Markdown files next to your solutions: `2301/C.md` beside `2301/C.cpp`. Edit them in the Solve view or as files.
+- **A file for the question**: `2301/C.problem` sits beside `2301/C.cpp`. Click it to read the question. Your notes go below the statement and are kept in that file.
 - **Accounts**: keep several and switch between them. With a saved password, submitting signs in to the right one by itself.
 
 ## Set up
@@ -24,7 +24,7 @@ Browse, solve, test and submit Codeforces problems without leaving VS Code. Made
    ```sh
    npm install
    npm run package
-   code --install-extension codeforces-studio-0.8.0.vsix
+   code --install-extension codeforces-studio-0.9.0.vsix
    ```
 
 2. Click the Codeforces icon in the activity bar and open any problem.
@@ -98,7 +98,7 @@ To change its settings, or to set one up for another language, add `debug` to th
 - Generators, slow solutions, checkers and judges are named after the solution (`C.gen`, `C.brute`, `C.checker`, `C.judge`) and may be in any configured language.
 - A generator gets the number of the test, from 1 up, as its argument. Use it as the random seed, so a failing test can be made again.
 - Checkers and judges work as with testlib. The arguments are the paths of the input, the output and the answer; exit code 0 accepts, 1 or 2 rejects, 3 means that it failed itself. For `testlib.h`, put the header beside your solution. The number a judge hides goes in the input of the test.
-- Tests and statements live in `.codeforces/` in your solutions folder. Statements belong to Codeforces and the authors, so think before publishing that folder.
+- `.codeforces/cache` in your solutions folder holds the statements and samples you have opened. Delete it whenever you like: what is missing is downloaded again. It stays out of Git, because statements belong to Codeforces and the authors. `.codeforces/tests` holds your own tests, which only you have.
 
 ## Privacy and security
 

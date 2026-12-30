@@ -63,14 +63,16 @@ button, input, textarea, select { font: inherit; color: inherit; }
   min-height: 26px;
   padding: 2px 12px;
   white-space: nowrap;
-  border: 1px solid var(--vscode-button-border, transparent);
+  /* Only an outline. In many themes the colours for secondary buttons are as loud as the primary one. */
+  border: 1px solid var(--vscode-input-border, var(--line));
   border-radius: var(--radius);
-  background: var(--vscode-button-secondaryBackground);
-  color: var(--vscode-button-secondaryForeground);
+  background: none;
+  color: var(--vscode-foreground);
   cursor: pointer;
 }
-.button:hover { background: var(--vscode-button-secondaryHoverBackground); }
+.button:hover { background: var(--vscode-toolbar-hoverBackground); }
 .button.primary {
+  border-color: var(--vscode-button-border, transparent);
   background: var(--vscode-button-background);
   color: var(--vscode-button-foreground);
 }

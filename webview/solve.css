@@ -12,8 +12,7 @@
   overflow-wrap: anywhere;
 }
 .head .meta { margin-top: 2px; color: var(--muted); font-size: 0.92em; }
-.actions { display: flex; align-items: center; gap: 6px; margin-top: 10px; }
-.actions .button { flex: 1; }
+.actions { display: flex; gap: 6px; margin-top: 8px; }
 
 .notice {
   display: flex;
@@ -64,8 +63,7 @@
   cursor: pointer;
 }
 .test-name { flex: none; }
-.test-toggle .outcome { flex: 0 1 auto; min-width: 0; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.test-toggle .time { flex: none; margin-left: auto; white-space: nowrap; padding-right: 6px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.test-toggle .outcome { flex: 0 1 auto; min-width: 0; margin-left: auto; padding-right: 6px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .passed .codicon-pass-filled { color: var(--good); }
 .failed .codicon-error { color: var(--bad); }
 .failed .outcome { color: var(--bad); }
@@ -119,7 +117,3 @@ pre mark {
 .round .solved { color: var(--good); }
 .round .tried { color: var(--warn); }
 .round [aria-current='true'] { background: var(--vscode-list-inactiveSelectionBackground); font-weight: 600; }
-
-.notes { padding: 8px var(--gap) var(--gap); border-top: 1px solid var(--line); }
-.notes label { flex: 1; }
-.notes textarea { min-height: 52px; font-family: var(--vscode-font-family); white-space: pre-wrap; }

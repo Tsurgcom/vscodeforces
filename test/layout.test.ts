@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { beyond, type Group, codeColumn, columnAfter, dragged, isParted, nextMove, places, questionColumn, sideOf } from '../src/layout';
+import { beyond, type Group, codeColumn, columnAfter, contestColumn, dragged, nextMove, places, questionColumn, rearranged, sideOf } from '../src/layout';
 import type { Problem } from '../src/model';
 import { contestTitle, questionTitle } from '../src/titles';
 
@@ -75,14 +75,23 @@ test('columns shift when a group moves past them', () => {
   assert.deepEqual([1, 2, 3, 4].map(column => columnAfter(column, 1, 3)), [3, 1, 2, 4]);
 });
 
-test('a contest only follows a question that was dragged away from it', () => {
-  assert.ok(isParted(groups('?A !', 'A.py*'), groups('!', 'A.py', '?A*')));
-  // The user moved the contest, or closed the question.
-  assert.ok(!isParted(groups('?A !', 'A.py*'), groups('?A', 'A.py', '!*')));
-  assert.ok(!isParted(groups('?A !', 'A.py*'), groups('!', 'A.py*')));
-  // They were apart before, or some question is still there.
-  assert.ok(!isParted(groups('?A', '!*', 'A.py'), groups('?A*', '!', 'A.py')));
-  assert.ok(!isParted(groups('?A ?B !*', 'A.py'), groups('?A !', 'A.py', '?B*')));
+test('dragging the contest and the question apart or together counts', () => {
+  assert.equal(rearranged(groups('?A !', 'A.py*'), groups('!', '?A*', 'A.py')), true);
+  assert.equal(rearranged(groups('?A !', 'A.py*'), groups('?A', 'A.py', '!*')), true);
+  assert.equal(rearranged(groups('!', '?A', 'A.py*'), groups('?A !*', 'A.py')), false);
+  assert.equal(rearranged(groups('?A !', 'A.py*'), groups('!', 'A.py ?A*')), undefined, 'dropped among the code');
+  // Closed, opened, or still together with some question.
+  assert.equal(rearranged(groups('?A !', 'A.py*'), groups('!', 'A.py*')), undefined);
+  assert.equal(rearranged(groups('!', 'A.py*'), groups('! ?A*', 'A.py')), undefined);
+  assert.equal(rearranged(groups('?A ?B !*', 'A.py'), groups('?A !', 'A.py', '?B*')), undefined);
+  assert.equal(rearranged(groups('?A', '!*', 'A.py'), groups('?A*', '!', 'A.py')), undefined);
+});
+
+test('a contest that is apart keeps its column to itself', () => {
+  assert.equal(questionColumn(groups('!', 'A.py*'), true), undefined);
+  assert.equal(questionColumn(groups('!', '?A', 'A.py*'), true), 2);
+  assert.equal(contestColumn(groups('?A', '!', 'A.py*')), 2);
+  assert.equal(contestColumn(groups('?A !', 'A.py*')), undefined);
 });
 
 test('dragging a question to the other side counts', () => {

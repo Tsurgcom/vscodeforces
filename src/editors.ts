@@ -1,5 +1,5 @@
 import * as vscode from 'vscode';
-import { type EditorLayout, type Group, type Side, codeColumn, columnAfter, dragged, isParted, nextMove, opposite, places, questionColumn, sideOf } from './layout';
+import { type EditorLayout, type Group, type Side, codeColumn, columnAfter, contestColumn, dragged, isApart, nextMove, opposite, places, questionColumn, rearranged, sideOf } from './layout';
 import { settings } from './settings';
 import { type Places, isLoading, isOurBrowserTab, isPassing } from './tab';
 
@@ -26,6 +26,7 @@ const isOurs = (tab: vscode.Tab) => isQuestion(tab) || isContest(tab);
 /** A page, and not the editor of a file. */
 const isPage = ({ input }: vscode.Tab) => input instanceof vscode.TabInputWebview;
 const isOurPage = (tab: vscode.Tab) => isOurs(tab) && isPage(tab);
+const isContestPage = (tab: vscode.Tab) => isContest(tab) && isPage(tab);
 const fileOf = ({ input }: vscode.Tab) => (input instanceof vscode.TabInputText && input.uri.scheme === 'file' ? input.uri.fsPath : undefined);
 /** Whether a file is open as a tab of its own, and not only as one half of a comparison. */
 export const isFileOpen = (uri: vscode.Uri) => allTabs().some(({ input }) => input instanceof vscode.TabInputCustom && input.uri.toString() === uri.toString());
@@ -72,6 +73,9 @@ export const questionSide = (): Side => (settings().get('questionSide') === 'rig
 /** Whether questions only open when the user asks for one, which then goes to the left. */
 export const isHidden = () => settings().get('questionSide') === 'hide';
 
+/** Whether the contest has a column of its own, and is not behind the question. */
+export const isContestApart = () => settings().get('separateContest', false);
+
 const editorSettings = () => vscode.workspace.getConfiguration('workbench.editor');
 
 interface Host {
@@ -80,8 +84,8 @@ interface Host {
   onEditor(): void;
   /** The user dragged a question to the other side of the code. */
   onDragged(side: Side): void;
-  /** The user took the question away from the contest behind it. */
-  onParted(): void;
+  /** The user dragged the question and the contest apart, or together again. */
+  onRearranged(apart: boolean): void;
   /** The last question or solution was closed. */
   onProblemsClosed(): void;
 }
@@ -195,10 +199,10 @@ export class Editors implements Places, vscode.Disposable {
       if (this.busy) return;
       const { side, halfway } = dragged(this.before, groups);
       if (!halfway) this.before = groups;
-      const parted = isParted(this.last, groups);
+      const apart = rearranged(this.last, groups);
       this.last = groups;
       if (side && side !== questionSide() && !isHidden()) this.host.onDragged(side);
-      else if (parted) this.host.onParted();
+      else if (apart !== undefined) this.host.onRearranged(apart);
       if (!isInFront || !this.waiting) return;
       this.waiting();
       this.waiting = undefined;
@@ -337,22 +341,24 @@ export class Editors implements Places, vscode.Disposable {
   async separate() {
     const { tabs, activeTab, viewColumn } = vscode.window.tabGroups.activeTabGroup;
     if (!activeTab || !this.host.isSolution(fileOf(activeTab) ?? '')) return;
-    if (!tabs.some(isQuestion)) {
+    // It opened with a contest that was on its own.
+    const isIntruder = tabs.length > 1 && tabs.every(tab => tab === activeTab || isContest(tab));
+    if (!tabs.some(isQuestion) && !isIntruder) {
       const question = questionColumn(await this.groups());
       if (question && tabs.length === 1) await this.moveBeside(viewColumn, question, opposite(questionSide()));
       return;
     }
     await run('moveActiveEditor', { to: opposite(questionSide()), by: 'group' });
-    await until(() => !vscode.window.tabGroups.activeTabGroup.tabs.some(isQuestion));
+    await until(() => !vscode.window.tabGroups.activeTabGroup.tabs.some(isOurs));
   }
 
   /**
    * Opens a page with `create`, on the questions' side of the code. Only the active tab can be pinned and only the
    * active group can be moved, so that group is made active first by opening a file in it that is open anyway.
    */
-  async addPage(create: (column: vscode.ViewColumn) => void, behind?: Companion, isKind = isOurPage) {
+  async addPage(create: (column: vscode.ViewColumn) => void, behind?: Companion, isKind = isOurPage, onTop?: () => Promise<unknown>) {
     const code = this.files().includes(activeFile() ?? '') && vscode.window.activeTextEditor!.document;
-    await this.placePage(create, behind, isKind);
+    await this.placePage(create, behind, isKind, onTop);
     // With a low `workbench.editor.limit`, VS Code has just closed the code to make room.
     if (code && editorSettings().get('limit.enabled') && !this.files().includes(code.uri.fsPath)) {
       await this.placeCode(code, { preview: false });
@@ -360,12 +366,15 @@ export class Editors implements Places, vscode.Disposable {
     }
   }
 
-  private async placePage(create: (column: vscode.ViewColumn) => void, behind: Companion | undefined, isKind: (tab: vscode.Tab) => boolean) {
+  private async placePage(create: (column: vscode.ViewColumn) => void, behind: Companion | undefined, isKind: (tab: vscode.Tab) => boolean, onTop?: () => Promise<unknown>) {
     const groups = await this.groups();
     const stay = groups.findIndex(({ active }) => active) + 1;
     const code = codeColumn(groups);
     const isEmpty = code !== undefined && !groups[code - 1].tabs;
-    const column = questionColumn(groups) ?? (isEmpty ? code : undefined);
+    const isContestOnly = isKind === isContestPage && isContestApart();
+    const column = (isContestOnly ? contestColumn(groups) : questionColumn(groups, isKind === isOurPage && isContestApart())) ?? (isEmpty ? code : undefined);
+    // What a new group goes beside: the code, or for a contest the question that is there already.
+    const other = (isContestOnly ? questionColumn(groups, true) : undefined) ?? code;
     const empty = groups.findIndex(({ tabs }) => !tabs) + 1;
     /** Returns whether the page is in the active group, and on top there. */
     const open = async (create: (column: vscode.ViewColumn) => void, column: vscode.ViewColumn, isKind: (tab: vscode.Tab) => boolean) => {
@@ -385,7 +394,9 @@ export class Editors implements Places, vscode.Disposable {
         else if (!behind.pin) behind.create(target);
         behind.done(pinned);
       }
-      if ((await open(create, target, isKind)) && (column === undefined || isEmpty)) await this.lock();
+      if (!(await open(create, target, isKind))) return;
+      await onTop?.();
+      if (column === undefined || isEmpty) await this.lock();
     };
     if (column === stay) return add(column);
     if (column && !behind?.pin) {
@@ -402,8 +413,11 @@ export class Editors implements Places, vscode.Disposable {
       behind?.done(false);
       create(target);
       await until(() => allTabs().length > count);
-      // The new group can't be moved, but the one with the code can.
-      if (!column && code) await this.moveBeside(code, target, opposite(questionSide()));
+      if (column) return;
+      // The new group can't be moved, but the others can.
+      const contest = isContestApart() && !isContestOnly ? contestColumn(groups) : undefined;
+      if (other) await this.moveBeside(other, target, opposite(questionSide()));
+      else if (contest === stay) await this.moveBeside(contest, target, questionSide());
       return;
     }
     // A new group is put at the very end, which would be in a floating window if there is one.
@@ -414,14 +428,14 @@ export class Editors implements Places, vscode.Disposable {
     const isNew = vscode.window.tabGroups.all.length > groups.length;
     let viewColumn = opened;
     let back = isNew && stay >= opened ? stay + 1 : stay;
-    if (isNew && editorSettings().get('openSideBySideDirection') === 'down') {
+    if (isNew && other === code && editorSettings().get('openSideBySideDirection') === 'down') {
       // Out of a column of groups, only the one that moves keeps the keyboard, so that has to be the code.
       const moved = await this.moveBeside(code!, opened, opposite(questionSide()));
       viewColumn = columnAfter(opened, code!, moved);
       back = columnAfter(back, code!, moved);
       await this.activate(viewColumn);
     } else if (!column && (isNew || empty)) {
-      viewColumn = await this.moveBeside(opened, code!, questionSide(), true);
+      viewColumn = await this.moveBeside(opened, other!, questionSide(), true);
       back = columnAfter(back, opened, viewColumn);
     }
     await add(viewColumn);
@@ -434,8 +448,29 @@ export class Editors implements Places, vscode.Disposable {
 
   /** Opens a contest with `create`: with the questions, or beside the code. With neither of them open, right here. */
   async addContest(create: (column: vscode.ViewColumn) => void) {
-    if (this.hasProblems()) await this.addPage(create);
+    if (this.hasProblems()) await this.addPage(create, undefined, isContestPage);
     else create(vscode.window.tabGroups.activeTabGroup.viewColumn);
+  }
+
+  /** Opens a contest in a column of its own, on the far side of the question. */
+  async addContestApart({ create, pin, done }: Companion) {
+    let pinned = false;
+    await this.addPage(create, undefined, isContestPage, async () => {
+      if (!pin) return;
+      await pinActive();
+      pinned = true;
+    });
+    done(pinned);
+  }
+
+  /** Whether the contest is where the settings want it, as far as it is open along with a question. */
+  async isContestInPlace() {
+    return [undefined, isContestApart()].includes(isApart(await this.groups()));
+  }
+
+  /** Keeps other files out of a group that the user has just made for one of our tabs. */
+  async lockOurs() {
+    if (vscode.window.tabGroups.activeTabGroup.tabs.every(isOurs)) await this.lock();
   }
 
   /** Keeps other files out of the group, unless the user has turned that off. */

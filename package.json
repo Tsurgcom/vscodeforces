@@ -976,23 +976,29 @@
             "markdownDescription": "How many questions of the same contest can be open at once. With `1`, a single tab shows the problem you are working on. With more, opening another one closes the one you haven't used for longest. `0` means no limit.",
             "order": 1
           },
+          "codeforces.separateContest": {
+            "type": "boolean",
+            "default": false,
+            "markdownDescription": "Keep the contest in a column of its own, next to the question. Dragging the two apart or together changes this too.",
+            "order": 2
+          },
           "codeforces.pinContest": {
             "type": "boolean",
             "default": true,
             "markdownDescription": "Pin the contest as the first tab.",
-            "order": 2
+            "order": 3
           },
           "codeforces.openQuestionWithSolution": {
             "type": "boolean",
             "default": true,
             "markdownDescription": "Open the question when you open its solution.",
-            "order": 3
+            "order": 4
           },
           "codeforces.openContestWithSolution": {
             "type": "boolean",
             "default": true,
-            "markdownDescription": "Open the contest behind the question.",
-            "order": 4
+            "markdownDescription": "Open the contest along with the question.",
+            "order": 5
           },
           "codeforces.contestWithoutProblems": {
             "type": "string",
@@ -1008,19 +1014,19 @@
             ],
             "default": "keep",
             "markdownDescription": "What happens to the contest when you close the last of its problems.",
-            "order": 5
+            "order": 6
           },
           "codeforces.questionTitle": {
             "type": "string",
             "default": "${index}. ${name}",
             "markdownDescription": "Title of a question's tab. Variables: `${index}`, `${name}`, `${contest}`, `${contestName}`, `${rating}`.",
-            "order": 6
+            "order": 7
           },
           "codeforces.contestTitle": {
             "type": "string",
             "default": "Contest",
             "markdownDescription": "Title of a contest's tab. Variables: `${contest}`, `${contestName}`.",
-            "order": 7
+            "order": 8
           },
           "codeforces.textSize": {
             "type": "number",
@@ -1028,13 +1034,13 @@
             "minimum": 80,
             "maximum": 200,
             "markdownDescription": "Text size of questions, in percent.",
-            "order": 8
+            "order": 9
           },
           "codeforces.saveQuestionText": {
             "type": "boolean",
             "default": false,
             "markdownDescription": "Save the text of a question in its `.problem` file as Markdown, above your notes. The text belongs to Codeforces and the authors, so think before you put it in a public repository. Questions you already have get it when you open them.",
-            "order": 9
+            "order": 10
           }
         }
       },

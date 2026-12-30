@@ -7,7 +7,7 @@ import { filesOf, merge } from './bundle';
 import { Catalog } from './catalog';
 import { ContestPages } from './contestPages';
 import { ContestTree, contestIdOf, duration, isOver, dateOf } from './contests';
-import { CONTEST_EDITOR, Editors, QUESTION_EDITOR, STATEMENT_PANEL, isFileOpen, isHidden } from './editors';
+import { CONTEST_EDITOR, Editors, QUESTION_EDITOR, STATEMENT_PANEL, isFileOpen, isHidden, isContestApart } from './editors';
 import { chooseFolder } from './folder';
 import { asksForReals } from './checker';
 import { helperTemplate } from './helper-templates';
@@ -259,13 +259,11 @@ export class Studio implements vscode.Disposable {
       isSolution: file => this.isSolution(file),
       onEditor: () => this.onEditor(vscode.window.activeTextEditor),
       onDragged: side => void this.guard(() => changeSetting('questionSide', side)),
-      onParted: () =>
-        void this.guard(() =>
-          this.editors.arrange(async () => {
-            const column = await this.editors.questions();
-            if (column) await this.gather(column);
-          }),
-        ),
+      onRearranged: apart =>
+        void this.guard(async () => {
+          await this.editors.arrange(() => this.editors.lockOurs());
+          if (apart !== isContestApart()) await changeSetting('separateContest', apart);
+        }),
       onProblemsClosed: () => this.onProblemsClosed(),
     });
     this.statement = new Statements(
@@ -658,9 +656,18 @@ export class Studio implements vscode.Disposable {
       if (this.active?.id !== id || (hasSolution && !this.editors.hasSolutions())) return;
       const { contestId } = this.active;
       // It can't get behind the open question, so there is a new one.
-      if (isSingle() && this.statement.isOpen && this.withContest() && this.contestPages.isMissing(contestId)) await this.statement.close();
-      await this.statement.show(this.active, false, this.withContest() ? this.contestPages.behind(contestId) : undefined);
+      if (!isContestApart() && isSingle() && this.statement.isOpen && this.withContest() && this.contestPages.isMissing(contestId)) await this.statement.close();
+      await this.placeQuestion(this.active, this.withContest());
     });
+  }
+
+  /** For use inside `arrange`. */
+  private async placeQuestion(problem: Problem, withContest: boolean) {
+    const contest = withContest ? this.contestPages.behind(problem.contestId) : undefined;
+    if (!contest || !isContestApart()) return this.statement.show(problem, false, contest);
+    await this.editors.separate();
+    await this.editors.addContestApart(contest);
+    await this.statement.show(problem);
   }
 
   private readonly withContest = () => !isHidden() && settings().get('openContestWithSolution', true);
@@ -669,7 +676,7 @@ export class Studio implements vscode.Disposable {
   private onLayoutChange(affects: (name: string) => boolean) {
     if (affects('questionTitle')) this.statement.update();
     if (affects('contestTitle')) this.contestPages.update();
-    for (const name of ['contestTitle', 'questionSide', 'maxQuestions', 'pinContest']) if (affects(name)) this.layoutChanges.add(name);
+    for (const name of ['contestTitle', 'questionSide', 'separateContest', 'maxQuestions', 'pinContest']) if (affects(name)) this.layoutChanges.add(name);
     if (this.layoutChanges.size) this.editors.whenInFront(() => void this.guard(() => this.applyLayout()));
   }
 
@@ -678,6 +685,7 @@ export class Studio implements vscode.Disposable {
     this.layoutChanges.clear();
     if (changes.has('contestTitle') && this.contestPages.isAsleep) await this.wakeContests();
     if (changes.has('questionSide')) await this.changeSide();
+    if (changes.has('separateContest')) await this.editors.arrange(() => this.placeContest());
     const { wasSingle } = this;
     this.wasSingle = isSingle();
     // One tab did for all of them so far.
@@ -690,6 +698,19 @@ export class Studio implements vscode.Disposable {
       });
     }
     if (changes.has('maxQuestions')) await this.editors.arrange(() => this.statement.makeRoom());
+  }
+
+  /** Moves the contest behind the question or into a column of its own. For use inside `arrange`. */
+  private async placeContest() {
+    if (await this.editors.isContestInPlace()) return;
+    if (!isContestApart()) {
+      const column = await this.editors.questions();
+      if (column) await this.gather(column);
+    } else if (this.active) {
+      await this.contestPages.close();
+      const contest = this.contestPages.behind(this.active.contestId);
+      if (contest) await this.editors.addContestApart(contest);
+    }
   }
 
   private async changeSide() {
@@ -713,7 +734,7 @@ export class Studio implements vscode.Disposable {
     const withContest = this.contestPages.isOpen;
     await this.statement.close();
     await this.contestPages.close();
-    if (this.active) await this.statement.show(this.active, false, withContest ? this.contestPages.behind(this.active.contestId) : undefined);
+    if (this.active) await this.placeQuestion(this.active, withContest);
   }
 
   /** Contest tabs from before a restart can't be changed until someone looks at them, so others take their place. */
@@ -727,7 +748,7 @@ export class Studio implements vscode.Disposable {
 
   /** Brings the contests to the questions. For use inside `arrange`. */
   private async gather(column: number, areCovered = false) {
-    if (((await this.contestPages.gather(column)) || areCovered) && this.active) this.statement.uncover(this.active);
+    if (((!isContestApart() && (await this.contestPages.gather(column))) || areCovered) && this.active) this.statement.uncover(this.active);
   }
 
   /** The last question or solution was closed. */

@@ -103,10 +103,14 @@ export function codeColumn(groups: Group[], file?: string): number | undefined {
   );
 }
 
-/** The column that questions open in, or nothing if they need a new group. */
-export function questionColumn(groups: Group[]): number | undefined {
-  return pick(groups, group => group.questions.length > 0 && !group.solutions.length, group => group.questions.length > 0, isAside);
+/** The column that questions open in, or nothing if they need a new group. A contest that is `apart` keeps its own to itself. */
+export function questionColumn(groups: Group[], apart = false): number | undefined {
+  const isFree = (group: Group) => isAside(group) && !(apart && isContestAlone(group));
+  return pick(groups, group => group.questions.length > 0 && !group.solutions.length, group => group.questions.length > 0, isFree);
 }
+
+/** The column that only has contests in it. */
+export const contestColumn = (groups: Group[]) => pick(groups, isContestAlone);
 
 /** Which way a group has to go next to get to a side of another one, and right beside it if it is new. */
 export function nextMove(all: Place[], moving: number, other: number, side: Side, isNew = false): Side | undefined {
@@ -156,8 +160,19 @@ export function dragged(before: Group[], after: Group[]): { side?: Side; halfway
   return { side: moved?.[1], halfway: !moved && [...now].some(([title, side]) => !side && old.get(title)) };
 }
 
-/** Whether the user moved a question and left the contest that was behind it on its own. */
-export function isParted(before: Group[], after: Group[]): boolean {
-  const isTogether = ({ questions, contests }: Group) => questions.length > 0 && contests > 0;
-  return before.some(isTogether) && !after.some(isTogether) && after.some(isContestAlone) && after.some(({ active, questions }) => active && questions.length > 0);
+const isTogether = ({ questions, contests }: Group) => questions.length > 0 && contests > 0;
+
+/** Whether the contest has a group of its own beside the questions. Nothing if there are not both, if there are some of each, or if the question is among code. */
+export function isApart(groups: Group[]): boolean | undefined {
+  const together = groups.some(isTogether);
+  const alone = groups.some(isContestAlone) && groups.some(({ questions, solutions }) => questions.length > 0 && !solutions.length);
+  return together === alone ? undefined : alone;
+}
+
+/** What the user made of the contest and the question by dragging one of them: `true` for apart, `false` for together. */
+export function rearranged(before: Group[], after: Group[]): boolean | undefined {
+  const count = (groups: Group[]) => groups.reduce((sum, { questions, contests }) => sum + questions.length + contests, 0);
+  const [old, now] = [isApart(before), isApart(after)];
+  // Otherwise something was opened or closed.
+  return old !== undefined && now !== old && count(before) === count(after) ? now : undefined;
 }

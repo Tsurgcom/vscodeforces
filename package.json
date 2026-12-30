@@ -555,13 +555,11 @@
       {
         "command": "codeforces.run",
         "key": "ctrl+alt+t",
-        "mac": "cmd+alt+t",
         "when": "codeforces.hasProblem"
       },
       {
         "command": "codeforces.submit",
         "key": "ctrl+alt+s",
-        "mac": "cmd+alt+s",
         "when": "codeforces.hasProblem"
       }
     ],
@@ -712,12 +710,14 @@
     "watch": "node scripts/build.mjs --watch",
     "check": "tsc --noEmit",
     "test": "node scripts/build.mjs --tests && node --test dist-test/*.test.js",
-    "package": "npm run check && node scripts/build.mjs --production && vsce package --no-dependencies"
+    "package": "npm run check && node scripts/build.mjs --production && vsce package --no-dependencies",
+    "smoke": "node scripts/smoke.mjs"
   },
   "devDependencies": {
     "@types/node": "^22.20.8",
     "@types/vscode": "^1.100.0",
     "@vscode/codicons": "^0.0.46-24",
+    "@vscode/test-electron": "^4.0.0",
     "@vscode/vsce": "^4.1.1",
     "dompurify": "^3.5.2",
     "esbuild": "^0.28.2",

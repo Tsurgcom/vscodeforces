@@ -1,14 +1,14 @@
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
+import { homedir, tmpdir } from 'node:os';
+import { join, sep } from 'node:path';
 import { after, before, test } from 'node:test';
 import { describeVerdict } from '../src/api';
 import { markOutput, sameOutput } from '../src/checker';
-import { inspectFolder } from '../src/paths';
-import { builtinLanguages, isInstalled, languageForFile, resolveLanguages } from '../src/languages';
+import { inspectFolder, shorten } from '../src/paths';
+import { builtinLanguages, isInstalled, languageForFile, resolveLanguages, toolOf } from '../src/languages';
 import { type Problem, parseContestId, parseProblemRef } from '../src/model';
-import { CompileError, build, exec, runTest } from '../src/runner';
+import { CompileError, build, exec, exitOf, runTest } from '../src/runner';
 import { Store, sourceFor } from '../src/store';
 
 let folder: string;
@@ -72,6 +72,10 @@ test('solution paths stay inside the folder', () => {
   assert.equal(named('Codeforces Round 1120 (Div. 1)'), '4 Codeforces Round 1120 (Div. 1)/A.py');
   assert.equal(named('a/b: "$&" ../..'), '4 a b $&/A.py');
   assert.equal(named(), '4/A.py');
+  // Names that Windows keeps for devices.
+  assert.equal(sourceFor('${slug}/${index}', { ...problem, name: 'Con' }, '.py'), 'con_/A.py');
+  assert.equal(sourceFor('AUX.old/LPT1', problem, '.py'), 'AUX_.old/LPT1_.py');
+  assert.equal(sourceFor('${slug}', { ...problem, name: 'Console' }, '.py'), 'console.py');
 });
 
 test('store keeps own tests across imports and reloads', async () => {
@@ -146,6 +150,8 @@ test('folders in use for something else are recognised', async () => {
   assert.equal(await inspectFolder(project), 'other');
   await mkdir(join(project, '.codeforces'));
   assert.equal(await inspectFolder(project), 'codeforces');
+  assert.equal(shorten(join(homedir(), 'cp', '1')), `~${sep}${join('cp', '1')}`);
+  assert.equal(shorten(`${homedir()}2`), `${homedir()}2`);
 });
 
 test('installed programs', async () => {
@@ -175,11 +181,10 @@ test('outcomes', async () => {
   }
   const crash = await outcome('console.error("boom"); process.exit(3)', '7');
   assert.deepEqual([crash.outcome, crash.exit, crash.stderr.trim()], ['crashed', 'exit code 3', 'boom']);
-  assert.equal((await outcome('process.kill(process.pid, "SIGSEGV")', '7')).exit, 'SIGSEGV');
-  if (process.platform !== 'win32') {
-    const flood = await runTest(['yes'], { input: '', expected: '7' }, folder, 5000);
-    assert.equal(flood.outcome, 'too-much-output');
-  }
+  // There are no signals on Windows.
+  if (process.platform !== 'win32') assert.equal((await outcome('process.kill(process.pid, "SIGSEGV")', '7')).exit, 'SIGSEGV');
+  assert.equal(exitOf({ code: 0xc00000fd, signal: null }), 'stack overflow');
+  assert.equal((await outcome('const s = "y\\n".repeat(65536), go = () => process.stdout.write(s, go); go()', '7')).outcome, 'too-much-output');
   await assert.rejects(runTest(['no-such-program'], { input: '', expected: '' }, folder, 100), /not installed/);
 });
 
@@ -194,8 +199,14 @@ test('slow programs are stopped with their children', async () => {
   assert.equal((await outcome('setInterval(()=>{},1e3)', '7', 20000, controller.signal)).outcome, 'stopped');
 });
 
-const installed = async (program: string) =>
-  exec([program, program === 'go' ? 'version' : '--version'], { cwd: folder, timeoutMs: 20000 }).then(r => r.code === 0, () => false);
+test('compilers that are scripts on Windows get their arguments whole', { skip: process.platform !== 'win32' && 'only Windows starts scripts in another way' }, async () => {
+  const at = join(folder, 'tools (x86) & more');
+  await mkdir(at);
+  await writeFile(join(at, 'args.js'), 'console.log(JSON.stringify(process.argv.slice(2)))');
+  await writeFile(join(at, 'args.cmd'), `@"${process.execPath}" "%~dp0args.js" %*\r\n`);
+  const args = ['C:\\1 Round (Div. 1)\\A.kt', 'a&b', '%PATH%', '^', '', 'back\\', '問題'];
+  assert.deepEqual(JSON.parse((await exec([join(at, 'args.cmd'), ...args], { cwd: at, timeoutMs: 10_000 })).stdout), args);
+});
 
 const sums: Record<string, string> = {
   cpp: '#include <bits/stdc++.h>\nint main(){long long n,s=0,x;std::cin>>n;while(n--){std::cin>>x;s+=x;}std::cout<<s;}',
@@ -211,17 +222,22 @@ const sums: Record<string, string> = {
 for (const [key, source] of Object.entries(sums)) {
   test(`${key}: builds, runs and reuses the build; the template compiles`, async t => {
     const language = builtinLanguages[key];
-    if (!(await installed(language.compile?.[0] ?? language.run[0]))) return t.skip('not installed');
+    if (!(await isInstalled(toolOf(language)!))) return t.skip(`${toolOf(language)} is not installed`);
     const root = join(folder, 'build', key);
-    const file = join(folder, `sum${language.extension}`);
+    // What a contest may be called.
+    const contest = join(folder, "2301 It's Round #1 (Div. 1 & 2), Раунд 問題");
+    await mkdir(contest, { recursive: true });
+    const file = join(contest, `sum${language.extension}`);
     await writeFile(file, source);
     const { command } = await build(language, file, root);
     assert.equal((await runTest(command, { input: '3\n1 2 3\n', expected: '6' }, folder, 10000)).outcome, 'passed');
     if (language.compile) {
-      const started = performance.now();
+      const [name, ...others] = await readdir(root);
+      assert.deepEqual(others, []);
+      const built = async () => (await stat(join(root, name, 'compiler.log'))).mtimeMs;
+      const before = await built();
       await build(language, file, root);
-      assert.ok(performance.now() - started < 100, 'the second build comes from the cache');
-      assert.equal((await readdir(root)).length, 1);
+      assert.equal(await built(), before, 'the second build comes from the cache');
 
       const starter = join(folder, `starter${language.extension}`);
       await writeFile(starter, language.template.replace('${cursor}', ''));

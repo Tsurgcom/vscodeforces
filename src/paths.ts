@@ -1,6 +1,6 @@
 import { readdir } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { FOLDER } from './store';
 
 export type FolderKind = 'missing' | 'empty' | 'codeforces' | 'other';
@@ -16,4 +16,8 @@ export async function inspectFolder(path: string): Promise<FolderKind> {
 /** Full paths stay. `~/x` and plain `x` are both in the home folder, never wherever VS Code was started. */
 export const expandHome = (path: string) => (/^~(?=$|[\\/])/.test(path) ? join(homedir(), path.slice(1)) : resolve(homedir(), path));
 
-export const shorten = (path: string) => (path.startsWith(homedir()) ? `~${path.slice(homedir().length)}` : path);
+export function shorten(path: string): string {
+  const inside = relative(homedir(), path);
+  if (!inside) return '~';
+  return isAbsolute(inside) || /^\.\.([\\/]|$)/.test(inside) ? path : `~${sep}${inside}`;
+}

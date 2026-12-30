@@ -1,8 +1,9 @@
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import * as vscode from 'vscode';
 import { type Target, debugCompile, debuggersFor, pickDebugger, withOverride } from './debuggers';
+import { discard } from './files';
 import { javaClasses } from './java';
 import type { Language } from './languages';
 import { build } from './runner';
@@ -27,7 +28,7 @@ export class TestDebugger implements vscode.Disposable {
         if (this.session === session) this.session = undefined;
         // Some debuggers start a second session with the same settings. The first one ends last.
         const folder = session.configuration[MARK];
-        if (folder && !session.parentSession) void rm(folder, { recursive: true, force: true });
+        if (folder && !session.parentSession) void discard(folder);
       }),
     ];
   }
@@ -72,7 +73,7 @@ export class TestDebugger implements vscode.Disposable {
       ...settings,
       [MARK]: folder,
     });
-    if (!started) await rm(folder, { recursive: true, force: true });
+    if (!started) await discard(folder);
   }
 
   private async build(language: Language, file: string, source: string) {

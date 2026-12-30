@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, readdir, realpath, rename, rm, rmdir, stat, writeFile } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path';
 import type { ApiProblem } from './api';
+import { move } from './files';
 import { type Role, parseHelper, stem } from './helpers';
 import {
   type ImportedProblem,
@@ -78,7 +79,7 @@ async function replaceFile(path: string, text: string) {
   const draft = `${path}.${randomUUID()}.tmp`;
   try {
     await writeFile(draft, text);
-    await rename(draft, path);
+    await move(draft, path);
   } catch (error) {
     await rm(draft, { force: true });
     throw error;
@@ -572,7 +573,9 @@ export function sourceFor(pattern: string, problem: Problem, extension: string):
     rating: String(problem.rating ?? 'unrated'),
   };
   const filled = pattern.replace(/\$\{(\w+)\}/g, (all, name) => values[name] ?? all);
-  const parts = filled.split(/[\\/]+/).map(part => part.trim()).filter(part => part && part !== '.' && part !== '..');
+  // Windows keeps some names for devices, whatever comes after the dot.
+  const usable = (part: string) => part.trim().replace(/^(con|prn|aux|nul|com\d|lpt\d)(?=\.|$)/i, '$1_');
+  const parts = filled.split(/[\\/]+/).map(usable).filter(part => part && part !== '.' && part !== '..');
   return (parts.length ? parts.join('/') : problem.id) + extension;
 }
 

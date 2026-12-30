@@ -29,7 +29,7 @@ async function debugBuild(language: Language, file: string, source: string) {
 
 test('debug builds keep the lines and drop the optimizer', () => {
   const { cpp, rust, go, java } = builtinLanguages;
-  assert.deepEqual(debugCompile('a.cpp', cpp.compile!, helpers, ''), ['g++', '-std=c++23', '-Wall', '-Wextra', '-DLOCAL', '-o', '${out}', '${file}', '-g', '-O0']);
+  assert.deepEqual(debugCompile('a.cpp', cpp.compile!, helpers, ''), [...cpp.compile!.filter(arg => arg !== '-O2'), '-g', '-O0']);
   assert.deepEqual(debugCompile('a.rs', rust.compile!, helpers, ''), ['rustc', '--crate-name', 'main', '--edition', '2021', '-o', '${out}', '${file}', '-g']);
   assert.deepEqual(debugCompile('a.rs', ['rustc', '-C', 'opt-level=3', '-C', 'target-cpu=native', '${file}'], helpers, ''), ['rustc', '-Ctarget-cpu=native', '${file}', '-g']);
   assert.deepEqual(debugCompile('a.go', go.compile!, helpers, ''), ['go', 'build', '-gcflags=all=-N -l', '-o', '${out}', '${file}']);
@@ -68,15 +68,19 @@ test('the helpers give a solution its input', async () => {
     execFileSync(command, args, { encoding: 'utf8', input: 'not this', env: { ...process.env, CODEFORCES_INPUT: input } }).trim();
 
   const js = join(folder, 'a.js');
-  await writeFile(js, "process.stdin.on('data', d => console.log(d * 2, require('fs').readFileSync('/dev/stdin', 'utf8').length));");
-  if (process.platform === 'linux') assert.equal(run(process.execPath, ['-r', join(helpers, 'stdin.cjs'), js]), '42 3');
+  for (const read of ["readFileSync('/dev/stdin', 'utf8')", "readFileSync(0, 'utf8')"]) {
+    await writeFile(js, `console.log(require('fs').${read} * 2);`);
+    assert.equal(run(process.execPath, ['-r', join(helpers, 'stdin.cjs'), js]), '42', read);
+  }
+  await writeFile(js, "process.stdin.on('data', d => console.log(d * 2));");
+  assert.equal(run(process.execPath, ['-r', join(helpers, 'stdin.cjs'), js]), '42');
 
   const [python] = builtinLanguages.python.run;
   if (await isInstalled(python)) {
     const py = join(folder, 'a.py');
     await writeFile(join(folder, 'near.py'), 'two = 2');
-    await writeFile(py, 'import sys, near\nif __name__ == "__main__": print(int(input()) * near.two, sys.argv)');
-    assert.equal(run(python, [join(helpers, 'stdin.py'), py]), `42 ['${py}']`);
+    await writeFile(py, 'import sys, near\nif __name__ == "__main__": print(int(input()) * near.two, *sys.argv)');
+    assert.equal(run(python, [join(helpers, 'stdin.py'), py]), `42 ${py}`);
   }
   if (await isInstalled('javac')) {
     const source = 'class Main { public static void main(String[] a) throws Exception { System.out.println(2 * new java.util.Scanner(System.in).nextInt()); } }';

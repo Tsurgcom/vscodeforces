@@ -14,7 +14,7 @@ after(() => rm(folder, { recursive: true }));
 const ref = { contestId: 2302, index: 'A' };
 const page = { url: '', name: 'A. Ooowl', timeLimitMs: 2000, statement: '<p>owl</p>', tests: [{ input: '7\n', expected: '3\n' }] };
 const own: TestCase = { id: 'mine', input: '1', expected: '2', sample: false };
-const files = async (root: string) => (await readdir(root, { recursive: true, withFileTypes: true })).filter(entry => entry.isFile()).map(entry => join(entry.parentPath, entry.name).slice(root.length + 1)).sort();
+const files = async (root: string) => (await readdir(root, { recursive: true, withFileTypes: true })).filter(entry => entry.isFile()).map(entry => join(entry.parentPath, entry.name).slice(root.length + 1).replaceAll('\\', '/')).sort();
 
 async function started(name: string) {
   const root = join(folder, name);
@@ -97,7 +97,7 @@ test('removing a problem leaves no empty folders', async () => {
   const { root, store } = await started('remove');
   await store.merge({ ...ref, index: 'B' }, page);
   await store.remove('2302A');
-  assert.deepEqual((await readdir(join(root, '.codeforces'), { recursive: true })).sort(), ['cache', 'cache/.gitignore', 'cache/2302', 'cache/2302/B.html', 'cache/2302/B.json', 'tests']);
+  assert.deepEqual((await readdir(join(root, '.codeforces'), { recursive: true })).map(name => name.replaceAll('\\', '/')).sort(), ['cache', 'cache/.gitignore', 'cache/2302', 'cache/2302/B.html', 'cache/2302/B.json', 'tests']);
 });
 
 test('submitting is questioned unless every test has passed', () => {

@@ -1,4 +1,4 @@
-# Codeforces for Visual Studio Code
+# Codeforces++
 
 Find [Codeforces](https://codeforces.com) problems, test your solutions and submit them from VS Code. Unofficial, and not endorsed by Codeforces.
 
@@ -14,7 +14,7 @@ On Windows, submit with `Ctrl+Alt+Enter`: `Ctrl+Alt+S` types a letter on some ke
 
 ## Install
 
-Search for “Codeforces for Visual Studio Code” in the Extensions view, or run:
+Search for “Codeforces++” in the Extensions view, or run:
 
 ```sh
 code --install-extension tsurg.codeforces

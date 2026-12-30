@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.16.1
+
+- The extension is now called Codeforces++, and has a bolder icon to go with it.
+
 ## 0.16.0
 
 - Once a problem is accepted, its question and the sidebar say so in place of the buttons, and the message about it leads to the next problem.

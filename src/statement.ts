@@ -9,9 +9,9 @@ import { QUESTION_TITLE, questionTitle } from './titles';
 import { setUpWebview } from './webview';
 
 /** One tab that shows the active problem, and not a tab for each. */
-export const isSingle = () => settings().get('questionTabs') !== 'perProblem';
+export const isSingle = () => limit() === 1;
 /** How many questions of a contest may be open. */
-const limit = () => (isSingle() ? Infinity : Math.floor(settings().get('maxQuestions', 0)) || Infinity);
+const limit = () => Math.floor(settings().get('maxQuestions', 1)) || Infinity;
 const titleOf = (problem: Problem) => questionTitle(settings().get('questionTitle', QUESTION_TITLE), problem);
 
 const OPEN_QUESTIONS = 'openQuestions';
@@ -179,6 +179,12 @@ export class Statements {
     return this.crowdedOut.has(id);
   }
 
+  /** Has questions open once the user goes to their solutions, which are open already. */
+  expect(ids: string[]) {
+    for (const id of ids) this.crowdedOut.add(id);
+    this.remember();
+  }
+
   private use(view: StatementView) {
     if (!this.tabs.delete(view)) return;
     this.tabs.add(view);
@@ -193,7 +199,8 @@ export class Statements {
       return known ? { ...known, tab } : [];
     });
     const position = ({ id }: OpenQuestion) => this.recent.findIndex(other => other.id === id);
-    const extra = beyond([...asleep.sort((a, b) => position(a) - position(b)), ...views], limit());
+    // The only tab there is changes with the problem and never has to make room.
+    const extra = isSingle() ? [] : beyond([...asleep.sort((a, b) => position(a) - position(b)), ...views], limit());
     for (const { id } of extra) this.crowdedOut.add(id);
     await closePages(
       extra.flatMap(question => ('panel' in question ? question.panel : [])),

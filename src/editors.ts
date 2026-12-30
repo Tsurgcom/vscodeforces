@@ -163,6 +163,11 @@ export class Editors implements vscode.Disposable {
     return allTabs().some(tab => this.isProblem(tab) && isOther(tab));
   }
 
+  /** The solutions that are open. */
+  solutions() {
+    return this.files().filter(file => this.host.isSolution(file));
+  }
+
   hasSolutions() {
     return allTabs().some(tab => !isQuestion(tab) && this.isProblem(tab));
   }

@@ -142,6 +142,7 @@ export class Studio implements vscode.Disposable {
   private readonly layoutChanges = new Set<string>();
   /** Whether questions were hidden when settings were last applied. */
   private wasHidden = isHidden();
+  private wasSingle = isSingle();
   private readonly statement: Statements;
   private readonly tracker: SubmissionTracker;
   private readonly pages: Pages;
@@ -615,7 +616,7 @@ export class Studio implements vscode.Disposable {
   private onLayoutChange(affects: (name: string) => boolean) {
     if (affects('questionTitle')) this.statement.update();
     if (affects('contestTitle')) this.contestPages.update();
-    for (const name of ['contestTitle', 'questionSide', 'questionTabs', 'maxQuestions', 'pinContest']) if (affects(name)) this.layoutChanges.add(name);
+    for (const name of ['contestTitle', 'questionSide', 'maxQuestions', 'pinContest']) if (affects(name)) this.layoutChanges.add(name);
     if (this.layoutChanges.size) this.editors.whenInFront(() => void this.guard(() => this.applyLayout()));
   }
 
@@ -624,7 +625,11 @@ export class Studio implements vscode.Disposable {
     this.layoutChanges.clear();
     if (changes.has('contestTitle') && this.contestPages.isAsleep) await this.wakeContests();
     if (changes.has('questionSide')) await this.changeSide();
-    if (changes.has('questionTabs') || (changes.has('pinContest') && isSingle())) await this.editors.arrange(() => this.renewTabs());
+    const { wasSingle } = this;
+    this.wasSingle = isSingle();
+    // One tab did for all of them so far.
+    if (wasSingle && !isSingle() && this.statement.isOpen) this.statement.expect(this.editors.solutions().map(file => this.store!.findByFile(file)!.id));
+    if (wasSingle !== isSingle() || (changes.has('pinContest') && isSingle())) await this.editors.arrange(() => this.renewTabs());
     else if (changes.has('pinContest') && !settings().get('pinContest', true)) {
       await this.editors.arrange(async () => {
         this.contestPages.unpin();

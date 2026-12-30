@@ -158,6 +158,9 @@ export const fileName = (title: string) => {
   return [...clean].slice(0, 60).join('').replace(/[. ]+$/, '');
 };
 
+/** For text of others in a notification, where VS Code would turn `[a](b)` into a link that may run commands. */
+export const plain = (text: string) => text.replaceAll('](', ']\u200b(');
+
 export const slugify = (name: string) =>
   name
     .normalize('NFKD')

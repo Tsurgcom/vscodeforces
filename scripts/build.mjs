@@ -1,5 +1,5 @@
 import { build, context } from 'esbuild';
-import { cp, mkdir, readdir, rm } from 'node:fs/promises';
+import { cp, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 
 const production = process.argv.includes('--production');
 const common = { bundle: true, minify: production, sourcemap: production ? false : 'linked', logLevel: 'warning' };
@@ -17,6 +17,11 @@ await Promise.all([
   cp('node_modules/@vscode/codicons/dist/codicon.css', 'dist/codicons/codicon.css'),
   cp('node_modules/@vscode/codicons/dist/codicon.ttf', 'dist/codicons/codicon.ttf'),
 ]);
+
+// The licences of what ends up in the package ask to be passed on with it.
+const parts = { katex: ['LICENSE'], preact: ['LICENSE'], dompurify: ['LICENSE'], '@vscode/codicons': ['LICENSE', 'LICENSE-CODE'] };
+const notices = Object.entries(parts).flatMap(([name, files]) => files.map(async file => `${name}\n\n${await readFile(`node_modules/${name}/${file}`, 'utf8')}`));
+await writeFile('dist/ThirdPartyNotices.txt', (await Promise.all(notices)).join(`\n${'-'.repeat(80)}\n\n`));
 
 const configs = [
   { ...common, entryPoints: ['src/extension.ts'], outfile: 'dist/extension.js', platform: 'node', format: 'cjs', target: 'node20', external: ['vscode'] },

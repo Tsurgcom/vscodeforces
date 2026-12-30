@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import * as vscode from 'vscode';
-import { type Account, arrive, HOME, PageError, type PageForm, type PageState, send, SETTLE_MS, signInUrl } from './session';
+import { type Account, arrive, HOME, PageError, type PageForm, type PageState, isFormAt, send, SETTLE_MS, signInUrl } from './session';
 import { readFailedTest } from './failed';
 import type { JudgedTest } from './protocol';
 import { type Tab, TabClosed, TabError, Tabs } from './tab';
@@ -87,7 +87,7 @@ export class Pages implements vscode.Disposable {
   async signIn(account: Account): Promise<void> {
     const page = await this.open(HOME, true, true);
     try {
-      await arrive(page, HOME, account, false);
+      await arrive(page, HOME, account, false, undefined, true);
     } finally {
       await page.close();
     }
@@ -131,13 +131,29 @@ export class Pages implements vscode.Disposable {
     onSignIn: () => void,
   ): Promise<{ language?: string; close(): Promise<void> }> {
     const page = await this.open(url, false);
+    try {
+      return await this.fillWhenThere(page, url, form, beforeFilling, onSignIn);
+    } catch (error) {
+      // The page stays, in case it says more than we understand.
+      await page.detach().catch(() => {});
+      throw error;
+    }
+  }
+
+  private async fillWhenThere(
+    page: Page,
+    url: string,
+    form: PageForm,
+    beforeFilling: (handle: string | undefined) => Promise<void>,
+    onSignIn: () => void,
+  ): Promise<{ language?: string; close(): Promise<void> }> {
     const deadline = Date.now() + PERSON_MS;
     let signingIn = false;
     let checkedAccount = false;
     let lostSince: number | undefined;
     while (Date.now() < deadline) {
       const state = await page.state();
-      if (state?.hasForm) {
+      if (state?.hasForm && isFormAt(state.path, url)) {
         await beforeFilling(state.handle);
         const result = await page.run<{ language?: string }>(`CodeforcesPage.fill(${JSON.stringify(form)})`);
         await page.detach();
@@ -165,7 +181,6 @@ export class Pages implements vscode.Disposable {
             checkedAccount = true;
             await page.go(signInUrl(url));
           } else {
-            await page.detach();
             throw new PageError('Codeforces shows no submit form for this problem.');
           }
         }
@@ -174,7 +189,6 @@ export class Pages implements vscode.Disposable {
       }
       await pause(POLL_MS * 2);
     }
-    await page.detach();
     throw new PageError('Stopped waiting for the submit form.');
   }
 

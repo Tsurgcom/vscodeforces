@@ -29,6 +29,7 @@ import {
   isGym,
   isRejected,
   parseContestId,
+  plain,
   parseProblemRef,
   problemId,
   problemUrl,
@@ -176,7 +177,7 @@ export class Studio implements vscode.Disposable {
       find: async (id, soon) => (soon ? this.contests.find(id) : this.contests.known(id)),
       load: id => this.loadStarted(id),
       onGaveUp: (name, error) =>
-        void vscode.window.showWarningMessage(`Couldn't load the problems of ${name}. ${error instanceof Error ? error.message : String(error)}`),
+        void vscode.window.showWarningMessage(plain(`Couldn't load the problems of ${name}. ${error instanceof Error ? error.message : String(error)}`)),
       onChange: () => this.contests.repaint(),
       isInFront: () => vscode.window.state.focused,
     });
@@ -349,7 +350,7 @@ export class Studio implements vscode.Disposable {
       return await action();
     } catch (error) {
       if (error instanceof vscode.CancellationError) return;
-      void vscode.window.showErrorMessage(error instanceof Error ? error.message : String(error));
+      void vscode.window.showErrorMessage(plain(error instanceof Error ? error.message : String(error)));
     }
   }
 
@@ -927,7 +928,7 @@ export class Studio implements vscode.Disposable {
       if (Date.now() - this.lastBusy > IDLE_MS) return this.openProblem(first);
       const open = `Open Problem ${first.index}`;
       const message = `${this.contests.nameOf(id) ?? first.contestName ?? `Contest ${id}`} has started.`;
-      if ((await vscode.window.showInformationMessage(message, open)) === open) await this.openProblem(first);
+      if ((await vscode.window.showInformationMessage(plain(message), open)) === open) await this.openProblem(first);
     });
   }
 
@@ -1552,12 +1553,6 @@ export class Studio implements vscode.Disposable {
     const { problem, file, language } = await this.solution();
     const merged = await merge(file, language);
     const values = { contestId: problem.contestId, index: problem.index, code: merged.code, submitAs: language.submitAs };
-    const contest = await this.contests.find(problem.contestId);
-    const url =
-      contest?.phase === 'FINISHED' && !isGym(problem.contestId)
-        ? `https://codeforces.com/problemset/submit/${problem.contestId}/${problem.index}`
-        : `${contestUrl(problem.contestId)}/submit/${problem.index}`;
-
     const { id } = problem;
     if (this.sending.has(id) || this.checking.has(id)) return;
     this.checking.add(id);
@@ -1568,6 +1563,11 @@ export class Studio implements vscode.Disposable {
     } finally {
       this.checking.delete(id);
     }
+    const contest = await this.contests.find(problem.contestId);
+    const url =
+      contest?.phase === 'FINISHED' && !isGym(problem.contestId)
+        ? `https://codeforces.com/problemset/submit/${problem.contestId}/${problem.index}`
+        : `${contestUrl(problem.contestId)}/submit/${problem.index}`;
     if (!(await this.canStandAlone(problem, file, language, merged))) return;
     if (settings().get('submitDirectly', true) && (await this.submitDirectly(problem, url, values))) return;
 
@@ -1589,8 +1589,8 @@ export class Studio implements vscode.Disposable {
           void this.guard(() => this.onSignedIn(handle));
           if (!handle) return;
           // Taken before the form is filled in, so the new submission is sure to come after it.
-          const baseline = await this.tracker.baseline(handle);
-          follow = () => this.tracker.follow(problem, handle, baseline);
+          const baseline = await this.tracker.baseline(handle).catch(() => undefined);
+          if (baseline !== undefined) follow = () => this.tracker.follow(problem, handle, baseline);
         },
         () => waiting('Sign in on the Codeforces page to submit'),
       );
@@ -1626,6 +1626,7 @@ export class Studio implements vscode.Disposable {
     } catch (error) {
       return `The tests of ${id} couldn't run. ${error instanceof Error ? error.message : String(error)}`;
     }
+    if (this.tested?.id !== id || this.tested.code !== code) throw new Error(`${id} changed while its tests ran. Submit it again.`);
     return verdict().doubt;
   }
 
@@ -1648,8 +1649,10 @@ export class Studio implements vscode.Disposable {
         // The API may be down in a busy round. That is no reason not to submit.
         baseline = await this.tracker.baseline(handle).catch(() => undefined);
       });
-      const before = sent?.id ? sent.id - 1 : baseline;
-      if (!sent) {
+      // An older submission on top of the list means that this one did not arrive.
+      const arrived = sent !== undefined && !(sent.id && baseline !== undefined && sent.id <= baseline);
+      const before = arrived && sent.id ? sent.id - 1 : baseline;
+      if (!arrived) {
         const found = before !== undefined && (await this.tracker.find(problem, handle, before).catch(() => undefined));
         if (!found) throw new NeedsPerson('Codeforces did not confirm the submission. Check your submissions before you press Submit.');
       }
@@ -1661,7 +1664,7 @@ export class Studio implements vscode.Disposable {
       this.refresh();
       if (error instanceof PageClosed) return true;
       if (!(error instanceof NeedsPerson)) throw error;
-      if (error.message) void vscode.window.showInformationMessage(error.message);
+      if (error.message) void vscode.window.showInformationMessage(plain(error.message));
       return false;
     } finally {
       this.sending.delete(id);
@@ -1733,8 +1736,8 @@ export class Studio implements vscode.Disposable {
     if (handle && this.accounts.isActive(handle)) this.catalog.add(submission);
     this.contests.repaint();
     const name = `${state.problemId} ${submission.problem.name}`;
-    if (state.phase === 'accepted') void vscode.window.showInformationMessage(`${state.text}: ${name}`);
-    else void vscode.window.showWarningMessage(`${state.text}: ${name}`);
+    if (state.phase === 'accepted') void vscode.window.showInformationMessage(plain(`${state.text}: ${name}`));
+    else void vscode.window.showWarningMessage(plain(`${state.text}: ${name}`));
     const number = failedTest(submission);
     if (number && handle) void this.fetchFailedTest(state.problemId, submission.id, number, handle);
   }

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { type Account, arrive, NeedsPerson, type PageForm, type PageState, send, type Visit } from '../src/session';
+import { type Account, arrive, isFormAt, NeedsPerson, type PageForm, type PageState, send, type Visit } from '../src/session';
 
 const FORM = 'https://codeforces.com/problemset/submit/4/A';
 
@@ -120,4 +120,25 @@ test('leaves an unknown language and odd forms to the user', async () => {
   const again = new Site('me');
   again.after = 'form';
   await assert.rejects(send(again, form, 1), NeedsPerson);
+});
+
+test('the form of another contest does not do', async () => {
+  const at = (path: string, url: string) => isFormAt(path, `https://codeforces.com${url}`);
+  assert.ok(at('/contest/4/submit', '/contest/4/submit/A'));
+  assert.ok(at('/contest/4/submit/A', '/contest/4/submit/A'));
+  assert.ok(at('/problemset/submit', '/problemset/submit/4/A'));
+  for (const path of ['/contest/999/submit', '/contest/4/submitted', '/contest/4', '/enter']) assert.ok(!at(path, '/contest/4/submit/A'), path);
+
+  const site = new Site('me');
+  site.go = async () => void (site.path = '/contest/999/submit');
+  site.path = '/contest/999/submit';
+  await assert.rejects(arrive(site, 'https://codeforces.com/contest/4/submit/A', account('right').me, true, 1), /no submit form/);
+});
+
+test('a password is only taken for right once it has signed in', async () => {
+  const site = new Site('me');
+  const { me, refusals } = account('wrong', 'right');
+  await arrive(site, 'https://codeforces.com/', me, false, 1, true);
+  assert.deepEqual(refusals, [undefined, 'Invalid handle/email or password']);
+  assert.ok(site.log.includes('signOut'));
 });

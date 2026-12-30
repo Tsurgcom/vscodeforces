@@ -155,7 +155,7 @@ export class Tabs implements vscode.Disposable {
       const connected = await Tab.connect(tab, session);
       if (!background) {
         if (isDark()) await connected.darken();
-      } else if (target.request === 'launch') {
+      } else if (target.request === 'launch' && tab.isActive && tab.group.isActive) {
         // Out of sight again, before there is anything to see.
         await vscode.commands.executeCommand('workbench.action.openPreviousRecentlyUsedEditorInGroup');
       }
@@ -163,6 +163,9 @@ export class Tabs implements vscode.Disposable {
       return connected;
     } catch (error) {
       if (tab) await closeTab(tab);
+      for (const session of this.sessions.values()) {
+        if (session.configuration[MARK] === mark && !session.parentSession) void vscode.debug.stopDebugging(session);
+      }
       throw error;
     } finally {
       watcher.dispose();

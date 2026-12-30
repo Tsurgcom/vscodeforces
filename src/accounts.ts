@@ -1,5 +1,6 @@
 import * as vscode from 'vscode';
 import type { Api, ApiUser } from './api';
+import { plain } from './model';
 
 const KNOWN = 'accounts';
 const OPTED_OUT = 'withoutAccount';
@@ -187,7 +188,7 @@ export class Accounts {
     picker.onDidHide(() => picker.dispose());
     // These run outside any command, so nothing else would show their errors.
     const safely = <A>(action: (argument: A) => Promise<unknown>) => (argument: A) =>
-      void action(argument).catch(error => vscode.window.showErrorMessage(error instanceof Error ? error.message : String(error)));
+      void action(argument).catch(error => vscode.window.showErrorMessage(plain(error instanceof Error ? error.message : String(error))));
     const onButton = async ({ item, button }: vscode.QuickPickItemButtonEvent<Pick>) => {
       const handle = item.user!.handle;
       if (button === profile) {

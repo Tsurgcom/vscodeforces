@@ -56,6 +56,14 @@ export interface Visit {
 export const HOME = 'https://codeforces.com/';
 export const signInUrl = (url: string) => `https://codeforces.com/enter?back=${encodeURIComponent(new URL(url).pathname)}`;
 
+/** Whether a path is that of a submit form that takes the problem at `url`, and not of one for another contest. */
+export function isFormAt(path: string, url: string): boolean {
+  // This form takes the number of the contest along with the letter.
+  if (/^\/problemset\/submit(\/|$)/.test(path)) return true;
+  const contest = /\/(\d+)\//.exec(new URL(url).pathname)?.[1];
+  return contest !== undefined && /^\/(?:contest|gym)\/(\d+)\/submit(\/|$)/.exec(path)?.[1] === contest;
+}
+
 /** A page that is not the expected one gets this long, in case it is about to redirect. */
 export const SETTLE_MS = 1_500;
 const ARRIVE_MS = 60_000;
@@ -70,9 +78,10 @@ const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 
 /**
  * Gets to `url` signed in as the given account, with the password if it takes one.
- * Returns once the submit form is there or, without `form`, once signed in.
+ * Returns once the submit form is there or, without `form`, once signed in. With `fresh`,
+ * being signed in already does not count, because that says nothing about the password.
  */
-export async function arrive(visit: Visit, url: string, account: Account, form: boolean, pollMs = 150): Promise<PageState> {
+export async function arrive(visit: Visit, url: string, account: Account, form: boolean, pollMs = 150, fresh = false): Promise<PageState> {
   let deadline = Date.now() + ARRIVE_MS;
   let password: string | undefined;
   let tried = false;
@@ -102,7 +111,7 @@ export async function arrive(visit: Visit, url: string, account: Account, form: 
       continue;
     }
 
-    if (state.handle && !same(state.handle, account.handle)) {
+    if (state.handle && (!same(state.handle, account.handle) || (fresh && !tried))) {
       if (signedOutOther) throw new NeedsPerson(`Codeforces keeps you signed in as ${state.handle}.`);
       // Ask before signing the other account out, so that saying no changes nothing.
       if (password === undefined) await ask();
@@ -112,7 +121,7 @@ export async function arrive(visit: Visit, url: string, account: Account, form: 
       await visit.run('CodeforcesPage.signOut()');
       continue;
     }
-    if (state.handle && (state.hasForm || !form)) return state;
+    if (state.handle && (!form || (state.hasForm && isFormAt(state.path, url)))) return state;
 
     if (state.signInForm) {
       lostSince = undefined;

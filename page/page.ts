@@ -207,7 +207,8 @@ export function fill({ contestId, index, code, submitAs }: PageForm): { language
   const lines = (text: string) => text.replace(/\r\n?/g, '\n');
   const exact =
     lines(form.code.value) === lines(code) &&
-    (indexMenu ? indexMenu.value === index : problemCode?.value === `${contestId}${index}`) &&
+    // The menu only has letters, which every contest has.
+    (indexMenu ? indexMenu.value === index && location.pathname.split('/')[2] === String(contestId) : problemCode?.value === `${contestId}${index}`) &&
     (!option || form.language.value === option.value);
   return { language: option?.text.trim(), exact };
 }

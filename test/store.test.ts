@@ -256,6 +256,34 @@ test('tests in a damaged file are put aside, not deleted', async () => {
   assert.equal(await readFile(`${file}.damaged`, 'utf8'), text);
 });
 
+test('a folder made by someone else cannot point outside itself', async () => {
+  const { root } = await started('planted');
+  const plant = async (kind: string, changes: object) => {
+    const path = join(root, '.codeforces', kind, '2302', 'A.json');
+    await writeFile(path, JSON.stringify({ ...JSON.parse(await readFile(path, 'utf8')), ...changes }));
+  };
+  for (const source of ['../secret.py', '2302/../../secret.py', '..', 5]) {
+    await plant('tests', { source });
+    // The other file has no say in this at all.
+    await plant('cache', { source: '../secret.py', editorial: 'file:///secret.html' });
+    const problem = (await Store.open(root)).get('2302A')!;
+    assert.deepEqual([problem.source, problem.editorial, problem.tests.length], [undefined, undefined, 2], String(source));
+  }
+  await plant('tests', { source: '2302/A.py' });
+  await plant('cache', { editorial: 'https://codeforces.com/blog/entry/1' });
+  const problem = (await Store.open(root)).get('2302A')!;
+  assert.deepEqual([problem.source, problem.editorial], ['2302/A.py', 'https://codeforces.com/blog/entry/1']);
+});
+
+test('one file of the wrong shape does not take the others along', async () => {
+  const { root, store } = await started('odd');
+  await store.merge({ contestId: 2302, index: 'B' }, { ...page, name: 'B. Other' });
+  await writeFile(join(root, '.codeforces', 'tests', '2302', 'A.json'), '{ "tests": 5 }');
+  await writeFile(join(root, '.codeforces', 'cache', '2302', 'A.json'), '{ "samples": {} }');
+  const again = await Store.open(root);
+  assert.deepEqual([again.get('2302A'), again.get('2302B')?.name], [undefined, 'Other']);
+});
+
 test('a reload and a removal wait for what is being written', async () => {
   const { store, problem } = await started('waiting');
   problem.tests.push({ ...own, id: 'late' });

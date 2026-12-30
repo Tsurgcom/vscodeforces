@@ -209,6 +209,7 @@ export class Studio implements vscode.Disposable {
     this.editors = new Editors(context.workspaceState, {
       isSolution: file => this.isSolution(file),
       onEditor: () => this.onEditor(vscode.window.activeTextEditor),
+      onDragged: side => void this.guard(() => settings().update('questionSide', side, vscode.ConfigurationTarget.Global)),
       onProblemsClosed: () => this.onProblemsClosed(),
     });
     this.statement = new Statements(

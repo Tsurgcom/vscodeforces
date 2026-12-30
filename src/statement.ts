@@ -107,7 +107,8 @@ export class Statements {
   async follow(problem: Problem | undefined) {
     if (!problem) return this.dispose();
     const views = isSingle() ? [...this.tabs] : [...this.tabs].filter(view => view.problem?.id === problem.id);
-    if (!isSingle()) for (const view of views) view.reveal();
+    // Even if it seems to be visible, because VS Code tells late when another one covers it. Only a question that the user went to is there for sure.
+    if (!isSingle()) for (const { panel } of views) if (!panel.active) panel.reveal(undefined, true);
     const files = [...this.files].filter(view => view.problem?.id === problem.id);
     await Promise.all([...views, ...files].map(view => view.load(problem)));
   }

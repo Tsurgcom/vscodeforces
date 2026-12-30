@@ -41,6 +41,8 @@ interface Host {
   isSolution(file: string): boolean;
   /** Another text editor is active, or a file was opened. */
   onEditor(): void;
+  /** The user dragged a question to the other side of the code. */
+  onDragged(side: Side): void;
   /** The last question or solution was closed. */
   onProblemsClosed(): void;
 }
@@ -139,7 +141,7 @@ export class Editors implements vscode.Disposable {
       if (this.busy) return;
       const { side, halfway } = dragged(this.before, groups);
       if (!halfway) this.before = groups;
-      if (side && side !== questionSide()) await settings().update('questionSide', side, vscode.ConfigurationTarget.Global);
+      if (side && side !== questionSide()) this.host.onDragged(side);
     }, 150);
   }
 
@@ -282,7 +284,7 @@ export class Editors implements vscode.Disposable {
     };
     const isShown = () => {
       const { activeTab } = vscode.window.tabGroups.activeTabGroup;
-      return allTabs().length > count && activeTab !== undefined && isPage(activeTab);
+      return allTabs().length > count && activeTab !== undefined && (pin ? isQuestion(activeTab) : isPage(activeTab));
     };
     const settle = async () => {
       await until(isShown);
@@ -313,8 +315,8 @@ export class Editors implements vscode.Disposable {
     const viewColumn = column ?? (await this.moveBeside(groups.length + 1, code!, questionSide(), true));
     add(viewColumn);
     const settled = await settle();
-    const extra = vscode.window.tabGroups.activeTabGroup.tabs.filter(tab => fileOf(tab) === input.uri.fsPath);
-    await vscode.window.tabGroups.close(extra, true);
+    const extra = allGroups()[viewColumn - 1]?.tabs.filter(tab => fileOf(tab) === input.uri.fsPath) ?? [];
+    if (this.files().filter(file => file === input.uri.fsPath).length > extra.length) await vscode.window.tabGroups.close(extra, true);
     await this.activate(column ? stay : columnAfter(stay, groups.length + 1, viewColumn));
     return settled;
   }
@@ -354,16 +356,18 @@ export class Editors implements vscode.Disposable {
 
   /** Closes the tab that VS Code opened for a file, and brings back the preview that had to go for it. */
   async withdraw(uri: vscode.Uri, panel: vscode.WebviewPanel) {
-    const viewColumn = allGroups().find(({ activeTab }) => (activeTab?.input as vscode.TabInputCustom | undefined)?.uri?.toString() === uri.toString())?.viewColumn;
+    const isIt = ({ input }: vscode.Tab) => input instanceof vscode.TabInputCustom && input.uri.toString() === uri.toString();
+    const viewColumn = allGroups().find(({ activeTab }) => activeTab && isIt(activeTab))?.viewColumn;
     const { preview } = this;
-    const count = allTabs().length;
+    if (viewColumn && preview?.replaced) {
+      preview.replaced = false;
+      // First, because the group may close with its last tab.
+      await vscode.window.showTextDocument(preview.uri, { viewColumn, preserveFocus: true, preview: true });
+      await until(() => this.open.has(preview.uri.fsPath));
+      // It was open all along, as far as the user can tell.
+      this.opened.delete(preview.uri.fsPath);
+    }
     panel.dispose();
-    await until(() => allTabs().length < count);
-    if (!viewColumn || !preview?.replaced) return;
-    preview.replaced = false;
-    await vscode.window.showTextDocument(preview.uri, { viewColumn: Math.min(viewColumn, allGroups().length + 1), preserveFocus: true, preview: true });
-    // It was open all along, as far as the user can tell.
-    await until(() => this.open.has(preview.uri.fsPath));
-    this.opened.delete(preview.uri.fsPath);
+    await until(() => !allTabs().some(isIt));
   }
 }

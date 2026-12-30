@@ -7,6 +7,10 @@
   --good: var(--vscode-charts-green, #4cbf56);
   --bad: var(--vscode-testing-iconFailed, #ff5b5b);
   --warn: var(--vscode-editorWarning-foreground, #e0a030);
+  /* The same for words, which need more contrast than icons. */
+  --good-text: var(--good);
+  --bad-text: var(--vscode-errorForeground, var(--bad));
+  --warn-text: var(--warn);
 }
 
 /* Codeforces rank colours, tuned for contrast on dark and light sidebars. */
@@ -28,6 +32,9 @@ body.vscode-high-contrast-light {
   --candidate: #a0159f;
   --master: #b45f00;
   --grandmaster: #d01616;
+  --good-text: #1a7f27;
+  --bad-text: #c01c1c;
+  --warn-text: #8a5a00;
 }
 .newbie { --tier: var(--newbie); }
 .pupil { --tier: var(--pupil); }

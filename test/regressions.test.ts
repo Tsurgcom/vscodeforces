@@ -1,14 +1,14 @@
 import katex from 'katex';
 import { KATEX, forKatex } from '../webview/tex';
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, rm, stat, symlink, utimes, writeFile } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { type ApiContest, type ApiSubmission, describeVerdict, isStale } from '../src/api';
 import { asksForReals, markOutput, sameOutput } from '../src/checker';
 import { javaClasses } from '../src/java';
-import { builtinLanguages, languageForFile, resolveLanguages } from '../src/languages';
+import { type Language, builtinLanguages, isInstalled, languageForFile, resolveLanguages } from '../src/languages';
 import { type Problem, parseContestId, parseProblemRef } from '../src/model';
 import { expandHome } from '../src/paths';
 import { addSubmissions, emptyProgress } from '../src/progress';
@@ -26,7 +26,7 @@ const file = async (name: string, text: string) => {
   await writeFile(path, text);
   return path;
 };
-const solve = async (language: typeof cpp, path: string, input = '', limit = 5000) =>
+const solve = async (language: Language, path: string, input = '', limit = 5000) =>
   runTest((await build(language, path, join(folder, 'build'))).command, { input, expected: '' }, folder, limit);
 
 test('a second build of the same file survives the first being stopped', async () => {
@@ -191,4 +191,33 @@ test('links inside formulas are links, and only to the web', () => {
   assert.match(link, /<a href="https:\/\/en\.wikipedia\.org\/wiki\/Rank_\(linear_algebra\)"/);
   assert.doesNotMatch(link, /#cc0000/);
   assert.doesNotMatch(html(String.raw`\href{javascript:alert(1)}{x}`), /<a /);
+});
+
+test('a program is timed until it ends, and takes what it started along', { skip: process.platform === 'win32' }, async () => {
+  const result = await runTest(['sh', '-c', 'sleep 47.11 & echo 1'], { input: '', expected: '1' }, folder, 900);
+  assert.equal(result.outcome, 'passed');
+  assert.ok(result.ms < 500, String(result.ms));
+  const left = await exec(['sh', '-c', 'ps -eo args | grep -c "^sleep 47[.]11"'], { cwd: folder, timeoutMs: 5000 });
+  assert.equal(left.stdout.trim(), '0');
+});
+
+test('another file that changed is compiled again', async t => {
+  if (!(await isInstalled('rustc'))) return t.skip();
+  const path = await file('uses.rs', 'mod help;\nfn main() { println!("{}", help::x()); }\n');
+  for (const x of [1, 2]) {
+    await file('help.rs', `pub fn x() -> i32 { ${x} }\n`);
+    assert.equal((await solve(builtinLanguages.rust, path)).stdout, `${x}\n`);
+  }
+});
+
+test('a build in use is not old', async () => {
+  const root = join(folder, 'old-builds');
+  const path = await file('kept.cpp', 'int main() {}\n');
+  await build(cpp, path, root);
+  const [name] = await readdir(root);
+  const long = new Date(Date.now() - 31 * 24 * 3600_000);
+  await utimes(join(root, name), long, long);
+  await build(cpp, path, root);
+  await build(cpp, await file('checker.cpp', 'int main() { return 0; }\n'), root);
+  assert.ok(await stat(join(root, name)));
 });

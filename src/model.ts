@@ -100,6 +100,8 @@ export type RunState =
       results: Record<string, TestResult>;
       pending: string[];
       warnings?: string;
+      /** The code has changed since. */
+      stale?: boolean;
       stress?: { passed: number; found?: { seed: number; test: string } };
     };
 
@@ -155,7 +157,10 @@ export const problemTitle = ({ id, index, name }: Problem) => (name === id ? ind
 /** Makes a title fit for a file or folder on any system. */
 export const fileName = (title: string) => {
   const clean = title.replace(/[<>:"/\\|?*\x00-\x1f]+/g, ' ').replace(/\s+/g, ' ').trim();
-  return [...clean].slice(0, 60).join('').replace(/[. ]+$/, '');
+  // Files get longer names for a moment while they are written, and systems count bytes.
+  const letters = [...clean].slice(0, 60);
+  while (new TextEncoder().encode(letters.join('')).length > 180) letters.pop();
+  return letters.join('').replace(/[. ]+$/, '');
 };
 
 /** For text of others in a notification, where VS Code would turn `[a](b)` into a link that may run commands. */

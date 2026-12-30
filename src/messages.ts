@@ -94,6 +94,8 @@ export interface StatementState extends StatementContext {
   problem: Problem;
   /** Empty when the statement has not been imported. */
   html: string;
+  /** The user's notes, once there is a file to keep them in. */
+  notes?: string;
 }
 
 export type StatementMessage =
@@ -125,6 +127,8 @@ export interface ContestState {
   /** When it was, or how long it still goes on. */
   time?: string;
   problems: ContestRow[];
+  /** All problems of the contest are listed, and not only those that were opened. */
+  complete: boolean;
   page?: PageLoad;
 }
 

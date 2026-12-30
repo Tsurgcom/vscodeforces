@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, readFile, readdir, rename, rm, writeFile } from 'node:f
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
-import type { Outcome, RunState, TestCase } from '../src/model';
+import { type Outcome, type RunState, type TestCase, fileName } from '../src/model';
 import { Store } from '../src/store';
 import { testVerdict } from '../src/verdict';
 
@@ -183,9 +183,9 @@ test('a contest has one folder and one file', async () => {
   const pattern = '${contest} ${contestName}/${index}';
   const { root, store, problem } = await started('contest');
   const next = await store.merge({ ...ref, index: 'B' }, { ...page, contestName: 'Codeforces Round 1142' });
-  assert.equal(store.newSource(pattern, next, '.py'), '2302/B.py', 'where the first one is');
-  assert.equal(store.newSource('${slug}/main', next, '.py'), 'ooowl/main.py');
-  assert.equal(store.newSource(pattern, { ...next, id: '9B', contestId: 9 }, '.py'), '9 Codeforces Round 1142/B.py');
+  assert.equal(await store.newSource(pattern, next, '.py'), '2302/B.py', 'where the first one is');
+  assert.equal(await store.newSource('${slug}/main', next, '.py'), 'ooowl/main.py');
+  assert.equal(await store.newSource(pattern, { ...next, id: '9B', contestId: 9 }, '.py'), '9 Codeforces Round 1142/B.py');
 
   await store.saveContest(problem);
   const file = join(root, '2302', 'All problems.contest');
@@ -198,4 +198,77 @@ test('a contest has one folder and one file', async () => {
   await store.writeContest(2302, { over: true, problems: [{ index: 'A', name: 'Ooowl', tags: [] }] });
   assert.equal((await store.readContest(2302))!.problems[0].name, 'Ooowl');
   assert.equal((await Store.open(root)).all().length, 2, 'the list of problems is not taken for one');
+});
+
+test('renaming a folder does not lose what is in it', async () => {
+  const pattern = '${contest} ${contestName}/${index}';
+  const { root, store, problem } = await started('moved');
+  await store.saveNotes(problem, 'mine');
+  await rename(join(root, '2302'), join(root, 'done'));
+  assert.equal(await store.hasSolution(problem), false);
+  assert.equal(await store.searchQuestion('2302A'), join(root, 'done', 'A. Ooowl.problem'));
+  const next = await store.merge({ ...ref, index: 'B' }, page);
+  assert.equal(await store.newSource(pattern, next, '.py'), '2302/B.py', 'not into a folder that is gone by accident, but by its pattern');
+  await store.recover(join(root, 'done', 'A.py'));
+  assert.deepEqual([problem.source, problem.notes, problem.tests.at(-1)], ['done/A.py', 'mine\n', own]);
+  assert.equal(await store.newSource(pattern, next, '.py'), 'done/B.py');
+});
+
+test('a solution goes where its question is', async () => {
+  const { root, store, problem } = await started('orphan');
+  await rm(join(root, '2302', 'A.py'));
+  await rename(join(root, '2302'), join(root, 'later'));
+  assert.equal(await store.newSource('${contest}/${index}', problem, '.py'), 'later/A.py');
+});
+
+test('a solution of a problem that is not known is not taken for another', async () => {
+  const root = join(folder, 'claimed');
+  await mkdir(root, { recursive: true });
+  await writeFile(join(root, 'A.py'), 'mine');
+  await writeFile(join(root, 'A. Ooowl.problem'), 'https://codeforces.com/contest/1/problem/A\n');
+  const store = await Store.open(root);
+  const other = await store.merge({ contestId: 2, index: 'A' }, page);
+  assert.equal(await store.newSource('${index}', other, '.py'), 'A-2A.py');
+});
+
+test('opening a problem never writes old notes over newer ones', async () => {
+  const { root, store, problem } = await started('stale');
+  const file = join(root, '2302', 'A. Ooowl.problem');
+  await store.saveNotes(problem, 'old');
+  await writeFile(file, (await readFile(file, 'utf8')).replace('old', 'pulled from Git'));
+  await store.ensureQuestion(problem);
+  assert.equal(problem.notes, 'pulled from Git\n');
+  assert.match(await readFile(file, 'utf8'), /pulled from Git/);
+  await rm(file);
+  await store.ensureQuestion(problem);
+  assert.match(await readFile(file, 'utf8'), /problem\/A\n\npulled from Git/);
+});
+
+test('tests in a damaged file are put aside, not deleted', async () => {
+  const { root } = await started('damaged');
+  const file = join(root, '.codeforces/tests/2302/A.json');
+  const text = `<<<<<<< HEAD\n${await readFile(file, 'utf8')}`;
+  await writeFile(file, text);
+  const store = await Store.open(root);
+  await store.save(store.get('2302A')!);
+  assert.equal(await readFile(`${file}.damaged`, 'utf8'), text);
+  await store.save(store.get('2302A')!);
+  assert.equal(await readFile(`${file}.damaged`, 'utf8'), text);
+});
+
+test('a reload and a removal wait for what is being written', async () => {
+  const { store, problem } = await started('waiting');
+  problem.tests.push({ ...own, id: 'late' });
+  void store.save(problem);
+  await store.reload();
+  assert.equal(store.get('2302A')!.tests.at(-1)!.id, 'late');
+  void store.save(problem);
+  await store.remove('2302A');
+  await store.reload();
+  assert.equal(store.get('2302A'), undefined);
+});
+
+test('long names stay within what file systems take', () => {
+  assert.ok(Buffer.byteLength(fileName('😀'.repeat(100))) <= 180);
+  assert.ok(Buffer.byteLength(fileName('問'.repeat(100))) <= 180);
 });

@@ -11,7 +11,7 @@ interface Host {
   readonly extensionUri: vscode.Uri;
   storeOf(problem: Problem): Store;
   context(problem: Problem): StatementContext;
-  onMessage(message: StatementMessage, problem: Problem): void;
+  onMessage(message: StatementMessage, problem: Problem, file?: string): void;
 }
 
 /** One page with a statement on it. */
@@ -23,13 +23,16 @@ class StatementView {
   constructor(
     private readonly host: Host,
     readonly panel: vscode.WebviewPanel,
+    /** The file this page was opened from, and the notes that were in it. */
+    private readonly file?: { path: string; notes: string },
   ) {
     panel.webview.onDidReceiveMessage((message: StatementMessage) => {
       if (message.type === 'ready') {
         this.ready = true;
         this.update();
       } else if (this.problem) {
-        host.onMessage(message, this.problem);
+        if (message.type === 'notes' && file) file.notes = message.text;
+        host.onMessage(message, this.problem, file?.path);
       }
     });
     panel.onDidDispose(() => (this.problem = undefined));
@@ -49,7 +52,9 @@ class StatementView {
     const { panel, problem, html } = this;
     if (!problem || !this.ready) return;
     panel.title = `${problem.index}. ${problem.name}`;
-    const state: StatementState = { problem, html, ...this.host.context(problem) };
+    // The file of a problem that has no solution here only has its own notes.
+    const notes = problem.source ? (problem.notes ?? '') : this.file?.notes;
+    const state: StatementState = { problem, html, notes, ...this.host.context(problem) };
     void panel.webview.postMessage(state);
   }
 }
@@ -94,13 +99,13 @@ export class Statements {
   }
 
   /** Fills the tab of a `.problem` file. If the problem is on show already, that will do. */
-  async open(problem: Problem, panel: vscode.WebviewPanel) {
+  async open(problem: Problem, panel: vscode.WebviewPanel, path: string, notes = '') {
     const { following } = this;
     if (following?.panel.visible && following.panel.viewColumn !== panel.viewColumn) {
       panel.dispose();
       return following.load(problem);
     }
-    const view = new StatementView(this.host, panel);
+    const view = new StatementView(this.host, panel, { path, notes });
     this.files.add(view);
     panel.onDidDispose(() => this.files.delete(view));
     await view.load(problem);

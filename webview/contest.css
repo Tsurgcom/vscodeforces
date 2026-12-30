@@ -19,3 +19,6 @@ tr:last-child td { border-bottom: 1px solid var(--line); }
 .progress { color: var(--muted); }
 .number { text-align: right; font-variant-numeric: tabular-nums; }
 .failed { display: grid; gap: 12px; justify-items: start; margin-top: 18px; color: var(--muted); }
+
+/* Names matter most. The icon still tells how it went. */
+@media (max-width: 480px) { .progress { display: none; } }

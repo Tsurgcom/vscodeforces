@@ -45,7 +45,7 @@ import { testVerdict } from './verdict';
 import { RoundStarter } from './starter';
 import { expandHome, inspectFolder } from './paths';
 import { QUESTION_EDITOR, Statements } from './statement';
-import { type ContestRecord, QUESTION, Store, isByContest, newTestId, parseQuestion } from './store';
+import { type ContestRecord, QUESTION, Store, isByContest, newTestId, parseQuestion, writeNotes } from './store';
 import type { Account, PageForm } from './session';
 import { stress } from './stress';
 import { SubmissionTracker } from './submissions';
@@ -95,6 +95,7 @@ export class Studio implements vscode.Disposable {
   private wanted?: string;
   private starting?: Promise<void>;
   private syncing: Promise<unknown> = Promise.resolve();
+  private opening: Promise<void> = Promise.resolve();
   /** The file being saved in order to run it, which must not start a second run. */
   private saving?: string;
   /** Moving a problem between folders and adding what a page shows must not overlap. */
@@ -204,7 +205,7 @@ export class Studio implements vscode.Disposable {
       extensionUri,
       storeOf: problem => this.storeOf(problem),
       context: problem => this.statementContext(problem),
-      onMessage: (message, problem) => void this.guard(() => this.onStatement(message, problem)),
+      onMessage: (message, problem, file) => void this.guard(() => this.onStatement(message, problem, file)),
     });
     this.contestPages = new ContestPages({
       extensionUri,
@@ -231,6 +232,7 @@ export class Studio implements vscode.Disposable {
     const contestTimer = setInterval(() => {
       if (contestView.visible) this.contests.repaint();
       if (this.solveView.visible && this.active && this.contests.running(this.active.contestId)) this.solveView.update();
+      this.contestPages.update();
       void this.contests.update().then(() => this.updateClock());
       void this.guard(() => this.starter.check());
     }, 30_000);
@@ -278,6 +280,7 @@ export class Studio implements vscode.Disposable {
         const { fsPath } = document.uri;
         if (this.stressing.has(fsPath)) this.runner?.abort();
         void this.noteMerging();
+        void this.noteChanges();
         if (!settings().get('runTestsOnSave') || fsPath === this.saving) return;
         const problem = this.store?.findByFile(fsPath);
         if (problem && problem.source === this.store?.relative(fsPath) && problem.id === this.active?.id) void this.guard(() => this.runTests());
@@ -355,7 +358,14 @@ export class Studio implements vscode.Disposable {
   }
 
   /** Opens the solutions folder: the one from the settings, or else an open folder that already has solutions. */
-  private async openStore() {
+  private openStore(): Promise<void> {
+    // Changing the setting announces itself while we are at it. Twice at once would make two stores.
+    const opening = this.opening.then(() => this.openStoreNow());
+    this.opening = opening.catch(() => {});
+    return opening;
+  }
+
+  private async openStoreNow() {
     const chosen = settings().get('folder', '').trim();
     const open = vscode.workspace.workspaceFolders?.filter(folder => folder.uri.scheme === 'file').map(folder => folder.uri.fsPath) ?? [];
     let root = chosen ? expandHome(chosen) : undefined;
@@ -369,8 +379,15 @@ export class Studio implements vscode.Disposable {
     if (store) {
       await this.exclusively(async () => {
         for (const problem of this.cache.all()) {
-          if (store.get(problem.id)) await this.cache.remove(problem.id);
-          else await store.adopt(problem, this.cache);
+          const known = store.get(problem.id);
+          if (!known) {
+            await store.adopt(problem, this.cache);
+            continue;
+          }
+          const added = problem.tests.filter(test => !test.sample && !known.tests.some(({ id }) => id === test.id));
+          known.tests.push(...added);
+          if (added.length) await store.save(known);
+          await this.cache.remove(problem.id);
         }
       });
     }
@@ -456,7 +473,11 @@ export class Studio implements vscode.Disposable {
     if (isSolution && problem.source !== source) {
       problem.source = source;
       void this.guard(() => this.store!.save(problem));
-      if (problem.id === this.active?.id) this.run = { phase: 'idle' };
+      if (problem.id === this.active?.id) {
+        this.runner?.abort();
+        this.runner = undefined;
+        this.run = { phase: 'idle' };
+      }
       this.refresh();
       void this.noteMerging();
     }
@@ -467,9 +488,10 @@ export class Studio implements vscode.Disposable {
 
   /** A solution that is not known, for instance because `.codeforces` was deleted. The question beside it tells. */
   private async recover(file: string) {
-    const problem = await this.exclusively(async () => this.store?.recover(file, this.nameOf));
-    if (!problem) return;
-    this.addListing(problem);
+    // Those beside it have moved along.
+    const recovered = await this.recoverAll(dirname(file));
+    if (!recovered.length) return;
+    for (const problem of recovered) this.addListing(problem);
     this.problemsView.update();
     const { activeTextEditor } = vscode.window;
     if (activeTextEditor?.document.uri.fsPath === file) this.onEditor(activeTextEditor);
@@ -537,7 +559,8 @@ export class Studio implements vscode.Disposable {
     };
   }
 
-  private async onStatement(message: StatementMessage, problem: Problem) {
+  /** `file` is the question's own file, if the page was opened from one. */
+  private async onStatement(message: StatementMessage, problem: Problem, file?: string) {
     switch (message.type) {
       case 'copy':
         return vscode.env.clipboard.writeText(message.text);
@@ -552,6 +575,7 @@ export class Studio implements vscode.Disposable {
       case 'notes': {
         // Sent after a pause, when another problem may already be on show.
         const target = this.store?.get(message.id);
+        if (file && (!target || (await this.store!.findQuestion(target))?.path !== file)) return writeNotes(file, problem, message.text);
         if (!target) return;
         await this.store!.saveNotes(target, message.text);
         this.statement.update();
@@ -609,9 +633,16 @@ export class Studio implements vscode.Disposable {
       }));
     if (!text) return;
     await this.catalog.restore();
-    const ref = id ? this.catalog.refOf(id) : parseProblemRef(text);
+    const ref = id ? this.refOf(id) : parseProblemRef(text);
     if (!ref) throw new Error(`Couldn't open ${text}.`);
+    await this.syncing;
     await this.openProblem({ contestId: ref.contestId, index: ref.index });
+  }
+
+  /** Splits an id. In some contests the problems have numbers, so `1005002` alone does not tell. */
+  private refOf(id: string): ProblemRef | undefined {
+    const listed = [...this.records].flatMap(([contestId, { problems }]) => problems.map(({ index }) => ({ contestId, index })));
+    return this.find(id) ?? this.catalog.get(id) ?? listed.find(ref => problemId(ref) === id) ?? this.catalog.refOf(id);
   }
 
   /** Shows a problem. Nothing is written to the solutions folder until the user starts solving. */
@@ -647,15 +678,16 @@ export class Studio implements vscode.Disposable {
 
   /** Shows the statement for a `.problem` file. */
   private async openQuestion(uri: vscode.Uri, panel: vscode.WebviewPanel) {
-    const { ref } = parseQuestion(await readFile(uri.fsPath, 'utf8'));
+    const { ref, notes } = parseQuestion(await readFile(uri.fsPath, 'utf8'));
     if (!ref) {
       panel.webview.html = '<p>This file has no address of a Codeforces problem in it.</p>';
       return;
     }
     await this.catalog.restore();
     const { store } = this;
-    const source = store?.get(problemId(ref))?.source;
-    if (store && !(source && (await stat(join(store.root, source)).catch(() => undefined)))) await this.recoverAll(dirname(uri.fsPath));
+    await this.syncing;
+    const started = store?.get(problemId(ref));
+    if (!started || !(await store!.hasSolution(started))) await this.recoverAll(dirname(uri.fsPath));
     const problem = await this.known({ contestId: ref.contestId, index: ref.index });
     const activate = () => {
       const now = this.find(problem.id);
@@ -663,18 +695,21 @@ export class Studio implements vscode.Disposable {
     };
     panel.onDidChangeViewState(() => panel.active && activate());
     activate();
-    await this.statement.open(problem, panel);
+    await this.statement.open(problem, panel, uri.fsPath, notes);
     // After opening, so that there is something to see meanwhile. Pressing the file is a wish to try again.
     if (this.loads.get(problem.id)?.phase !== 'loading' && (await this.isIncomplete(problem))) await this.load(problem);
   }
 
   /** Recognises the solutions in a folder that was moved here, or whose `.codeforces` is gone. */
-  private async recoverAll(folder: string) {
+  private async recoverAll(folder: string): Promise<Problem[]> {
     const { store } = this;
-    for (const name of store ? await readdir(folder) : []) {
+    const recovered: Problem[] = [];
+    for (const name of store ? await readdir(folder).catch(() => []) : []) {
       const file = join(folder, name);
-      if (this.languageOf(file)) await this.exclusively(() => store!.recover(file, this.nameOf));
+      const problem = this.languageOf(file) && (await this.exclusively(() => store!.recover(file, this.nameOf)));
+      if (problem) recovered.push(problem);
     }
+    return recovered;
   }
 
   /** Shows the page for a `.contest` file. */
@@ -727,6 +762,7 @@ export class Studio implements vscode.Disposable {
     const problems: RoundProblem[] = this.contests.running(id) ?? record?.problems ?? known.map(problem => ({ ...problem, tags: [] }));
     const start = record?.startTimeSeconds;
     return {
+      complete: record !== undefined,
       name: record?.name ?? this.contests.nameOf(id) ?? known.find(problem => problem.contestName)?.contestName ?? `Contest ${id}`,
       time: record?.over && start ? new Date(start * 1000).toLocaleDateString(undefined, { dateStyle: 'medium' }) : this.contests.timeOf(id),
       page: this.recordLoads.get(id),
@@ -770,17 +806,18 @@ export class Studio implements vscode.Disposable {
     return this.starting;
   }
 
-  private async startNow({ id }: Problem) {
+  private async startNow(shown: Problem) {
+    const { id } = shown;
+    await this.syncing;
     const from = this.storeOf({ id });
     const store = await this.needStore();
     await this.language();
     const request = ++this.request;
     this.wanted = id;
     const started = await this.exclusively(async () => {
-      const problem = from.get(id);
-      return store.get(id) ?? (problem && (await store.adopt(problem, from)));
+      // One that could not be loaded is only on screen.
+      return store.get(id) ?? store.adopt(from.get(id) ?? shown, from);
     });
-    if (!started) return;
     await this.openSolution(started, () => request === this.request);
     await this.statement.show(started);
   }
@@ -847,13 +884,18 @@ export class Studio implements vscode.Disposable {
   private async openSolution(problem: Problem, current = () => true) {
     const store = this.store!;
     let cursor: number | undefined;
-    if (!problem.source || !(await stat(store.sourcePath(problem)!).catch(() => undefined))) {
+    if (problem.source && !(await store.hasSolution(problem))) {
+      // The user may have moved it, and the question along with it.
+      const question = await store.searchQuestion(problem.id);
+      if (question) await this.recoverAll(dirname(question));
+    }
+    if (!(await store.hasSolution(problem))) {
       // A solution that was deleted comes back in the language it had.
       const known = problem.source && this.languageOf(problem.source);
       const { key, language } = known || (await this.language());
       if (!problem.source) {
         const named = { ...problem, contestName: this.contests.nameOf(problem.contestId) ?? problem.contestName };
-        await store.start(problem, store.newSource(settings().get('filePattern', ''), named, language.extension));
+        await store.start(problem, await store.newSource(settings().get('filePattern', ''), named, language.extension, this.nameOf));
       }
       const path = store.sourcePath(problem)!;
       const template = await this.template(key, language);
@@ -868,7 +910,7 @@ export class Studio implements vscode.Disposable {
     }
     problem.openedAt = Date.now();
     await store.save(problem);
-    await store.saveNotes(problem);
+    await store.ensureQuestion(problem);
     if (isByContest(settings().get('filePattern', ''))) await store.saveContest(problem);
     if (!current()) return;
     this.activate(problem);
@@ -1084,12 +1126,16 @@ export class Studio implements vscode.Disposable {
     void this.noteMerging();
     const store = this.storeOf(problem);
     const helpers = await this.readyHelpers(file);
+    const code = await this.outgoingCode(file, language);
     this.runner?.abort();
     const runner = (this.runner = new AbortController());
     const outdated = (this.outdated = new Set());
+    // Results of the other tests only stay if they are about the same code.
+    const isSame = code !== '' && this.tested?.id === problem.id && this.tested.code === code && this.judgedBy === helpers.stamp;
+    const kept = only && isSame && this.run.phase === 'done' ? this.run.results : {};
+    this.tested = { id: problem.id, code };
     this.judgedBy = helpers.stamp;
     const real = asksForReals((await store.statement(problem.id)) ?? '');
-    const kept = only && this.run.phase === 'done' ? this.run.results : {};
     const update = (run: RunState) => {
       if (this.runner !== runner || this.active?.id !== problem.id) return;
       this.run = run;
@@ -1097,7 +1143,6 @@ export class Studio implements vscode.Disposable {
     };
 
     update({ phase: 'compiling' });
-    this.tested = { id: problem.id, code: await this.outgoingCode(file, language) };
     try {
       const { command, warnings } = await build(language, file, this.buildRoot, runner.signal);
       const solve = await this.solver(problem, command, file, helpers, real, runner.signal);
@@ -1332,8 +1377,11 @@ export class Studio implements vscode.Disposable {
       const target = this.find(message.problem);
       const test = target?.tests.find(t => t.id === message.id);
       if (!target || !test) return;
+      if (test.input === message.input && test.expected === message.expected) return;
       test.input = message.input;
       test.expected = message.expected;
+      // Samples can be downloaded again. What the user wrote can't.
+      test.sample = false;
       this.forgetResult(test.id);
       return this.storeOf(target).save(target);
     }
@@ -1366,14 +1414,15 @@ export class Studio implements vscode.Disposable {
         const test = problem.tests.find(t => t.id === message.id);
         const result = this.run.phase === 'done' ? this.run.results[message.id] : undefined;
         if (!test || !result) return;
-        const { expected } = test;
+        const { expected, sample } = test;
         test.expected = result.stdout;
+        test.sample = false;
         result.outcome = 'passed';
         this.showRun();
         await store.save(problem);
         return this.offerUndo('Expected output replaced.', problem.id, tests => {
           const changed = tests.find(t => t.id === test.id);
-          if (changed) changed.expected = expected;
+          if (changed) Object.assign(changed, { expected, sample });
           this.forgetResult(test.id);
         });
       }
@@ -1520,6 +1569,18 @@ export class Studio implements vscode.Disposable {
     const language = file && this.languageOf(file)?.language;
     const merged = language ? await merge(file, language).catch(() => undefined) : undefined;
     if (active === this.active) setContext('merges', merged !== undefined && merged.code !== merged.source);
+  }
+
+  /** Results stay on screen for reading when the code changes, but no longer speak for it. */
+  private async noteChanges() {
+    const { active, run } = this;
+    const file = active && this.store?.sourcePath(active);
+    const language = file && this.languageOf(file)?.language;
+    if (!language || run.phase !== 'done' || this.tested?.id !== active.id) return;
+    const stale = (await this.outgoingCode(file, language)) !== this.tested.code;
+    if (this.run !== run || Boolean(run.stale) === stale) return;
+    this.run = { ...run, stale };
+    this.showRun();
   }
 
   private async showSubmission() {

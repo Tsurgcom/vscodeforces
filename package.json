@@ -292,17 +292,17 @@
         {
           "command": "codeforces.openPage",
           "when": "view == codeforces.solve",
-          "group": "navigation@2"
+          "group": "1_view@4"
         },
         {
           "command": "codeforces.save",
           "when": "view == codeforces.solve && !codeforces.saved",
-          "group": "navigation@3"
+          "group": "1_view@5"
         },
         {
           "command": "codeforces.unsave",
           "when": "view == codeforces.solve && codeforces.saved",
-          "group": "navigation@3"
+          "group": "1_view@5"
         },
         {
           "command": "codeforces.openEditorial",

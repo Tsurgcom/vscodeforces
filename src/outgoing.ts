@@ -1,8 +1,9 @@
 import { basename, extname } from 'node:path';
 import * as vscode from 'vscode';
-import { checkSize, compileAlone, loadedFile, mayNeedOthers, merge } from './bundle';
+import { checkSize, compileAlone, merge } from './bundle';
 import type { Merged } from './includes';
 import type { Language } from './languages';
+import { loadedFile, mayNeedOthers } from './others';
 
 const SCHEME = 'codeforces-submit';
 

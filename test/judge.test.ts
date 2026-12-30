@@ -287,3 +287,12 @@ for (const [key, language] of Object.entries(builtinLanguages)) {
     assert.equal((await guess('print("? 7", flush=True); input()')).message, 'No answer');
   });
 }
+
+test("a slow judge does not use up the solution's time", async () => {
+  const slow = `import time; time.sleep(1.1)\n${JUDGE}`;
+  const polite = `import time\n${SEARCH}`;
+  const result = await talk(polite, slow, 1000);
+  assert.equal(result.outcome, 'passed');
+  assert.ok(result.ms < 1000, String(result.ms));
+  assert.equal((await talk(`import time; time.sleep(1.2)\nprint("? 1", flush=True)\ninput()\ntime.sleep(.1)\nprint("! 42")`, JUDGE, 1000)).outcome, 'timeout');
+});

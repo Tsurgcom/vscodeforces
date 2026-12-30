@@ -203,6 +203,9 @@ export async function mergeModules(file: string, env: NodeJS.ProcessEnv = proces
   const source = await readFile(file, 'utf8');
   const shared = (env.PYTHONPATH ?? '').split(delimiter).filter(path => path && !/[\\/](site|dist)-packages\b/.test(path));
   const added = [...source.matchAll(/^[^#\n]*\bsys\.path\.(?:append\(|insert\(\s*\d+\s*,)\s*r?(['"])(.+?)\1\s*\)/gm)].map(match => match[2]);
+  // A path that is worked out, from `__file__` for instance, nearly always leads to a folder above.
+  const worked = [...source.matchAll(/^[^#\n]*\bsys\.path\s*(?:\.(?:append|insert|extend)\b|\+?=)/gm)].length > added.length;
+  if (worked) added.push('..', join('..', '..'));
   const modules = new Modules([dirname(file), ...[...shared, ...added].map(path => resolve(dirname(file), path))]);
   await modules.follow(source, '');
   if (!modules.found.size) return { source, code: source };

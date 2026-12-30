@@ -4,10 +4,11 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, test } from 'node:test';
-import { checkSize, compileAlone, loadedFile, mayNeedOthers, merge } from '../src/bundle';
+import { checkSize, compileAlone, merge } from '../src/bundle';
 import { evaluate, judgeCommand, mergeIncludes, scan, sourcesOf } from '../src/includes';
 import { builtinLanguages, isInstalled } from '../src/languages';
 import { importsOf, mergeModules } from '../src/modules';
+import { loadedFile, mayNeedOthers } from '../src/others';
 
 const roots: string[] = [];
 after(() => Promise.all(roots.map(root => rm(root, { recursive: true, force: true }))));
@@ -231,4 +232,15 @@ test('files that other languages leave behind are noticed', async () => {
   assert.equal(loadedFile('a.js', "const s = 'http://x'; const t = require('./tree');"), './tree');
   assert.equal(loadedFile('a.js', "// require('./tree')\nconst fs = require('fs');"), undefined);
   assert.equal(loadedFile('a.js', 'import t from "../tree.js";'), '../tree.js');
+});
+
+test('a library found by a path that is worked out goes along', async () => {
+  const root = await folder({
+    'lib.py': 'x = 7\n',
+    '4 Round/A.py': 'import os, sys\nsys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))\nfrom lib import x\nprint(x)\n',
+  });
+  const { source, code } = await mergeModules(join(root, '4 Round/A.py'), {});
+  assert.notEqual(code, source);
+  const alone = await folder({ 'deep/er/A.py': code });
+  assert.equal(execFileSync('python3', [join(alone, 'deep/er/A.py')], { encoding: 'utf8' }), '7\n');
 });

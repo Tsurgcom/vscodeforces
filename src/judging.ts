@@ -102,9 +102,15 @@ export function interact(
     let cut = false;
     const limit = killAfter(timeLimitMs);
     const started = performance.now();
+    /** Since when the solution has had to wait for the judge, and for how long in all. */
+    let waiting = started;
+    let waited = 0;
     const say = (from: Side, text: string) => {
       if (cut) return;
       const last = transcript.at(-1);
+      const now = performance.now();
+      if (from === 'solution') waiting = now;
+      else if (last?.from !== 'judge') waited += now - waiting;
       // The last speaker matters for the verdict, so past the limit only the words are left out.
       const kept = text.slice(0, Math.max(0, TRANSCRIPT_LIMIT - length));
       length += text.length;
@@ -148,6 +154,8 @@ export function interact(
         start('judge', [...judge.command, input, output, answer], limit + HELPER_LIMIT),
       ];
       const [mine, theirs] = await Promise.all(talks);
+      // The judge's thinking is not the solution's.
+      if (mine.ended === 'exit') mine.ms = Math.max(0, Math.round(mine.ms - waited));
       const result = { ms: mine.ms, stdout: mine.stdout, stderr: mine.stderr, transcript, by: 'judge' as const };
       if (signal?.aborted) return { ...result, outcome: 'stopped' };
       const last = transcript.at(-1)?.from;

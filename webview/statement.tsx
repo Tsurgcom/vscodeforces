@@ -138,7 +138,8 @@ const sameInput = (a: string, b: string) => a.trim().replace(/\s+/g, ' ') === b.
 
 function update(next: StatementState) {
   const { problem, html, run } = next;
-  const changed = state?.problem.id !== problem.id || state.html !== html;
+  const other = state?.problem.id !== problem.id;
+  const changed = other || state!.html !== html;
   if (state && changed) positions.set(state.problem.id, window.scrollY);
   state = next;
   document.documentElement.style.setProperty('--text-size', String(next.textSize));
@@ -147,9 +148,15 @@ function update(next: StatementState) {
   if (changed) {
     hide();
     article = html ? buildArticle(html, copy) : undefined;
-    // Lets the notes save what was just typed.
-    for (const part of page.children) render(null, part);
-    page.replaceChildren(element('div', 'heading'), article?.body ?? element('div'), element('div', 'footer'));
+    if (other) {
+      // Lets the notes save what was just typed.
+      for (const part of page.children) render(null, part);
+      page.replaceChildren(element('div', 'heading'), article?.body ?? element('div'), element('div', 'footer'));
+    } else {
+      // Someone may be typing in the notes, so those stay.
+      render(null, page.children[1]);
+      page.children[1].replaceWith(article?.body ?? element('div'));
+    }
   }
   const [heading, body, footer] = page.children;
   render(<Heading state={next} limits={article?.limits ?? []} />, heading);
@@ -157,12 +164,12 @@ function update(next: StatementState) {
   render(
     <>
       {article && problem.tags?.length ? <Topics tags={problem.tags} /> : null}
-      {problem.source && <Notes text={problem.notes ?? ''} onSave={text => send({ type: 'notes', id: problem.id, text })} />}
+      {next.notes !== undefined && <Notes text={next.notes} onSave={text => send({ type: 'notes', id: problem.id, text })} />}
     </>,
     footer,
   );
 
-  const results = run.phase === 'running' || run.phase === 'done' ? run.results : {};
+  const results = run.phase === 'running' || (run.phase === 'done' && !run.stale) ? run.results : {};
   for (const sample of article?.samples ?? []) {
     const test = problem.tests.find(test => sameInput(test.input, sample.input));
     showResult(sample, test && results[test.id]);

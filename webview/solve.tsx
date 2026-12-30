@@ -54,6 +54,7 @@ function App({ state }: { state: SolveState }) {
             <button
               class={status}
               aria-current={id === problem.id}
+              aria-label={status ? `${index}, ${status}` : index}
               title={tooltip}
               onClick={() => id !== problem.id && send({ type: 'open', id })}
             >
@@ -154,6 +155,7 @@ function Tests({ state, tests }: { state: SolveState; tests: TestCase[] }) {
   const passed = finished.filter(test => results[test.id].outcome === 'passed').length;
   const failed = finished.filter(test => isFailure(results[test.id])).length;
   const judged = passed + failed;
+  const stale = run.phase === 'done' && run.stale;
   const summary = () => {
     if (run.phase === 'compiling') return 'Compiling…';
     if ('stress' in run && run.stress) {
@@ -161,20 +163,21 @@ function Tests({ state, tests }: { state: SolveState; tests: TestCase[] }) {
       if (found && results[found.test]) return `Random test ${found.seed} failed`;
       if (!found) return `${passed.toLocaleString('en')} random test${passed === 1 ? '' : 's'} passed${run.phase === 'running' ? '…' : ''}`;
     }
-    if (run.phase === 'running') return `Running ${tests.length - run.pending.length + (run.pending.length ? 1 : 0)} of ${tests.length}…`;
+    if (run.phase === 'running') return 'Running…';
+    if (stale) return 'Changed since the last run';
     if (finished.some(test => results[test.id].outcome === 'stopped')) return 'Stopped';
     const broken = finished.find(test => ['checker-failed', 'judge-failed'].includes(results[test.id].outcome));
     if (broken) return OUTCOMES[results[broken.id].outcome];
     if (judged === 1 && tests.length === 1) return passed ? 'Passed' : 'Failed';
-    if (judged) return passed === tests.length ? `All ${passed} passed` : `${passed} of ${judged} passed${judged < tests.length ? `, ${tests.length - judged} not run` : ''}`;
+    if (judged) return passed === tests.length ? `All ${passed} passed` : `${passed} of ${judged} passed${finished.length < tests.length ? `, ${tests.length - finished.length} not run` : ''}`;
     if (finished.length) return 'Finished';
     return tests.length === 1 ? '1 test' : `${tests.length} tests`;
   };
-  const tone = run.phase !== 'done' ? '' : failed ? 'some-failed' : passed === tests.length && passed > 0 ? 'all-passed' : '';
+  const tone = run.phase !== 'done' || stale ? '' : failed ? 'some-failed' : passed === tests.length && passed > 0 ? 'all-passed' : '';
   const names = testNames(tests);
 
   return (
-    <section>
+    <section class={stale ? 'stale' : ''}>
       <div class="tests-head">
         <span class={tone} role="status">
           {summary()}
@@ -217,8 +220,8 @@ interface TestProps {
   debug?: boolean;
 }
 
-const took = ({ outcome, ms }: TestResult, limit?: number) =>
-  outcome === 'stopped' ? undefined : outcome === 'timeout' ? `Stopped after ${inSeconds(limit ?? 2000)}` : `Ran for ${seconds(ms)}`;
+const took = ({ outcome, ms }: TestResult, limit = 2000) =>
+  outcome === 'stopped' ? undefined : `Ran for ${seconds(ms)}${outcome === 'timeout' ? `, the limit is ${inSeconds(limit)}` : ''}`;
 
 /** What makes one result differ from the next. Every update brings new copies of the same ones. */
 const signature = (result?: TestResult) => result && JSON.stringify([result.outcome, result.ms, result.stdout.length, result.exit]);

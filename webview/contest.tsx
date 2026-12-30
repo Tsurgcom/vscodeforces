@@ -8,11 +8,14 @@ const send = (message: ContestMessage) => vscode.postMessage(message);
 function Row({ problem }: { problem: ContestRow }) {
   const { id, index, name, rating, solvedCount, status, tries, started } = problem;
   const wrong = tries > 0 && `${tries} wrong ${tries === 1 ? 'try' : 'tries'}`;
-  const progress = status === 'solved' ? 'Solved' : wrong || (started && 'Started');
+  const progress = status !== 'solved' && (wrong || (started && 'Started'));
+  const label = status === 'solved' ? 'Solved' : status === 'tried' ? 'Tried' : started ? 'Started' : 'Not started';
   return (
     <tr onClick={() => send({ type: 'open', id })}>
       <td class={`state ${status ?? ''}`}>
-        <Icon name={status === 'solved' ? 'pass-filled' : status === 'tried' || started ? 'circle-large-filled' : 'circle-large'} />
+        <span role="img" aria-label={label} title={label}>
+          <Icon name={status === 'solved' ? 'pass-filled' : status === 'tried' || started ? 'circle-large-filled' : 'circle-large'} />
+        </span>
       </td>
       <td class="name">
         <button class="open">
@@ -20,14 +23,14 @@ function Row({ problem }: { problem: ContestRow }) {
         </button>
       </td>
       <td class="progress">{progress}</td>
-      <td class="number">{rating ? <Rating value={rating} /> : solvedCount !== undefined && `${solvedCount.toLocaleString('en')} solved`}</td>
+      <td class="number">{rating ? <Rating value={rating} /> : solvedCount !== undefined && <span title={`Solved by ${solvedCount.toLocaleString('en')}`}>×{solvedCount.toLocaleString('en')}</span>}</td>
     </tr>
   );
 }
 
-function Contest({ name, time, problems, page }: ContestState) {
+function Contest({ name, time, problems, complete, page }: ContestState) {
   const solved = problems.filter(({ status }) => status === 'solved').length;
-  const facts = [time, problems.length > 0 && `${solved} of ${problems.length} solved`].filter(Boolean);
+  const facts = [time, complete && problems.length > 0 && `${solved} of ${problems.length} solved`].filter(Boolean);
   return (
     <>
       <header>

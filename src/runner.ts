@@ -1,6 +1,6 @@
 import { type ChildProcess, spawn } from 'node:child_process';
-import { createHash } from 'node:crypto';
-import { mkdir, mkdtemp, open, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { createHash, randomUUID } from 'node:crypto';
+import { mkdir, mkdtemp, open, readFile, readdir, rename, rm, stat, utimes, writeFile } from 'node:fs/promises';
 import { availableParallelism, tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { sameOutput } from './checker';
@@ -8,6 +8,7 @@ import { sourcesOf } from './includes';
 import { javaClasses } from './java';
 import { type Language, isInstalled } from './languages';
 import type { TestCase, TestResult } from './model';
+import { mayNeedOthers } from './others';
 
 const OUTPUT_LIMIT = 8 * 1024 * 1024;
 const COMPILE_TIMEOUT = 60_000;
@@ -61,19 +62,23 @@ function run(command: string[], options: ExecOptions, stdin: number | 'pipe', on
     });
     let ended: Finished['ended'] = 'exit';
     let size = 0;
+    let ms: number | undefined;
+    let release: NodeJS.Timeout | undefined;
     const out: Buffer[] = [];
     const err: Buffer[] = [];
 
+    const killGroup = () => {
+      try {
+        process.kill(-child.pid!, 'SIGKILL');
+      } catch {
+        child.kill('SIGKILL');
+      }
+    };
     const kill = (reason: Finished['ended']) => {
       if (ended !== 'exit' || child.pid === undefined) return;
       ended = reason;
-      if (posix) {
-        try {
-          process.kill(-child.pid, 'SIGKILL');
-        } catch {
-          child.kill('SIGKILL');
-        }
-      } else {
+      if (posix) killGroup();
+      else {
         spawn('taskkill', ['/pid', String(child.pid), '/t', '/f'], { windowsHide: true }).on('error', () => child.kill());
       }
     };
@@ -86,6 +91,7 @@ function run(command: string[], options: ExecOptions, stdin: number | 'pipe', on
     const timer = setTimeout(() => kill('timeout'), options.timeoutMs);
     const cleanup = () => {
       clearTimeout(timer);
+      clearTimeout(release);
       options.signal?.removeEventListener('abort', abort);
     };
 
@@ -99,9 +105,16 @@ function run(command: string[], options: ExecOptions, stdin: number | 'pipe', on
       reject(error.code === 'ENOENT' ? notInstalled(command[0]) : error);
     });
     child.on('exit', () => {
+      ms = Math.round(performance.now() - started);
+      clearTimeout(timer);
       // A process it left behind may hold the pipes open for as long as it likes.
-      const release = () => [child.stdout, child.stderr].forEach(pipe => pipe!.destroy());
-      setTimeout(release, ended === 'exit' ? 1_000 : 0).unref();
+      release = setTimeout(
+        () => {
+          if (posix) killGroup();
+          for (const pipe of [child.stdout, child.stderr]) pipe!.destroy();
+        },
+        ended === 'exit' ? 1_000 : 0,
+      );
     });
     child.on('close', (code, signal) => {
       cleanup();
@@ -111,7 +124,7 @@ function run(command: string[], options: ExecOptions, stdin: number | 'pipe', on
         ended,
         stdout: Buffer.concat(out).toString('utf8'),
         stderr: Buffer.concat(err).toString('utf8'),
-        ms: Math.round(performance.now() - started),
+        ms: ms ?? Math.round(performance.now() - started),
       });
     });
   });
@@ -132,7 +145,9 @@ export async function build(language: Language, file: string, buildRoot: string,
   const sources = await sourcesOf(file, language.compile);
   const hash = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex').slice(0, 16);
   const owner = hash(file);
-  const outDir = join(buildRoot, `${owner}-${hash([language.compile, sources])}`);
+  // Other files may have changed as well, and there is no telling which ones count.
+  const always = language.compile?.length && (await mayNeedOthers(file, sources[0])) ? randomUUID() : undefined;
+  const outDir = join(buildRoot, `${owner}-${hash([language.compile, sources, always])}`);
   const classes = javaClasses(sources[0]);
   const fill = (dir: string) => (arg: string) =>
     arg
@@ -148,7 +163,11 @@ export async function build(language: Language, file: string, buildRoot: string,
   }
 
   const log = join(outDir, 'compiler.log');
-  if (await stat(log).catch(() => undefined)) return { command, warnings: await readFile(log, 'utf8') };
+  if (await stat(log).catch(() => undefined)) {
+    // Builds nobody uses are removed by their date.
+    await utimes(outDir, new Date(), new Date()).catch(() => {});
+    return { command, warnings: await readFile(log, 'utf8') };
+  }
 
   // Build next door and move into place, so an interrupted build is never mistaken for a good one.
   // Every build has a folder of its own: another one of the same file may be running.

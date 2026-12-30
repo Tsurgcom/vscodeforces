@@ -1,14 +1,40 @@
 import * as vscode from 'vscode';
-import { type Api, type ApiContest, type ApiProblem, isStale } from './api';
+import { type Api, type ApiContest, type RoundProblem, isStale } from './api';
 import type { Catalog } from './catalog';
+import type { Problem } from './model';
+import { clockRound, describeProblem, isRunning, openRounds } from './rounds';
 
 const RECENT = 40;
+/** How old the counts of a round may get while someone looks at them. */
+const LIVE_AGE = 2 * 60_000;
+const OVER_AGE = 30 * 60_000;
+const RETRY_AGE = 25_000;
 
 type Node =
   | { kind: 'group'; label: string; contests: ApiContest[]; open: boolean }
   | { kind: 'contest'; contest: ApiContest }
-  | { kind: 'problem'; contestId: number; problem: ApiProblem }
+  | { kind: 'problem'; contestId: number; problem: RoundProblem }
   | { kind: 'note'; text: string };
+
+export interface ContestTreeEvents {
+  onNames(): void;
+  /** Someone is looking at the rounds, so the user's submissions should be up to date. */
+  onRound(): void;
+  /** Whether the user takes part in a round, as far as we can tell. */
+  isMine(contestId: number): boolean;
+  /** Problems that were loaded from the pages of a round. */
+  loaded(contestId: number): Problem[];
+  /** Whether a round will be loaded when it starts. */
+  isWaiting(contestId: number): boolean;
+}
+
+interface Round {
+  /** When Codeforces was last asked. */
+  at: number;
+  problems: Promise<RoundProblem[]>;
+  latest?: RoundProblem[];
+  failed?: boolean;
+}
 
 /** Live, upcoming and recent rounds. Open a round to see its problems. */
 export class ContestTree implements vscode.TreeDataProvider<Node> {
@@ -16,13 +42,15 @@ export class ContestTree implements vscode.TreeDataProvider<Node> {
   readonly onDidChangeTreeData = this.emitter.event;
   private contests?: Promise<ApiContest[]>;
   private fetchedAt = 0;
-  private readonly problems = new Map<number, Promise<ApiProblem[]>>();
+  private latest: ApiContest[] = [];
+  private readonly rounds = new Map<number, Round>();
   private names = new Map<number, string>();
+  private asked = false;
 
   constructor(
     private readonly api: Api,
     private readonly catalog: Catalog,
-    private readonly onNames: () => void,
+    private readonly events: ContestTreeEvents,
   ) {}
 
   nameOf(contestId: number) {
@@ -31,7 +59,7 @@ export class ContestTree implements vscode.TreeDataProvider<Node> {
 
   refresh() {
     this.contests = undefined;
-    this.problems.clear();
+    this.rounds.clear();
     this.emitter.fire(undefined);
   }
 
@@ -44,12 +72,57 @@ export class ContestTree implements vscode.TreeDataProvider<Node> {
     return (await this.list().catch(() => [])).find(contest => contest.id === contestId);
   }
 
+  /** What is known about a round without asking. */
+  known(contestId: number): ApiContest | undefined {
+    return this.latest.find(contest => contest.id === contestId);
+  }
+
+  /** The round to count down in the status bar. */
+  counting(active: number | undefined): ApiContest | undefined {
+    return clockRound(this.latest, active, this.events.isMine, Date.now() / 1000);
+  }
+
+  /** The problems of a running round, with counts that keep up as long as this gets called. */
+  running(contestId: number): RoundProblem[] | undefined {
+    const contest = this.known(contestId);
+    if (!contest || !isRunning(contest, Date.now() / 1000)) return undefined;
+    this.problemsOf(contest).catch(() => {});
+    return this.rounds.get(contestId)?.latest;
+  }
+
+  private problemsOf(contest: ApiContest): Promise<RoundProblem[]> {
+    const { id } = contest;
+    const running = isRunning(contest, Date.now() / 1000);
+    const old = this.rounds.get(id);
+    if (old && Date.now() - old.at < (old.failed ? RETRY_AGE : running ? LIVE_AGE : OVER_AGE)) return old.problems;
+    const problems = this.api.contestProblems(id).catch(error => {
+      if (old?.latest) return old.latest;
+      throw error;
+    });
+    const round: Round = { at: Date.now(), problems, latest: old?.latest };
+    this.rounds.set(id, round);
+    problems.then(
+      latest => {
+        round.latest = latest;
+        this.emitter.fire(undefined);
+        if (running) this.events.onRound();
+      },
+      () => {
+        round.failed = true;
+        if (running) this.events.onRound();
+      },
+    );
+    // The old counts stay until the new ones are in.
+    return old?.latest ? Promise.resolve(old.latest) : problems;
+  }
+
   private list() {
     if (this.contests) return this.contests;
     this.fetchedAt = Date.now();
     const contests = this.api.contests().then(list => {
+      this.latest = list;
       this.names = new Map(list.map(contest => [contest.id, contest.name]));
-      this.onNames();
+      this.events.onNames();
       return list;
     });
     contests.catch(() => this.contests === contests && (this.contests = undefined));
@@ -73,14 +146,25 @@ export class ContestTree implements vscode.TreeDataProvider<Node> {
 
   async getChildren(node?: Node): Promise<Node[]> {
     try {
-      if (!node) return this.groups(await this.list());
+      if (!node) {
+        const contests = await this.list();
+        if (!this.asked) {
+          // The check marks, and which round is the user's own, come from their submissions.
+          this.asked = true;
+          this.events.onRound();
+        }
+        return this.groups(contests);
+      }
       if (node.kind === 'group') return node.contests.map(contest => ({ kind: 'contest', contest }));
       if (node.kind === 'contest') {
         const { id } = node.contest;
-        let problems = this.problems.get(id);
-        if (!problems) this.problems.set(id, (problems = this.api.contestProblems(id)));
-        problems.catch(() => this.problems.delete(id));
-        return (await problems).map(problem => ({ kind: 'problem', contestId: id, problem }));
+        const problems = await this.problemsOf(node.contest).catch(error => {
+          // In the first minutes the API can lag behind the pages.
+          const loaded = this.events.loaded(id);
+          if (loaded.length) return loaded.map(({ index, name, tags = [] }): RoundProblem => ({ index, name, tags }));
+          throw /has not started/.test(String(error)) ? new Error('Not open yet') : error;
+        });
+        return problems.map(problem => ({ kind: 'problem', contestId: id, problem }));
       }
       return [];
     } catch (error) {
@@ -113,10 +197,13 @@ export class ContestTree implements vscode.TreeDataProvider<Node> {
     if (node.kind === 'problem') {
       const { problem, contestId } = node;
       const id = `${contestId}${problem.index}`;
-      const status = this.catalog.status({ contestId, index: problem.index, name: problem.name });
+      const ref = { contestId, index: problem.index, name: problem.name };
+      const status = this.catalog.status(ref);
+      const { description, tooltip } = describeProblem(problem, status, this.catalog.tries(ref));
       const item = new vscode.TreeItem(`${problem.index}. ${problem.name}`, None);
       item.id = `problem:${id}`;
-      item.description = problem.rating ? String(problem.rating) : undefined;
+      item.description = description;
+      item.tooltip = tooltip;
       item.iconPath =
         status === 'solved'
           ? new vscode.ThemeIcon('pass-filled', new vscode.ThemeColor('testing.iconPassed'))
@@ -125,12 +212,21 @@ export class ContestTree implements vscode.TreeDataProvider<Node> {
       return item;
     }
     const { contest } = node;
-    const started = (contest.startTimeSeconds ?? 0) * 1000 <= Date.now();
-    const item = new vscode.TreeItem(contest.name, started ? Collapsed : None);
-    item.id = `contest:${contest.id}`;
-    item.contextValue = started ? 'contest.open' : 'contest.upcoming';
-    item.description = describeTime(contest);
-    item.tooltip = `${contest.name}\n${new Date((contest.startTimeSeconds ?? 0) * 1000).toLocaleString()}, ${duration(contest.durationSeconds)}`;
+    const { id, name } = contest;
+    const now = Date.now() / 1000;
+    const started = (contest.startTimeSeconds ?? 0) <= now;
+    const open = openRounds(this.latest, this.events.isMine, now).has(id);
+    const waiting = this.events.isWaiting(id);
+    const item = new vscode.TreeItem(name, open ? Expanded : started ? Collapsed : None);
+    // VS Code only unfolds an item it has not seen before.
+    item.id = `${open ? 'round' : 'contest'}:${id}`;
+    item.contextValue = `contest.${started ? 'open' : 'upcoming'}${waiting ? '.waiting' : ''}`;
+    const time = describeTime(contest);
+    item.description = time;
+    if (waiting) item.iconPath = new vscode.ThemeIcon('cloud-download');
+    const times = `${new Date((contest.startTimeSeconds ?? 0) * 1000).toLocaleString()}, ${duration(contest.durationSeconds)}`;
+    // In a narrow sidebar the name leaves no room for the time.
+    item.tooltip = [name, contest.phase === 'FINISHED' ? undefined : time, times, waiting && (started ? 'Loading problems' : 'Problems load at the start')].filter(Boolean).join('\n');
     return item;
   }
 }

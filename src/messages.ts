@@ -11,8 +11,8 @@ export interface SolveState {
   page?: PageLoad;
   run: RunState;
   submission?: SubmissionState;
-  /** Imported problems of the same round, this one included. */
-  round: { id: string; index: string; name: string; status?: ProgressStatus }[];
+  /** Imported problems of the same round, this one included. All of its problems while it is running. */
+  round: { id: string; index: string; status?: ProgressStatus; tooltip: string }[];
 }
 
 export type SolveMessage =

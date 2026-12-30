@@ -8,6 +8,8 @@ import { type ProblemRecord, type Progress, addSubmissions, emptyProgress } from
 const CATALOG_AGE = 12 * 3600_000;
 const PROGRESS_AGE = 10 * 60_000;
 const RECENT = 200;
+/** Enough to cover the last few minutes. */
+const LATEST = 30;
 
 export interface CatalogEvents {
   /** The problem list itself was replaced. */
@@ -24,6 +26,8 @@ export class Catalog {
   private byId = new Map<string, CatalogProblem>();
   private byName = new Map<string, CatalogProblem[]>();
   private current = emptyProgress('');
+  /** Ids under which problems were submitted lately, by name. */
+  private readonly sentAs = new Map<string, string[]>();
   private restored?: Promise<number>;
   private syncedAt = 0;
   private busy = 0;
@@ -75,8 +79,23 @@ export class Catalog {
     return statusOf(this.record(problem));
   }
 
+  /** Rejected submissions before the first accepted one. */
+  tries(problem: ProblemRef & { name: string }): number {
+    return this.record(problem)?.tries ?? 0;
+  }
+
+  /** The id a problem has in the problemset, whichever division it was opened in. */
+  idOf({ contestId, index, name }: ProblemRef & { name: string }): string {
+    return this.resolve(contestId, index, name);
+  }
+
   private record({ contestId, index, name }: ProblemRef & { name: string }) {
-    return this.progress.problems[this.resolve(contestId, index, name)];
+    const { problems } = this.progress;
+    const record = problems[this.resolve(contestId, index, name)];
+    if (record) return record;
+    // The problemset has nothing on a running round, so there only names tell which problems are shared.
+    const twin = this.sentAs.get(name)?.find(id => problems[id] && Math.abs(parseInt(id, 10) - contestId) <= 2);
+    return twin === undefined ? undefined : problems[twin];
   }
 
   state(): CatalogState {
@@ -131,7 +150,7 @@ export class Catalog {
         if (progress.newest && submissions.length === RECENT && oldest > progress.newest) {
           submissions = await this.api.submissions(handle);
         }
-        addSubmissions(progress, submissions, this.resolve);
+        this.count(progress, submissions);
         progress.newest = Math.max(progress.newest, submissions[0]?.id ?? 0);
       } catch (error) {
         this.syncedAt = 0;
@@ -143,8 +162,29 @@ export class Catalog {
 
   /** Counts one submission right away, ahead of the next sync. */
   add(submission: ApiSubmission) {
-    addSubmissions(this.progress, [submission], this.resolve);
+    this.count(this.progress, [submission]);
     this.events.onChange();
+  }
+
+  /** Brings in what was sent in the last minutes, on the site or from another window. For use during a round. */
+  async loadLatest() {
+    const handle = this.handle();
+    if (!handle) return;
+    if (!this.byId.size || !same(this.current.handle, handle)) return this.load();
+    const submissions = await this.api.submissions(handle, LATEST).catch(() => undefined);
+    if (!submissions || !same(this.current.handle, handle)) return;
+    this.count(this.current, submissions);
+    this.events.onChange();
+  }
+
+  private count(progress: Progress, submissions: ApiSubmission[]) {
+    addSubmissions(progress, submissions, this.resolve);
+    for (const { problem } of submissions) {
+      if (problem.contestId === undefined) continue;
+      const id = this.resolve(problem.contestId, problem.index, problem.name);
+      const ids = this.sentAs.get(problem.name) ?? [];
+      if (!ids.includes(id)) this.sentAs.set(problem.name, [...ids, id]);
+    }
   }
 
   private readonly resolve = (contestId: number, index: string, name: string) => {

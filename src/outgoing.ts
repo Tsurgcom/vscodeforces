@@ -16,6 +16,8 @@ export class Outgoing implements vscode.Disposable {
     provideTextDocumentContent: uri => this.shown.get(uri.path) ?? '',
   });
 
+  constructor(private readonly open: (document: vscode.TextDocument, options: { preview: boolean }) => Promise<unknown>) {}
+
   dispose() {
     this.provider.dispose();
     this.changed.dispose();
@@ -26,7 +28,7 @@ export class Outgoing implements vscode.Disposable {
     const uri = vscode.Uri.from({ scheme: SCHEME, path: `/${basename(file, extension)} (to submit)${extension}` });
     this.shown.set(uri.path, code);
     this.changed.fire(uri);
-    await vscode.window.showTextDocument(uri, { viewColumn: vscode.ViewColumn.One, preview: true });
+    await this.open(await vscode.workspace.openTextDocument(uri), { preview: true });
   }
 
   async showMerged(file: string, language: Language) {

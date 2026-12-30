@@ -731,13 +731,41 @@
             "markdownDescription": "Open the contest behind the question when you open a solution.",
             "order": 4
           },
+          "codeforces.contestWithoutProblems": {
+            "type": "string",
+            "enum": [
+              "close",
+              "unpin",
+              "keep"
+            ],
+            "enumDescriptions": [
+              "Close it.",
+              "Leave it open, and unpin it if it is pinned.",
+              "Do nothing."
+            ],
+            "default": "close",
+            "markdownDescription": "What happens to the contest when you close the last of its problems.",
+            "order": 5
+          },
+          "codeforces.questionTitle": {
+            "type": "string",
+            "default": "${index}. ${name}",
+            "markdownDescription": "Title of a question's tab. Variables: `${index}`, `${name}`, `${contest}`, `${contestName}`, `${rating}`.",
+            "order": 6
+          },
+          "codeforces.contestTitle": {
+            "type": "string",
+            "default": "Contest",
+            "markdownDescription": "Title of a contest's tab. Variables: `${contest}`, `${contestName}`.",
+            "order": 7
+          },
           "codeforces.textSize": {
             "type": "number",
             "default": 112,
             "minimum": 80,
             "maximum": 200,
             "markdownDescription": "Text size of questions, in percent.",
-            "order": 5
+            "order": 8
           }
         }
       },

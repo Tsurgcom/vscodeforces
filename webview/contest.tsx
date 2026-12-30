@@ -1,9 +1,10 @@
 import { render } from 'preact';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { ContestMessage, ContestRow, ContestState, PickedProblems } from '../src/messages';
+import { CheckBox, Count, ProblemTools, useChoosing } from './operations';
 import { isPlain, isRemoval, offerMenu, openMenu, press, type } from './picking';
-import { type Selection, follow, move, rowsOf, select, startWith, targets } from './selection';
-import { Button, Icon, IconButton, Rating, Star, vscode } from './shared';
+import { type Selection, follow, move, rowsOf, startWith, targets } from './selection';
+import { Button, Icon, Rating, Star, vscode } from './shared';
 import './contest.css';
 
 const send = (message: ContestMessage) => vscode.postMessage(message);
@@ -14,7 +15,7 @@ interface RowProps {
   isChecked: boolean;
   isCurrent: boolean;
   onPress: (event: MouseEvent) => void;
-  onCheck: (event: MouseEvent) => void;
+  onCheck: (isRange: boolean) => void;
 }
 
 function Row({ problem, isSelected, isChecked, isCurrent, onPress, onCheck }: RowProps) {
@@ -25,25 +26,8 @@ function Row({ problem, isSelected, isChecked, isCurrent, onPress, onCheck }: Ro
   return (
     <tr id={`row-${id}`} data-id={id} class={`${isSelected ? 'selected' : ''}${isCurrent ? ' current' : ''}`} role="row" aria-selected={isSelected} onMouseDown={onPress} onClick={e => isPlain(e) && send({ type: 'open', id })}>
       <td class={`state ${status ?? ''}`} role="gridcell">
-        {/* In the margin, so that it takes no room. The keyboard has Space for it. */}
-        <button
-          class="check"
-          role="checkbox"
-          aria-checked={isChecked}
-          aria-label={`Select ${index}`}
-          tabIndex={-1}
-          onMouseDown={e => {
-            // The list keeps the keyboard.
-            e.preventDefault();
-            e.stopPropagation();
-          }}
-          onClick={e => {
-            e.stopPropagation();
-            onCheck(e);
-          }}
-        >
-          <span class="box">{isChecked && <Icon name="check" />}</span>
-        </button>
+        {/* In the margin, so that it takes no room. */}
+        <CheckBox name={index} checked={isChecked} onCheck={onCheck} />
         <span role="img" aria-label={label} title={label}>
           <Icon name={status === 'solved' ? 'pass-filled' : status === 'tried' || started ? 'circle-large-filled' : 'circle-large'} />
         </span>
@@ -68,13 +52,7 @@ function Problems({ problems, facts }: { problems: ContestRow[]; facts: string }
   const list = useMemo(() => follow(before, rows), [before, rows]);
   const { current, selected } = list;
   const table = useRef<HTMLTableElement>(null);
-  /** A single row is also selected by opening it. That is no reason to offer anything. */
-  const [isMarked, setMarked] = useState(false);
-  const isChoosing = selected.size > 1 || (isMarked && selected.size > 0);
-  const check = (id: string, isRange = false) => {
-    setList(select(list, id, isRange ? 'range' : isChoosing ? 'toggle' : 'one'));
-    setMarked(true);
-  };
+  const { isChoosing, check, setMarked } = useChoosing(list, setList);
   const clear = () => {
     setList({ ...list, selected: new Set() });
     table.current?.focus({ preventScroll: true });
@@ -112,11 +90,12 @@ function Problems({ problems, facts }: { problems: ContestRow[]; facts: string }
     else return;
     event.preventDefault();
   };
-  const chosen = isChoosing ? describe(selected) : undefined;
+  const picked = describe(isChoosing ? selected : new Set(rows.keys))!;
   return (
     <>
       <div class="line">
-        {chosen ? <Actions chosen={chosen} onMenu={button => openMenu(table.current!, chosen, button)} onClear={clear} /> : <p class="facts">{facts}</p>}
+        {isChoosing ? <Count count={selected.size} onClear={clear} /> : <p class="facts">{facts}</p>}
+        <ProblemTools picked={picked} isAll={!isChoosing} send={send} onMenu={button => openMenu(table.current!, picked, button)} />
       </div>
       <table
         class={`list${isChoosing ? ' choosing' : ''}`}
@@ -148,7 +127,7 @@ function Problems({ problems, facts }: { problems: ContestRow[]; facts: string }
                 setList(press(list, problem.id, e));
                 if (!e.button) setMarked(!isPlain(e));
               }}
-              onCheck={e => check(problem.id, e.shiftKey)}
+              onCheck={isRange => check(problem.id, isRange)}
             />
           ))}
         </tbody>
@@ -157,25 +136,6 @@ function Problems({ problems, facts }: { problems: ContestRow[]; facts: string }
   );
 }
 
-/** What can be done with the problems that are selected. The rest is in the menu. */
-const Actions = ({ chosen, onMenu, onClear }: { chosen: PickedProblems; onMenu: (button: Element) => void; onClear: () => void }) => {
-  const { problems: ids, startable, saved } = chosen;
-  return (
-    <div class="actions" role="toolbar" aria-label="Selected problems">
-      <span role="status">{ids.length} selected</span>
-      {startable && (
-        <Button primary onClick={() => send({ type: 'start', ids })}>
-          Start solving
-        </Button>
-      )}
-      <Button onClick={() => send({ type: 'browse', ids })}>Open on Codeforces</Button>
-      <Star saved={saved} onClick={() => send({ type: 'save', ids })} />
-      <IconButton icon="ellipsis" label="More actions" onClick={e => onMenu(e.currentTarget as Element)} />
-      <IconButton icon="close" label="Clear selection" onClick={onClear} />
-    </div>
-  );
-};
-
 function Contest({ id, name, time, problems, complete, page }: ContestState) {
   const solved = problems.filter(({ status }) => status === 'solved').length;
   const facts = [time, complete && problems.length > 0 && `${solved} of ${problems.length} solved`].filter(Boolean);
@@ -183,7 +143,7 @@ function Contest({ id, name, time, problems, complete, page }: ContestState) {
     <>
       <header>
         <h1>{name}</h1>
-        <Button onClick={() => send({ type: 'browse' })}>Open on Codeforces</Button>
+        <Button onClick={() => send({ type: 'browse-contest' })}>Open on Codeforces</Button>
       </header>
       {problems.length > 0 ? <Problems key={id} problems={problems} facts={facts.join(' · ')} /> : facts.length > 0 && <p class="facts">{facts.join(' · ')}</p>}
       {page?.phase === 'loading' && !problems.length && <p class="facts" role="status">Loading from Codeforces…</p>}

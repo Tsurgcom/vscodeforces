@@ -1,5 +1,6 @@
 @import './common.css';
 
+body { font-variant-numeric: tabular-nums; }
 .problems, .problems #root { height: 100vh; overflow: hidden; }
 .problems #root { display: flex; flex-direction: column; }
 
@@ -14,6 +15,9 @@
   background: var(--vscode-input-background);
   color: var(--vscode-input-foreground);
 }
+/* The selection takes the place of the search for as long as there is one. */
+.search.choosing > :not(.choice) { visibility: hidden; }
+.choice { position: absolute; inset: 6px var(--gap); display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 /* With text there are two icons. */
 .search input:not(:placeholder-shown) { padding-right: 50px; }
 .search input::placeholder { color: var(--vscode-input-placeholderForeground); }
@@ -67,7 +71,8 @@
 }
 .row.section { padding-left: 2px; }
 .row:hover:not(.selected) { background: var(--vscode-list-hoverBackground); color: var(--vscode-list-hoverForeground); }
-.flat .row { padding-left: var(--gap); }
+.row > .check { left: 1px; }
+.row:hover .check, .choosing .check, .list:focus-visible .current .check { opacity: 1; }
 .row > * { flex: none; white-space: nowrap; }
 .row > .codicon, .row > .tools { align-self: center; }
 .section > .codicon { margin-right: 4px; }

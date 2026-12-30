@@ -19,7 +19,7 @@ import { canDebug } from './debuggers';
 import { create } from './files';
 import { type Language, fillTemplate, isInstalled, languageForFile, resolveLanguages, toolOf } from './languages';
 import { Library } from './library';
-import type { PageLoad, PickedProblems, ProblemsMessage, ProblemsState, SolveMessage, SolveRequest, SolveState, StatementContext, StatementMessage, ContestMessage, ContestState, StressPart } from './messages';
+import type { PageLoad, PickedProblems, ProblemsAction, ProblemsMessage, ProblemsState, SolveMessage, SolveRequest, SolveState, StatementContext, StatementMessage, ContestMessage, ContestState, StressPart } from './messages';
 import {
   type Problem,
   type ProblemRef,
@@ -1111,16 +1111,29 @@ export class Studio implements vscode.Disposable {
     switch (message.type) {
       case 'open':
         return this.openCommand(message.id);
-      case 'save':
-        return this.toggleSaved(message.ids);
-      case 'remove':
-        return this.remove(message.ids);
-      case 'start':
-        return this.startAll(message.ids);
-      case 'browse':
-        return message.ids ? this.browse(message.ids) : this.showPage(contestUrl(id));
+      case 'browse-contest':
+        return this.showPage(contestUrl(id));
       case 'reload':
         return this.loadRecord(id);
+      case 'ready':
+        return;
+      default:
+        return this.onAction(message);
+    }
+  }
+
+  private async onAction({ type, ids }: ProblemsAction) {
+    switch (type) {
+      case 'start':
+        return this.startAll(ids);
+      case 'load':
+        return this.loadMissing(ids);
+      case 'browse':
+        return this.browse(ids);
+      case 'save':
+        return this.toggleSaved(ids);
+      case 'remove':
+        return this.remove(ids);
     }
   }
 
@@ -1962,6 +1975,7 @@ export class Studio implements vscode.Disposable {
       this.forgetResult(test.id);
       return this.storeOf(target).save(target);
     }
+    if (message.type === 'delete-tests') return this.deleteTests(message.ids);
     if (message.type === 'rename-test') {
       const target = this.find(message.problem);
       if (!target || !renameTest(target.tests, message.id, message.name)) return;
@@ -2077,10 +2091,6 @@ export class Studio implements vscode.Disposable {
         return this.catalog.load();
       case 'open':
         return this.openCommand(message.id);
-      case 'save':
-        return this.toggleSaved(message.ids);
-      case 'remove':
-        return this.remove(message.ids);
       case 'dismiss':
         return this.dismiss(message.ids);
       case 'pick-level':
@@ -2092,6 +2102,8 @@ export class Studio implements vscode.Disposable {
         if (message.tags.join() === this.filterTags.join()) return;
         await this.context.workspaceState.update(FILTER_TAGS, message.tags);
         return this.statement.update();
+      default:
+        return this.onAction(message);
     }
   }
 

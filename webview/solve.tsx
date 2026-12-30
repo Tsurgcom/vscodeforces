@@ -3,6 +3,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/ho
 import { markOutput, tokens } from '../src/checker';
 import type { PageLoad, SolveMessage, SolveRequest, SolveState, StressPart } from '../src/messages';
 import { type Exchange, type SubmissionState, type TestCase, type TestResult, problemHeading, testNames } from '../src/model';
+import { CheckBox, Count, Toolbar, useChoosing } from './operations';
 import { type Selection, follow, move, rowsOf, select, selectAll, selectOne, startWith, targets } from './selection';
 import { Button, Icon, IconButton, OUTCOMES, Rating, inSeconds, isFailure, seconds, vscode } from './shared';
 import './solve.css';
@@ -243,8 +244,10 @@ function Tests({ state, tests }: { state: SolveState; tests: TestCase[] }) {
   /** Whether the keyboard is on a row, and not in a text of it. */
   const [active, setActive] = useState(false);
   const [renaming, setRenaming] = useState<string>();
-  const change = (next: Selection) => {
+  const { isChoosing, check, setMarked } = useChoosing(list, setList);
+  const change = (next: Selection, marks = false) => {
     setList(next);
+    if (marks || next.selected !== list.selected) setMarked(marks);
     if (next.current !== undefined) rowOf(next.current)?.focus();
   };
   onRequest = request => {
@@ -279,29 +282,46 @@ function Tests({ state, tests }: { state: SolveState; tests: TestCase[] }) {
     if (id !== undefined) setList(now => (now.current === id ? now : { ...follow(now, rows), current: id }));
   };
 
+  const chosen = ids.filter(id => list.selected.has(id));
+  const own = tests.filter(test => !test.sample && list.selected.has(test.id)).map(({ id }) => id);
+  const only = chosen.length === 1 ? chosen[0] : undefined;
+  const them = only ? names.get(only) : `${chosen.length} tests`;
   return (
     <section class={stale ? 'stale' : ''}>
       <div class="tests-head">
-        <span class={tone} role="status">
-          {summary()}
-        </span>
-        {source &&
-          (busy ? (
-            <IconButton icon="debug-stop" label="Stop" onClick={() => command('stop')} />
+        {isChoosing ? (
+          <Count count={chosen.length} onClear={() => change({ ...list, selected: new Set() })} />
+        ) : (
+          <span class={tone} role="status">
+            {summary()}
+          </span>
+        )}
+        <Toolbar label={isChoosing ? 'Selected tests' : 'Tests'}>
+          {source && busy && <IconButton icon="debug-stop" label="Stop" onClick={() => command('stop')} />}
+          {isChoosing ? (
+            <>
+              {source && !busy && <IconButton icon="play" label={`Run ${them}`} onClick={() => send({ type: 'run-tests', ids: chosen })} />}
+              {source && state.debug && only && <IconButton icon="debug-alt" label={`Debug ${them}`} onClick={() => send({ type: 'debug-test', id: only })} />}
+              {only && <IconButton icon="edit" label={`Rename ${them}`} disabled={!own.length} onClick={() => setRenaming(only)} />}
+              <IconButton icon="trash" label={own.length ? `Delete ${own.length === chosen.length ? them : `${own.length} of ${them}`}` : "Samples can't be deleted"} disabled={!own.length} onClick={() => send({ type: 'delete-tests', ids: own })} />
+            </>
           ) : (
-            <IconButton icon="run-all" label="Run tests" disabled={!tests.length} onClick={() => command('run')} />
-          ))}
-        {source && <IconButton icon="beaker" label="Stress test" disabled={busy} onClick={() => command('stressTest')} />}
-        <IconButton
-          icon="add"
-          label="Add test"
-          onClick={() => {
-            adding = true;
-            send({ type: 'add-test' });
-          }}
-        />
+            <>
+              {source && !busy && <IconButton icon="run-all" label="Run tests" disabled={!tests.length} onClick={() => command('run')} />}
+              {source && <IconButton icon="beaker" label="Stress test" disabled={busy} onClick={() => command('stressTest')} />}
+              <IconButton
+                icon="add"
+                label="Add test"
+                onClick={() => {
+                  adding = true;
+                  send({ type: 'add-test' });
+                }}
+              />
+            </>
+          )}
+        </Toolbar>
       </div>
-      <div class={active ? 'tests active' : 'tests'} role="treegrid" aria-label="Tests" aria-multiselectable onFocusIn={e => onFocus(e.target as Element)} onFocusOut={() => setActive(false)}>
+      <div class={`tests${active ? ' active' : ''}${isChoosing ? ' choosing' : ''}`} role="treegrid" aria-label="Tests" aria-multiselectable onFocusIn={e => onFocus(e.target as Element)} onFocusOut={() => setActive(false)}>
         {tests.map((test, i) => (
           <Test
             key={test.id}
@@ -317,6 +337,8 @@ function Tests({ state, tests }: { state: SolveState; tests: TestCase[] }) {
             list={list}
             isTabStop={list.current === undefined ? i === 0 : list.current === test.id}
             onChange={change}
+            isChecked={isChoosing && list.selected.has(test.id)}
+            onCheck={isRange => check(test.id, isRange)}
             isRenaming={renaming === test.id}
             onRenamed={name => {
               setRenaming(undefined);
@@ -343,7 +365,10 @@ interface TestProps {
   list: Selection;
   /** The one row that Tab goes to. */
   isTabStop: boolean;
-  onChange: (list: Selection) => void;
+  /** `marks` says that the user is picking rows, and not just going to one. */
+  onChange: (list: Selection, marks?: boolean) => void;
+  isChecked: boolean;
+  onCheck: (isRange: boolean) => void;
   isRenaming: boolean;
   /** Without a name, the old one stays. */
   onRenamed: (name?: string) => void;
@@ -357,7 +382,7 @@ const signature = (result?: TestResult) => result && JSON.stringify([result.outc
 
 const isMac = navigator.platform.startsWith('Mac');
 
-function Test({ problem, test, name, result, pending, found, canRun, canDebug, tests, list, isTabStop, onChange, isRenaming, onRenamed }: TestProps) {
+function Test({ problem, test, name, result, pending, found, canRun, canDebug, tests, list, isTabStop, onChange, isChecked, onCheck, isRenaming, onRenamed }: TestProps) {
   const { id } = test;
   const failed = isFailure(result);
   const latest = signature(result);
@@ -390,7 +415,7 @@ function Test({ problem, test, name, result, pending, found, canRun, canDebug, t
   // As in VS Code's own trees, a plain click selects and folds, and one with a key only selects.
   const click = (e: MouseEvent) => {
     const how = e.shiftKey ? 'range' : (isMac ? e.metaKey : e.ctrlKey) ? 'toggle' : 'one';
-    onChange(select(list, id, how));
+    onChange(select(list, id, how), how !== 'one');
     if (how === 'one') setOpen(!open);
   };
   const press = (e: KeyboardEvent) => {
@@ -409,7 +434,7 @@ function Test({ problem, test, name, result, pending, found, canRun, canDebug, t
       ' ': () => setOpen(!open),
       Escape: () => onChange(selectOne(list)),
       Enter: () => {
-        onChange(select(list, id, isToggle ? 'toggle' : 'one'));
+        onChange(select(list, id, isToggle ? 'toggle' : 'one'), isToggle);
         if (!isToggle) setOpen(!open);
       },
     };
@@ -450,7 +475,11 @@ function Test({ problem, test, name, result, pending, found, canRun, canDebug, t
       >
         <div class="test-label" role="gridcell">
           <Icon name={open ? 'chevron-down' : 'chevron-right'} />
-          <Icon name={icon} spin={pending} />
+          {/* The box takes the place of the state. */}
+          <span class="state">
+            <Icon name={icon} spin={pending} />
+            <CheckBox name={name} checked={isChecked} onCheck={onCheck} />
+          </span>
           {isRenaming ? (
             <NameInput
               name={name}

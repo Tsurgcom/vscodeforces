@@ -1,5 +1,6 @@
 @import './common.css';
 
+body { font-variant-numeric: tabular-nums; }
 .solve { padding: 0; }
 .head { padding: 10px var(--gap) var(--gap); }
 .head-row { display: flex; align-items: flex-start; gap: 8px; }
@@ -48,12 +49,13 @@
 .tests-head {
   display: flex;
   align-items: center;
-  min-height: 28px;
-  padding: 0 6px 0 var(--gap);
+  gap: 8px;
+  min-height: 34px;
+  padding: 0 var(--gap);
   border-top: 1px solid var(--line);
   color: var(--muted);
 }
-.tests-head span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.tests-head > :first-child { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .tests-head .all-passed { color: var(--good-text); }
 .tests-head .some-failed { color: var(--bad-text); }
 
@@ -86,7 +88,11 @@
   height: 100%;
   min-width: 0;
 }
-.test-label > .codicon { flex: none; }
+.test-label > .codicon, .state { flex: none; }
+.state { position: relative; display: grid; align-self: stretch; align-items: center; }
+.state > .check { left: 0; width: 100%; }
+.test-title:hover .check, .choosing .check { opacity: 1; }
+.test-title:hover .state > .codicon, .choosing .state > .codicon { visibility: hidden; }
 .test-name { flex: 0 1 auto; min-width: 0; white-space: pre; overflow: hidden; text-overflow: ellipsis; }
 .name-input {
   flex: 1;

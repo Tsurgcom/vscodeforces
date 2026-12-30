@@ -1,0 +1,77 @@
+import type { ComponentChildren } from 'preact';
+import { useState } from 'preact/hooks';
+import type { PickedProblems, ProblemsAction } from '../src/messages';
+import { type Selection, select } from './selection';
+import { Icon, IconButton } from './shared';
+
+/** What can be done with the selected rows of a list, or with all of them. */
+
+/** Keeps track of whether the user is picking rows. Opening a single one also selects it, which is no reason to offer anything. */
+export function useChoosing(list: Selection, change: (list: Selection) => void) {
+  const [isMarked, setMarked] = useState(false);
+  const isChoosing = list.selected.size > 1 || (isMarked && list.selected.size > 0);
+  const check = (key: string, isRange = false) => {
+    change(select(list, key, isRange ? 'range' : isChoosing ? 'toggle' : 'one'));
+    setMarked(true);
+  };
+  return { isChoosing, check, setMarked };
+}
+
+/** Takes no room of its own. The keyboard has other ways to select. */
+export const CheckBox = ({ name, checked, onCheck }: { name: string; checked: boolean; onCheck: (isRange: boolean) => void }) => (
+  <button
+    class="check"
+    role="checkbox"
+    aria-checked={checked}
+    aria-label={`Select ${name}`}
+    tabIndex={-1}
+    onMouseDown={e => {
+      // The list keeps the keyboard.
+      e.preventDefault();
+      e.stopPropagation();
+    }}
+    onClick={e => {
+      e.stopPropagation();
+      onCheck(e.shiftKey);
+    }}
+  >
+    <span class="box">{checked && <Icon name="check" />}</span>
+  </button>
+);
+
+export const Count = ({ count, onClear }: { count: number; onClear: () => void }) => (
+  <div class="count">
+    <span role="status">{count.toLocaleString('en')} selected</span>
+    <IconButton icon="close" label="Clear selection" onClick={onClear} />
+  </div>
+);
+
+/** Buttons of one size in one frame. */
+export const Toolbar = ({ label, children }: { label: string; children: ComponentChildren }) => (
+  <div class="toolbar" role="toolbar" aria-label={label}>
+    {children}
+  </div>
+);
+
+interface ProblemToolsProps {
+  picked: PickedProblems;
+  /** These are all there are, because none are selected. */
+  isAll?: boolean;
+  send: (message: ProblemsAction) => void;
+  /** Opens the menu, which has the rest. */
+  onMenu: (button: Element) => void;
+}
+
+export function ProblemTools({ picked, isAll, send, onMenu }: ProblemToolsProps) {
+  const { problems: ids, startable, saved } = picked;
+  const them = ids.length === 1 ? '1 problem' : `${isAll ? 'all ' : ''}${ids.length.toLocaleString('en')} problems`;
+  return (
+    <Toolbar label={isAll ? 'All problems' : 'Selected problems'}>
+      {!isAll && <IconButton icon="link-external" label={`Open ${them} on Codeforces`} onClick={() => send({ type: 'browse', ids })} />}
+      <IconButton icon="code" label={`Start solving ${them}`} disabled={!startable} onClick={() => send({ type: 'start', ids })} />
+      <IconButton icon="cloud-download" label={`Load ${them}`} onClick={() => send({ type: 'load', ids })} />
+      <IconButton icon={saved ? 'star-full' : 'star-empty'} label={saved ? `Remove ${them} from Saved` : `Save ${them}`} onClick={() => send({ type: 'save', ids })} />
+      <IconButton icon="ellipsis" label="More actions" onClick={e => onMenu(e.currentTarget as Element)} />
+    </Toolbar>
+  );
+}

@@ -2,7 +2,8 @@ import { type ComponentChildren, render } from 'preact';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { CatalogData, CatalogRow, FilterChange, PickedProblems, ProblemsMessage, ProblemsState, ProgressStatus } from '../src/messages';
 import { parseProblemRef, problemId } from '../src/model';
-import { isPlain, isRemoval, offerMenu, press, type } from './picking';
+import { CheckBox, Count, ProblemTools, useChoosing } from './operations';
+import { isPlain, isRemoval, offerMenu, openMenu, press, type } from './picking';
 import { type Selection, follow, move, rowsOf, startWith, targets } from './selection';
 import { Icon, IconButton, Rating, Star, vscode } from './shared';
 import './problems.css';
@@ -170,6 +171,7 @@ function App({ catalog, state }: { catalog: CatalogData; state: ProblemsState })
     () => (searching ? search(catalog, state, filters) : sections(catalog, state, closed)),
     [catalog, state, filters, closed, searching],
   );
+  const [chosen, setChosen] = useState<Chosen>();
   const openRandom = () => {
     const problems = rows as ProblemRow[];
     const unsolved = problems.filter(row => row.status !== 'solved');
@@ -179,7 +181,13 @@ function App({ catalog, state }: { catalog: CatalogData; state: ProblemsState })
 
   return (
     <>
-      <div class="search">
+      <div class={`search${chosen ? ' choosing' : ''}`}>
+        {chosen && (
+          <div class="choice">
+            <Count count={chosen.picked.problems.length} onClear={chosen.clear} />
+            <ProblemTools picked={chosen.picked} send={send} onMenu={button => openMenu(list.current!, chosen.picked, button)} />
+          </div>
+        )}
         <input
           ref={box}
           type="text"
@@ -234,7 +242,7 @@ function App({ catalog, state }: { catalog: CatalogData; state: ProblemsState })
         </div>
       )}
       {!catalog.rows.length && !state.error && <p class="empty">{state.loading ? 'Loading problems…' : 'No problems loaded.'}</p>}
-      <List key={String(searching)} element={list} rows={rows} state={state} filters={filters} onToggle={toggle} />
+      <List key={String(searching)} element={list} rows={rows} state={state} filters={filters} onToggle={toggle} onChoose={setChosen} />
     </>
   );
 }
@@ -312,16 +320,24 @@ interface ListProps {
   state: ProblemsState;
   filters: Filters;
   onToggle: (section: SectionId) => void;
+  onChoose: (chosen?: Chosen) => void;
+}
+
+/** The problems that the user is picking. */
+interface Chosen {
+  picked: PickedProblems;
+  clear: () => void;
 }
 
 /** Works like VS Code's own trees. Draws only the rows in view, since there are over ten thousand. */
-function List({ element, rows, state, filters, onToggle }: ListProps) {
+function List({ element, rows, state, filters, onToggle, onChoose }: ListProps) {
   const [view, setView] = useState({ top: 0, height: 600 });
   const keys = useMemo(() => rowsOf(rows.map(keyOf), rows.filter(row => 'section' in row).map(keyOf)), [rows]);
   const [before, setList] = useState<Selection>(() => startWith(keys));
   const list = useMemo(() => follow(before, keys), [before, keys]);
   const current = list.current === undefined ? -1 : keys.places.get(list.current)!;
   const saved = useMemo(() => new Set(state.saved), [state.saved]);
+  const { isChoosing, check, setMarked } = useChoosing(list, setList);
 
   useEffect(() => {
     const list = element.current!;
@@ -362,7 +378,10 @@ function List({ element, rows, state, filters, onToggle }: ListProps) {
   const goTo = (position: number) => position >= 0 && show(move(list, position - current));
   /** The problems that an action on a row is about. */
   const pick = (key = list.current): PickedProblems | undefined => {
-    const picked = key === undefined || !keys.places.has(key) ? [] : targets(list, key).map(key => rows[keys.places.get(key)!] as ProblemRow);
+    return describe(key === undefined || !keys.places.has(key) ? [] : targets(list, key));
+  };
+  const describe = (about: Iterable<string>): PickedProblems | undefined => {
+    const picked = [...about].map(key => rows[keys.places.get(key)!] as ProblemRow);
     if (!picked.length) return undefined;
     const problems = [...new Set(picked.map(({ id }) => id))];
     const local = new Set(state.mine.filter(item => item.local).map(({ id }) => id));
@@ -375,13 +394,23 @@ function List({ element, rows, state, filters, onToggle }: ListProps) {
       dismissable: picked.every(({ dismissable }) => dismissable),
     };
   };
+  useLayoutEffect(() => {
+    const picked = isChoosing ? describe(list.selected) : undefined;
+    const clear = () => {
+      setList(now => ({ ...now, selected: new Set() }));
+      element.current?.focus({ preventScroll: true });
+    };
+    onChoose(picked && { picked, clear });
+  }, [isChoosing, list.selected, rows, state.mine, saved]);
   const onKeyDown = (event: KeyboardEvent) => {
     // Buttons inside a row handle their own keys.
     if (event.target !== event.currentTarget) return;
     const row = rows[current];
     const next = type(list, event, Math.floor(view.height / ROW));
     const picked = event.key === 's' || isRemoval(event) ? pick() : undefined;
+    if (event.key === 'Escape') setMarked(false);
     if (next) show(next);
+    else if (event.key === ' ' && list.current !== undefined && row && !('section' in row)) check(list.current, event.shiftKey);
     else if (event.key === 'Enter' || (event.key === ' ' && row && 'section' in row)) act(row);
     else if (event.key === 'ArrowLeft' && row) {
       if (!('section' in row)) goTo(rows.findLastIndex((other, i) => i < current && 'section' in other));
@@ -399,7 +428,7 @@ function List({ element, rows, state, filters, onToggle }: ListProps) {
   const last = Math.min(rows.length, Math.ceil((view.top + view.height) / ROW) + 5);
   return (
     <div
-      class={`list${rows[0] && 'section' in rows[0] ? '' : ' flat'}`}
+      class={`list${isChoosing ? ' choosing' : ''}`}
       ref={element}
       tabIndex={0}
       role="tree"
@@ -435,9 +464,13 @@ function List({ element, rows, state, filters, onToggle }: ListProps) {
             style={{ top: `${position * ROW}px` }}
             title={isSection ? undefined : [`${row.id}. ${row.name}`, row.tooltip].filter(Boolean).join('\n')}
             // Set before focus arrives, so focusing the list does not pick another row.
-            onMouseDown={e => setList(press(list, key, e))}
+            onMouseDown={e => {
+              setList(press(list, key, e));
+              if (!e.button) setMarked(!isPlain(e));
+            }}
             onClick={e => isPlain(e) && act(row)}
           >
+            {!isSection && <CheckBox name={row.name} checked={isChoosing && list.selected.has(key)} onCheck={isRange => check(key, isRange)} />}
             {isSection ? <SectionLine row={row} /> : <ProblemLine row={row} saved={saved.has(row.id)} />}
           </div>
         );

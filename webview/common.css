@@ -5,6 +5,7 @@
   --muted: var(--vscode-descriptionForeground);
   /* The border colours of some themes are those of the background. */
   --line: var(--vscode-contrastBorder, color-mix(in srgb, var(--vscode-foreground) 16%, transparent));
+  --frame: 1px solid var(--vscode-contrastBorder, color-mix(in srgb, var(--vscode-foreground) 24%, transparent));
   --good: var(--vscode-charts-green, #4cbf56);
   --bad: var(--vscode-testing-iconFailed, #ff5b5b);
   --warn: var(--vscode-editorWarning-foreground, #e0a030);
@@ -72,7 +73,7 @@ button, input, textarea, select { font: inherit; color: inherit; }
   padding: 2px 12px;
   white-space: nowrap;
   /* Only an outline. In many themes the colours for secondary buttons are as loud as the primary one. */
-  border: 1px solid var(--vscode-input-border, var(--line));
+  border: var(--frame);
   border-radius: var(--radius);
   background: none;
   color: var(--vscode-foreground);
@@ -101,6 +102,19 @@ button, input, textarea, select { font: inherit; color: inherit; }
 }
 .icon-button:disabled { opacity: 0.35; cursor: default; }
 .icon-button:hover:enabled { background: var(--vscode-toolbar-hoverBackground); }
+
+/* Cells of one size, in one frame. */
+.toolbar { display: flex; flex: none; overflow: hidden; border: var(--frame); border-radius: var(--radius); }
+.toolbar .icon-button { width: 28px; height: 22px; border-radius: 0; }
+.toolbar .icon-button + .icon-button { box-sizing: content-box; border-left: var(--frame); }
+.count { display: flex; align-items: center; gap: 4px; min-width: 0; white-space: nowrap; }
+.count span { overflow: hidden; text-overflow: ellipsis; }
+/* These are in the menu as well. */
+@media (max-width: 270px) { .toolbar .icon-button:is(:has(.codicon-link-external), :has(.codicon-cloud-download)) { display: none; } }
+.check { position: absolute; top: 0; bottom: 0; display: grid; place-items: center; width: 28px; padding: 0; border: 0; background: none; cursor: pointer; opacity: 0; }
+.box { display: grid; place-items: center; width: 16px; height: 16px; border: 1px solid color-mix(in srgb, var(--vscode-foreground) 45%, transparent); border-radius: 3px; background: var(--vscode-checkbox-background); }
+.box .codicon { font-size: 12px; }
+[aria-checked='true'] > .box { border-color: transparent; background: var(--vscode-button-background); color: var(--vscode-button-foreground); }
 
 /* Pointing at a star fills the star, and not a box around it. */
 .icon-button.star-button:hover { background: none; }

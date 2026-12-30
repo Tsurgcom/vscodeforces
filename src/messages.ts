@@ -38,6 +38,7 @@ export type SolveMessage =
   | { type: 'debug-test'; id: string }
   /** An empty name brings the usual one back. */
   | { type: 'rename-test'; problem: string; id: string; name: string }
+  | { type: 'delete-tests'; ids: string[] }
   /** The tests that a key pressed now is about. None while the keyboard is elsewhere. */
   | { type: 'focus-tests'; ids: string[] }
   | { type: 'open-helper'; role: Role }
@@ -91,12 +92,14 @@ export interface LibraryState {
 
 export type ProblemsState = CatalogState & LibraryState & { type: 'state' };
 
+/** What the lists of problems can do with several at once. */
+export type ProblemsAction = { type: 'start' | 'load' | 'browse' | 'save' | 'remove'; ids: string[] };
+
 export type ProblemsMessage =
+  | ProblemsAction
   | { type: 'ready' }
   | { type: 'open'; id: string }
-  | { type: 'save'; ids: string[] }
   | { type: 'dismiss'; ids: string[] }
-  | { type: 'remove'; ids: string[] }
   | { type: 'pick-level' }
   | { type: 'shuffle' }
   /** The tags that the list is filtered by. */
@@ -190,11 +193,8 @@ export interface ContestState {
 }
 
 export type ContestMessage =
+  | ProblemsAction
   | { type: 'ready' }
   | { type: 'open'; id: string }
-  | { type: 'save'; ids: string[] }
-  | { type: 'remove'; ids: string[] }
-  | { type: 'start'; ids: string[] }
-  /** Opens problems on Codeforces, or the contest itself. */
-  | { type: 'browse'; ids?: string[] }
+  | { type: 'browse-contest' }
   | { type: 'reload' };

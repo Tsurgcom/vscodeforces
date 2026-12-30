@@ -7,6 +7,9 @@ import { Catalog } from './catalog';
 import { ContestTree, contestIdOf, duration } from './contests';
 import { chooseFolder } from './folder';
 import { asksForReals } from './checker';
+import { helperTemplate } from './helper-templates';
+import { HelperError, type Helpers, ROLES, type Role, findHelpers, helperPath } from './helpers';
+import { type Program, check, interact } from './judging';
 import { type Language, isInstalled, languageForFile, resolveLanguages, toolOf } from './languages';
 import { Library } from './library';
 import type { PageLoad, ProblemsMessage, ProblemsState, SolveMessage, SolveState, StatementContext, StatementMessage } from './messages';
@@ -19,6 +22,7 @@ import {
   type TestResult,
   contestUrl,
   isGym,
+  isRejected,
   parseContestId,
   parseProblemRef,
   problemId,
@@ -30,6 +34,7 @@ import { expandHome, inspectFolder } from './paths';
 import { StatementPanel } from './statement';
 import { Store, newTestId, sourceFor } from './store';
 import type { Account, PageForm } from './session';
+import { stress } from './stress';
 import { SubmissionTracker } from './submissions';
 import { SidebarView } from './webview';
 
@@ -61,6 +66,12 @@ export class Studio implements vscode.Disposable {
   private readonly sending = new Set<string>();
   /** The code that the shown test results belong to. */
   private tested?: { id: string; code: string };
+  /** Programs for testing that stand beside the active solution. */
+  private helpers: Helpers = {};
+  /** The checker or judge behind the shown results, and what was in it. */
+  private judgedBy = '';
+  /** Files that a stress test is running. Editing one ends it. */
+  private stressing = new Set<string>();
   /** Counts requests to open a problem. Only the latest one gets to finish. */
   private request = 0;
   /** The problem asked for last. */
@@ -181,6 +192,7 @@ export class Studio implements vscode.Disposable {
       }),
       vscode.workspace.onDidSaveTextDocument(document => {
         const { fsPath } = document.uri;
+        if (this.stressing.has(fsPath)) this.runner?.abort();
         if (!settings().get('runTestsOnSave') || fsPath === this.saving) return;
         const problem = this.store?.findByFile(fsPath);
         if (problem && problem.source === this.store?.relative(fsPath) && problem.id === this.active?.id) void this.guard(() => this.runTests());
@@ -215,6 +227,13 @@ export class Studio implements vscode.Disposable {
       }),
       command('changeLanguage', () => this.changeLanguage()),
       command('changeFolder', () => this.changeFolder()),
+      command('stressTest', () => this.stressTest()),
+      command('createChecker', () => this.openHelper('checker')),
+      command('createJudge', () => this.openHelper('judge')),
+      command('openChecker', () => this.openHelper('checker')),
+      command('openJudge', () => this.openHelper('judge')),
+      command('openGenerator', () => this.openHelper('gen')),
+      command('openBrute', () => this.openHelper('brute')),
     );
     this.showAccount();
     this.onEditor(vscode.window.activeTextEditor);
@@ -271,7 +290,11 @@ export class Studio implements vscode.Disposable {
       this.refresh();
       this.problemsView.update();
     };
-    this.notesWatcher = vscode.Disposable.from(watcher, watcher.onDidChange(read), watcher.onDidCreate(read), watcher.onDidDelete(read));
+    const helpers = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(vscode.Uri.file(store.root), `**/*.{${ROLES.join(',')}}.*`));
+    const look = ({ fsPath }: vscode.Uri) => {
+      if (this.active && store.findByFile(fsPath)?.id === this.active.id) void this.guard(() => this.syncHelpers());
+    };
+    this.notesWatcher = vscode.Disposable.from(helpers, helpers.onDidChange(look), helpers.onDidCreate(look), helpers.onDidDelete(look), watcher, watcher.onDidChange(read), watcher.onDidCreate(read), watcher.onDidDelete(read));
   }
 
   /** Another window may have worked in the same folder. */
@@ -321,7 +344,8 @@ export class Studio implements vscode.Disposable {
     if (!editor) return;
     const { fsPath } = editor.document.uri;
     const problem = this.store?.findByFile(fsPath);
-    const isSolution = problem !== undefined && this.languageOf(fsPath) !== undefined;
+    // A generator or a checker keeps its problem active, but is not what gets run and submitted.
+    const isSolution = problem !== undefined && this.languageOf(fsPath) !== undefined && !this.store!.roleOf(fsPath);
     setContext('solutionActive', isSolution);
     if (!problem) return;
     // The same problem in another language: the file being edited is the one to run and submit.
@@ -345,6 +369,7 @@ export class Studio implements vscode.Disposable {
     this.showRun();
     void this.updateClock();
     void this.statement.follow(problem);
+    void this.syncHelpers();
   }
 
   private showAccount() {
@@ -362,6 +387,8 @@ export class Studio implements vscode.Disposable {
   /** Repaints everything that shows the active problem. */
   private refresh() {
     setContext('saved', this.active !== undefined && this.library.isSaved(this.active.id));
+    setContext('started', Boolean(this.active?.source));
+    setContext('interactive', Boolean(this.active?.interactive));
     this.solveView.update();
     this.statement.update();
   }
@@ -415,6 +442,7 @@ export class Studio implements vscode.Disposable {
       page: this.active && this.loads.get(this.active.id),
       run: this.run,
       submission: this.active && this.submissions.get(this.active.id),
+      judged: Boolean(this.helpers.judge),
       round: this.active
         ? this.round(this.active.contestId).map(problem => ({
             id: problem.id,
@@ -698,6 +726,12 @@ export class Studio implements vscode.Disposable {
     const { active: problem, store } = this;
     const file = problem && store?.sourcePath(problem);
     if (!problem || !file) throw new Error('Open a problem first.');
+    await this.saveOpen(file);
+    return { problem, file, language: this.languageFor(file) };
+  }
+
+  /** Saves a file that is about to run, if it has changes. */
+  private async saveOpen(file: string) {
     // Through a Uri, because VS Code writes Windows drive letters its own way.
     const { fsPath } = vscode.Uri.file(file);
     const unsaved = vscode.workspace.textDocuments.find(document => document.uri.fsPath === fsPath && document.isDirty);
@@ -707,15 +741,18 @@ export class Studio implements vscode.Disposable {
     } finally {
       this.saving = undefined;
     }
+  }
+
+  private languageFor(file: string): Language {
     const language = this.languageOf(file)?.language;
     if (!language) throw new Error(`No language is set up for ${basename(file)}. Add one in codeforces.languages.`);
-    return { problem, file, language };
+    return language;
   }
 
   private showRun() {
     setContext('running', this.run.phase === 'compiling' || this.run.phase === 'running');
     const results = this.run.phase === 'done' ? Object.values(this.run.results) : [];
-    const failed = results.filter(r => r.outcome !== 'passed' && r.outcome !== 'finished').length;
+    const failed = results.filter(r => isRejected(r) || r.outcome === 'stopped').length;
     this.solveView.badge = failed ? { value: failed, tooltip: `${failed} failing` } : undefined;
     this.refresh();
   }
@@ -728,9 +765,11 @@ export class Studio implements vscode.Disposable {
     if (!tests.length) return;
 
     const store = this.storeOf(problem);
+    const helpers = await this.readyHelpers(file);
     this.runner?.abort();
     const runner = (this.runner = new AbortController());
     const outdated = (this.outdated = new Set());
+    this.judgedBy = helpers.stamp;
     const real = asksForReals((await store.statement(problem.id)) ?? '');
     const kept = only && this.run.phase === 'done' ? this.run.results : {};
     const update = (run: RunState) => {
@@ -742,8 +781,8 @@ export class Studio implements vscode.Disposable {
     update({ phase: 'compiling' });
     this.tested = { id: problem.id, code: await readFile(file, 'utf8') };
     try {
-      const buildRoot = join(this.context.globalStorageUri.fsPath, 'build');
-      const { command, warnings } = await build(language, file, buildRoot, runner.signal);
+      const { command, warnings } = await build(language, file, this.buildRoot, runner.signal);
+      const solve = await this.solver(problem, command, file, helpers, real, runner.signal);
       if (runner.signal.aborted) return update({ phase: 'idle' });
       const results: Record<string, TestResult> = { ...kept };
       for (const test of tests) delete results[test.id];
@@ -757,10 +796,9 @@ export class Studio implements vscode.Disposable {
         });
       publish('running');
       await runAll(tests, async test => {
-        const limit = problem.timeLimitMs ?? DEFAULT_TIME_LIMIT;
         results[test.id] = runner.signal.aborted
           ? { outcome: 'stopped', ms: 0, stdout: '', stderr: '' }
-          : await runTest(command, test, dirname(file), limit, runner.signal, real);
+          : await solve(test, runner.signal);
         pending.delete(test.id);
         publish('running');
       });
@@ -768,8 +806,162 @@ export class Studio implements vscode.Disposable {
     } catch (error) {
       if (runner.signal.aborted) return update({ phase: 'idle' });
       if (error instanceof CompileError) return update({ phase: 'compile-error', output: error.message });
+      if (error instanceof HelperError) return update({ phase: 'helper-error', title: error.message, output: error.output });
       update({ phase: 'idle' });
       throw error;
+    }
+  }
+
+  private get buildRoot() {
+    return join(this.context.globalStorageUri.fsPath, 'build');
+  }
+
+  /** The way tests of a problem are run and judged: by its judge, its checker, or a comparison. */
+  private async solver(problem: Problem, command: string[], file: string, helpers: Helpers, real: boolean, signal: AbortSignal) {
+    const cwd = dirname(file);
+    const limit = problem.timeLimitMs ?? DEFAULT_TIME_LIMIT;
+    const judge = helpers.judge && (await this.buildHelper(helpers.judge, signal));
+    const checker = !judge && helpers.checker ? await this.buildHelper(helpers.checker, signal) : undefined;
+    return (test: Pick<TestCase, 'input' | 'expected'>, stop: AbortSignal): Promise<TestResult> =>
+      judge
+        ? interact(command, judge, test, cwd, limit, stop)
+        : runTest(command, test, cwd, limit, stop, real, checker && (output => check(checker, test, output, cwd, stop)));
+  }
+
+  private async buildHelper(file: string, signal: AbortSignal): Promise<Program> {
+    try {
+      return { file, command: (await build(this.languageFor(file), file, this.buildRoot, signal)).command };
+    } catch (error) {
+      if (error instanceof CompileError) throw new HelperError(`${basename(file)} didn't compile`, error.message);
+      throw error;
+    }
+  }
+
+  /** The helpers of a solution, saved, with a mark that changes when the checker or judge does. */
+  private async readyHelpers(file: string): Promise<Helpers & { stamp: string }> {
+    const helpers = await findHelpers(file, Object.values(this.languages()));
+    for (const helper of Object.values(helpers)) await this.saveOpen(helper);
+    return { ...helpers, stamp: await this.stamp(helpers) };
+  }
+
+  private async stamp({ judge, checker }: Helpers): Promise<string> {
+    const file = judge ?? checker;
+    return file ? `${file}\n${await readFile(file, 'utf8').catch(() => '')}` : '';
+  }
+
+  /** Notices helpers that came, went or changed. Results from an older checker or judge no longer count. */
+  private async syncHelpers() {
+    const { active } = this;
+    const file = active && this.store?.sourcePath(active);
+    const helpers = file ? await findHelpers(file, Object.values(this.languages())) : {};
+    const stamp = await this.stamp(helpers);
+    if (active !== this.active) return;
+    this.helpers = helpers;
+    for (const role of ROLES) setContext(`has${role[0].toUpperCase()}${role.slice(1)}`, Boolean(helpers[role]));
+    if (this.run.phase === 'idle' || stamp === this.judgedBy) return this.refresh();
+    this.runner?.abort();
+    this.run = { phase: 'idle' };
+    this.showRun();
+  }
+
+  /** Opens a helper of the active solution, creating it the first time. */
+  private async openHelper(role: Role) {
+    if (!this.active) return;
+    if (!this.active.source) return this.startSolving(this.active);
+    const source = this.store!.sourcePath(this.active)!;
+    let path = (await findHelpers(source, Object.values(this.languages())))[role];
+    let cursor = -1;
+    if (!path) {
+      const { key, language } = this.languageOf(source) ?? (await this.language());
+      path = helperPath(source, role, language.extension);
+      const template = role === 'brute' ? await this.template(key, language) : helperTemplate(role, language.extension);
+      cursor = template.indexOf('${cursor}');
+      await writeFile(path, template.replace('${cursor}', ''), { flag: 'wx' });
+      await this.syncHelpers();
+    }
+    const document = await vscode.workspace.openTextDocument(path);
+    const editor = await vscode.window.showTextDocument(document, { viewColumn: vscode.ViewColumn.One, preview: false });
+    if (cursor < 0) return;
+    const position = document.positionAt(cursor);
+    editor.selection = new vscode.Selection(position, position);
+  }
+
+  /** Runs random tests until the solution fails one, which then joins the tests of the problem. */
+  private async stressTest() {
+    if (this.active && !this.active.source) return this.startSolving(this.active);
+    const { problem, file, language } = await this.solution();
+    const helpers = await this.readyHelpers(file);
+    // A judge knows by itself whether an answer is right.
+    const needed: Role[] = helpers.judge || problem.interactive ? ['judge', 'gen'] : ['brute', 'gen'];
+    const missing = needed.filter(role => !helpers[role]);
+    for (const role of missing) await this.openHelper(role);
+    if (missing.length) return;
+
+    await vscode.commands.executeCommand('codeforces.solve.focus', { preserveFocus: true });
+    const store = this.storeOf(problem);
+    const real = asksForReals((await store.statement(problem.id)) ?? '');
+    const files = [file, helpers.gen!, helpers.judge ?? helpers.brute!, ...(!helpers.judge && helpers.checker ? [helpers.checker] : [])];
+    const read = async () => JSON.stringify(await Promise.all(files.map(path => readFile(path, 'utf8').catch(() => ''))));
+    const before = await read();
+    this.runner?.abort();
+    const runner = (this.runner = new AbortController());
+    this.outdated = new Set();
+    this.judgedBy = helpers.stamp;
+    this.stressing = new Set(files.map(path => vscode.Uri.file(path).fsPath));
+    const update = (run: RunState) => {
+      if (this.runner !== runner || this.active?.id !== problem.id) return;
+      this.run = run;
+      this.showRun();
+    };
+
+    update({ phase: 'compiling' });
+    let passed = 0;
+    let warnings: string | undefined;
+    const publish = (phase: 'running' | 'done') => update({ phase, results: {}, pending: [], warnings, stress: { passed } });
+    try {
+      const built = await build(language, file, this.buildRoot, runner.signal);
+      warnings = built.warnings || undefined;
+      const solve = await this.solver(problem, built.command, file, helpers, real, runner.signal);
+      const generator = await this.buildHelper(helpers.gen!, runner.signal);
+      const brute = helpers.judge ? undefined : await this.buildHelper(helpers.brute!, runner.signal);
+      if (runner.signal.aborted) return update({ phase: 'idle' });
+      publish('running');
+      let shown = Date.now();
+      const find = await stress({
+        generator,
+        brute,
+        solve,
+        cwd: dirname(file),
+        signal: runner.signal,
+        onCount: count => {
+          passed = count;
+          if (Date.now() - shown < 250 || runner.signal.aborted) return;
+          shown = Date.now();
+          publish('running');
+        },
+      });
+      // Saved while it ran, so the failure may come from a half-written program.
+      if (!find || runner.signal.aborted || (await read()) !== before) return publish('done');
+      const { seed, input, expected, result } = find;
+      const code = (JSON.parse(before) as string[])[0];
+      const known = problem.tests.find(test => test.input === input);
+      const test = known ?? { id: newTestId(), input, expected, sample: false };
+      if (!known) problem.tests.push(test);
+      else if (!known.expected.trim()) known.expected = expected;
+      await store.save(problem);
+      this.tested = { id: problem.id, code };
+      update({ phase: 'done', results: { [test.id]: result }, pending: [], warnings, stress: { passed, found: { seed, test: test.id } } });
+    } catch (error) {
+      if (runner.signal.aborted || (await read()) !== before) return passed ? publish('done') : update({ phase: 'idle' });
+      if (error instanceof CompileError) {
+        this.tested = { id: problem.id, code: (JSON.parse(before) as string[])[0] };
+        return update({ phase: 'compile-error', output: error.message });
+      }
+      if (error instanceof HelperError) return update({ phase: 'helper-error', title: error.message, output: error.output, input: error.input });
+      update({ phase: 'idle' });
+      throw error;
+    } finally {
+      if (this.runner === runner) this.stressing = new Set();
     }
   }
 
@@ -916,7 +1108,9 @@ export class Studio implements vscode.Disposable {
     const problem = store?.get(id);
     if (!store || !problem) return;
     const files: string[] = [];
-    for (const path of [store.sourcePath(problem), store.notesPath(problem)]) {
+    const source = store.sourcePath(problem);
+    const helpers = source ? Object.values(await findHelpers(source, Object.values(this.languages()))) : [];
+    for (const path of [source, store.notesPath(problem), ...helpers]) {
       if (path && (await stat(path).catch(() => undefined))) files.push(path);
     }
     const confirm = 'Remove';
@@ -924,7 +1118,7 @@ export class Studio implements vscode.Disposable {
       `Remove ${id}. ${problem.name} from this folder?`,
       {
         modal: true,
-        detail: `${files.length ? `${files.map(file => store.relative(file)).join(' and ')} will move to the trash. ` : ''}Its tests are deleted.`,
+        detail: `${files.length ? `${new Intl.ListFormat('en').format(files.map(file => store.relative(file) ?? file))} will move to the trash. ` : ''}Its tests are deleted.`,
       },
       confirm,
     );
@@ -1031,7 +1225,7 @@ export class Studio implements vscode.Disposable {
   private isFailing(id: string, code: string): boolean {
     if (this.active?.id !== id || this.tested?.id !== id || this.tested.code !== code) return false;
     if (this.run.phase === 'compile-error') return true;
-    return this.run.phase === 'done' && Object.values(this.run.results).some(r => !['passed', 'finished', 'stopped'].includes(r.outcome));
+    return this.run.phase === 'done' && Object.values(this.run.results).some(isRejected);
   }
 
   /** Submits without showing Codeforces. False if it takes the form after all. */

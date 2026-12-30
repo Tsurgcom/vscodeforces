@@ -11,6 +11,8 @@ export interface SolveState {
   page?: PageLoad;
   run: RunState;
   submission?: SubmissionState;
+  /** The problem has a judge that its solution can talk to. */
+  judged: boolean;
   /** Imported problems of the same round, this one included. */
   round: { id: string; index: string; name: string; status?: ProgressStatus }[];
 }

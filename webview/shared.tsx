@@ -18,6 +18,8 @@ export const OUTCOMES: Record<Outcome, string> = {
   'too-much-output': 'Too much output',
   finished: 'Finished',
   stopped: 'Stopped',
+  'checker-failed': 'Checker failed',
+  'judge-failed': 'Judge failed',
 };
 
 export const isFailure = (result?: TestResult) =>

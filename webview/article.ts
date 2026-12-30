@@ -100,8 +100,10 @@ export function copyButton(text: string, copy: (text: string) => void, label: st
   const button = element('button', 'icon-button', element('i', 'codicon codicon-copy'));
   button.title = 'Copy';
   button.setAttribute('aria-label', label);
-  button.onclick = () => {
+  button.onclick = event => {
     copy(text);
+    // After a click with the mouse it goes out of sight again.
+    if (event.detail) button.blur();
     button.firstElementChild!.className = 'codicon codicon-check';
     setTimeout(() => (button.firstElementChild!.className = 'codicon codicon-copy'), 1200);
   };
@@ -120,7 +122,7 @@ function samplePane(label: string, source: Element, copy: (text: string) => void
     // Leading spaces matter in samples that draw a picture.
     text = pre.textContent = source.textContent!.replace(/\r/g, '').replace(/^\n+|\s+$/g, '');
   }
-  const pane = element('div', 'pane', element('div', 'pane-label', label, copyButton(`${text.replace(/^\n+|\s+$/g, '')}\n`, copy, `Copy ${label.toLowerCase()}`)), pre);
+  const pane = element('div', `pane ${label.toLowerCase()}`, element('div', 'pane-label', label, copyButton(`${text.replace(/^\n+|\s+$/g, '')}\n`, copy, `Copy ${label.toLowerCase()}`)), pre);
   return { pane, pre, text, cases: lines.map(line => Number(/test-example-line-(\d+)/.exec(line.className)?.[1] ?? 0)) };
 }
 
@@ -143,6 +145,17 @@ function linkCases(box: HTMLElement, input: Pane, output: Pane) {
   };
   for (const name of ['mouseover', 'mousedown', 'mouseup'] as const) box.addEventListener(name, light);
   box.addEventListener('mouseleave', () => light());
+}
+
+/** Puts outputs below inputs where the longest lines of both do not fit side by side. */
+function stackWhenNarrow(tests: HTMLElement) {
+  let width = 0;
+  new ResizeObserver(() => {
+    if (tests.clientWidth === width) return;
+    width = tests.clientWidth;
+    tests.classList.remove('stacked');
+    tests.classList.toggle('stacked', tests.scrollWidth > width);
+  }).observe(tests);
 }
 
 function rebuildSamples(container: HTMLElement, copy: (text: string) => void): Sample[] {
@@ -234,6 +247,7 @@ export function buildArticle(html: string, copy: (text: string) => void): Articl
   const files = { input: fileOf(body, 'input'), output: fileOf(body, 'output') };
   body.querySelector('.header')?.remove();
   const samples = rebuildSamples(body, copy);
+  body.querySelectorAll<HTMLElement>('.sample-tests').forEach(stackWhenNarrow);
   const tools = element('div', 'samples-tools');
   body.querySelector('.sample-tests > .section-title')?.append(tools);
   renderMath(body);

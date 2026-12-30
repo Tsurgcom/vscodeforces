@@ -164,7 +164,7 @@ function update(next: StatementState) {
   render(
     <>
       {article && problem.tags?.length ? <Topics tags={problem.tags} /> : null}
-      {next.notes !== undefined && <Notes text={next.notes} onSave={text => send({ type: 'notes', id: problem.id, text })} />}
+      {next.notes !== undefined && <Notes text={next.notes} onSave={(text, base) => send({ type: 'notes', id: problem.id, text, base })} />}
     </>,
     footer,
   );

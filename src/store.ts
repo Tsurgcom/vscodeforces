@@ -1,8 +1,9 @@
+import { isUtf8 } from 'node:buffer';
 import { randomUUID } from 'node:crypto';
-import { mkdir, readFile, readdir, realpath, rename, rm, rmdir, stat, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, realpath, rm, rmdir, stat, writeFile } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path';
 import type { ApiProblem } from './api';
-import { move } from './files';
+import { create, move, putAside, readIfThere } from './files';
 import { type Role, parseHelper, stem } from './helpers';
 import {
   type ImportedProblem,
@@ -10,6 +11,7 @@ import {
   type ProblemRef,
   type TestCase,
   contestUrl,
+  cut,
   fileName,
   parseContestId,
   parseProblemRef,
@@ -59,13 +61,15 @@ interface Question {
   address?: string;
   ref?: ProblemRef;
   notes?: string;
+  /** Why it could not be read. */
+  error?: unknown;
 }
 
 /** Takes a `.problem` file apart. */
 export function parseQuestion(text: string): { address?: string; ref?: ProblemRef; notes?: string } {
-  const [first, ...rest] = text.trimStart().split('\n');
+  const [first, ...rest] = text.replaceAll('\r\n', '\n').trimStart().split('\n');
   const ref = parseProblemRef(first);
-  const notes = (ref ? rest.join('\n') : text).trim();
+  const notes = (ref ? rest : [first, ...rest]).join('\n').trim();
   return { ...(ref && { address: first.trim(), ref }), notes: notes ? `${notes}\n` : undefined };
 }
 
@@ -73,10 +77,28 @@ const json = (content: Downloaded | Own) => `${JSON.stringify(content, null, 2)}
 const tidy = (notes: string) => (notes.trim() ? `${notes.trim()}\n` : undefined);
 const questionText = (address: string, notes: string | undefined) => `${address}\n${notes ? `\n${notes}` : ''}`;
 
-/** Changes the notes in the file of a question that belongs to no solution we know. */
-export async function writeNotes(file: string, ref: ProblemRef, notes: string) {
-  const { address } = parseQuestion((await read(file)) ?? '');
-  await replaceFile(file, questionText(address ?? problemUrl(ref), tidy(notes)));
+/** Changes the notes in the file of a question that belongs to no solution we know. `base` is what they were made from. */
+export async function writeNotes(file: string, ref: ProblemRef, notes: string, base?: string) {
+  const old = parseQuestion((await readText(file)) ?? '');
+  await replaceQuestion(file, questionText(old.address ?? problemUrl(ref), tidy(withChanges(notes, base, old.notes))));
+}
+
+/** Adds to notes what someone else has written into their file since `base`. */
+function withChanges(notes: string, base: string | undefined, now = '') {
+  if (base === undefined) return notes;
+  const [before, after] = [base, now].map(text => text.replaceAll('\r\n', '\n').trim().split('\n'));
+  let start = 0;
+  while (start < after.length && after[start] === before[start]) start++;
+  let end = 0;
+  while (end < Math.min(before.length, after.length) - start && after.at(-1 - end) === before.at(-1 - end)) end++;
+  return joined(notes, after.slice(start, after.length - end).join('\n'));
+}
+
+/** Notes in another encoding would not survive this, so the file that has them stays. */
+async function replaceQuestion(path: string, text: string) {
+  const old = await readIfThere(path);
+  if (old && !isUtf8(old)) await putAside(path);
+  await replaceFile(path, text);
 }
 
 /** Writes a file in one go, so that nobody ever finds half of one. */
@@ -107,7 +129,8 @@ const parseWith = <T>(list: keyof T, text: string | undefined): T | undefined =>
   const content = parse<T>(text);
   return Array.isArray(content?.[list]) ? content : undefined;
 };
-const read = (path: string) => readFile(path, 'utf8').catch(() => undefined);
+const readText = async (path: string) => (await readIfThere(path))?.toString('utf8');
+const read = (path: string) => readText(path).catch(() => undefined);
 
 /**
  * Everything about problems, in the solutions folder:
@@ -133,10 +156,10 @@ export class Store {
   /** What the files last held, so that saving a test does not write all the rest again. */
   private readonly written = new Map<string, string>();
   private writing: Promise<void> = Promise.resolve();
-  /** Files with the user's tests that could not be read. */
-  private readonly damaged = new Set<string>();
   /** Problems whose notes are on their way to the file. */
   private readonly noting = new Map<string, symbol>();
+  /** Folders whose notes are about to be read. */
+  private readonly refreshing = new Set<string>();
 
   private constructor(
     readonly root: string,
@@ -149,7 +172,6 @@ export class Store {
   /** `names` is asked whenever a file is made. */
   static async open(root: string, names = () => DEFAULT_NAMES): Promise<Store> {
     const store = new Store(root, names);
-    store.realRoot = await realpath(root).catch(() => root);
     await store.reload();
     return store;
   }
@@ -157,6 +179,8 @@ export class Store {
   /** Reads everything again. Known problems stay the same objects. Another window may have changed them. */
   async reload() {
     const before = new Map(this.changes);
+    // A drive may only be there by now.
+    this.realRoot = await realpath(this.root).catch(() => this.root);
     await this.writing;
     const untouched = (id: string) => this.changes.get(id) === before.get(id);
     const refs = new Map((await Promise.all([this.list('cache'), this.list('tests')])).flat().map(ref => [problemId(ref), ref]));
@@ -192,15 +216,11 @@ export class Store {
     const texts = await Promise.all(paths.map(read));
     const downloaded = parseWith<Downloaded>('samples', texts[0]);
     const own = parseWith<Own>('tests', texts[1]);
-    // Whatever is wrong with it, only the user has what is in there.
-    if (!own && (await stat(paths[1]).catch(() => undefined))) this.damaged.add(paths[1]);
-    else this.damaged.delete(paths[1]);
     // A damaged file counts as a missing one.
     if (!downloaded && !own) return undefined;
     const id = problemId(ref);
     const { samples = [], source: _, namelessFile: __, editorial, ...facts }: Partial<Downloaded & Own> = downloaded ?? {};
-    // Files at this path get opened, run, submitted and removed, so it must not lead out of the folder.
-    const source = typeof own?.source === 'string' && this.relative(join(this.root, own.source)) !== undefined ? own.source : undefined;
+    const source = own && this.sourceIn(own);
     const problem: Problem = {
       ...facts,
       contestId,
@@ -214,10 +234,15 @@ export class Store {
       ...(own?.namelessFile && { namelessFile: own.namelessFile }),
       tests: [...samples.map(test => ({ ...test, sample: true })), ...(own?.tests ?? []).map(test => ({ ...test, sample: false }))],
     };
-    if (problem.source) problem.notes = (await this.findQuestion(problem, questionsIn))?.notes;
+    if (problem.source) problem.notes = (await this.findQuestion(problem, questionsIn).catch(() => this.problems.get(id)))?.notes;
     if (!wanted()) return undefined;
-    paths.forEach((path, i) => (texts[i] === undefined ? this.written.delete(path) : this.written.set(path, texts[i])));
+    paths.forEach((path, i) => ([downloaded, own][i] ? this.written.set(path, texts[i]!) : this.written.delete(path)));
     return this.keep(problem);
+  }
+
+  /** Files at this path get opened, run, submitted and removed, so it must not lead out of the folder. */
+  private sourceIn({ source }: Own) {
+    return typeof source === 'string' && this.relative(join(this.root, source)) !== undefined ? source : undefined;
   }
 
   /**
@@ -233,24 +258,43 @@ export class Store {
 
   private async questionsIn(folder: string): Promise<Question[]> {
     const names = (await readdir(folder).catch(() => [] as string[])).filter(name => name.endsWith(QUESTION));
-    return Promise.all(names.map(async name => ({ path: join(folder, name), ...parseQuestion((await read(join(folder, name))) ?? '') })));
+    const questions = names.map(async (name): Promise<Question[]> => {
+      const path = join(folder, name);
+      try {
+        const text = await readText(path);
+        return text === undefined ? [] : [{ path, ...parseQuestion(text) }];
+      } catch (error) {
+        return [{ path, error }];
+      }
+    });
+    return (await Promise.all(questions)).flat();
   }
 
-  /** The file of a question. The address in it counts, so it may have any name. */
+  /** The file of a question. The address in it counts, so it may have any name. Fails if the file can't be read. */
   async findQuestion(problem: Problem, questionsIn = (folder: string) => this.questionsIn(folder)): Promise<Question | undefined> {
     if (!problem.source) return undefined;
     const all = await questionsIn(dirname(this.sourcePath(problem)!));
-    const named = `${questionName(this.names().question, problem)}${QUESTION}`;
-    return all.find(({ ref }) => ref && problemId(ref) === problem.id) ?? all.find(({ ref, path }) => !ref && basename(path) === named);
+    const names = this.questionNames(problem);
+    const named = ({ path }: Question) => names.includes(basename(path));
+    // Copies that a sync service leaves behind have longer names.
+    const own = all.filter(({ ref }) => ref?.contestId === problem.contestId && ref.index === problem.index).sort((a, b) => a.path.length - b.path.length);
+    const found = own.find(named) ?? own[0] ?? all.find(question => !question.ref && named(question));
+    if (found?.error) throw found.error;
+    return found;
+  }
+
+  /** What the file of a question is called, and what if that name is taken. */
+  private questionNames(problem: Problem) {
+    const title = questionName(this.names().question, problem);
+    return [`${title}${QUESTION}`, `${title} (${problem.id})${QUESTION}`];
   }
 
   /** Where the question goes, unless a file of that name is there already. */
   private async newQuestionPath(problem: Problem) {
     const folder = dirname(this.sourcePath(problem)!);
-    const title = questionName(this.names().question, problem);
-    const path = join(folder, `${title}${QUESTION}`);
-    const { ref } = parseQuestion((await read(path)) ?? problemUrl(problem));
-    return ref && problemId(ref) === problem.id ? path : join(folder, `${title} (${problem.id})${QUESTION}`);
+    const [path, other] = this.questionNames(problem).map(name => join(folder, name));
+    const { ref } = parseQuestion((await readText(path)) ?? problemUrl(problem));
+    return ref && problemId(ref) === problem.id ? path : other;
   }
 
   /**
@@ -265,11 +309,11 @@ export class Store {
       const found = refs.filter(test);
       return found.length === 1 ? found[0] : undefined;
     };
-    // `C`, `C-big-xor`, `2301C` and `big-xor` all fit, and so does `C/main`.
+    // `C`, `C-big-xor`, `2301C`, `2301-C` and `big-xor` all fit, and so does `C/main`.
     const calls = stem(path).toLowerCase().split('/').slice(-2).reverse();
     const words = calls.map(call => call.split(/[^a-z0-9]+/));
     return (
-      fits(ref => words.some(all => all.includes(problemId(ref).toLowerCase()))) ??
+      fits(ref => words.some(all => all.some((word, i) => [word, word + all[i + 1]].includes(problemId(ref).toLowerCase())))) ??
       fits(ref => words[0][0] === ref.index.toLowerCase()) ??
       fits(ref => calls.includes(slugify(nameOf(problemId(ref)) ?? '-'))) ??
       fits(ref => calls[1] === ref.index.toLowerCase())
@@ -310,8 +354,10 @@ export class Store {
     const name = contestFileName(this.names().contest, { ...problem, contestName });
     const path = join(dirname(this.sourcePath(problem)!), `${name}${CONTEST}`);
     if (await this.findContest(problem.contestId)) return;
-    await writeFile(path, `${contestUrl(problem.contestId)}\n`, { flag: 'wx' }).catch(error => {
+    const text = `${contestUrl(problem.contestId)}\n`;
+    await create(path, text).catch(async error => {
       if (error.code !== 'EEXIST') throw error;
+      if ((await read(path))?.trim() === '') await replaceFile(path, text);
     });
   }
 
@@ -439,14 +485,18 @@ export class Store {
 
   /** Brings in notes that changed in the files of a folder. Returns whether any did. */
   refreshNotes(folder: string): Promise<boolean> {
+    // A checkout in Git changes many files at once. Reading them once will do.
+    if (this.refreshing.has(folder)) return Promise.resolve(false);
+    this.refreshing.add(folder);
     let changed = false;
     const inside = this.folderOf(join(folder, 'any'));
     return this.inTurn(async () => {
+      this.refreshing.delete(folder);
       const questions = await this.questionsIn(folder);
       for (const problem of this.all()) {
         // What is about to be written is newer than what the file says.
         if (!problem.source || this.noting.has(problem.id) || problem.source.split('/').slice(0, -1).join('/') !== inside) continue;
-        const notes = (await this.findQuestion(problem, async () => questions))?.notes;
+        const notes = (await this.findQuestion(problem, async () => questions).catch(() => problem))?.notes;
         if (notes === problem.notes || this.noting.has(problem.id)) continue;
         problem.notes = notes;
         changed = true;
@@ -457,7 +507,9 @@ export class Store {
   /** Makes sure that the question is beside the solution. If it is, its notes count, and not those in memory. */
   async ensureQuestion(problem: Problem): Promise<void> {
     if (!problem.source || this.noting.has(problem.id)) return;
-    const found = await this.findQuestion(problem);
+    // One that can't be read now is not missing.
+    const found = await this.findQuestion(problem).catch(() => null);
+    if (found === null) return;
     if (found) problem.notes = found.notes;
     if (!found?.address || this.isUnnamed(found, problem)) await this.saveNotes(problem);
   }
@@ -467,8 +519,8 @@ export class Store {
     return basename(path) === problem.namelessFile && problem.name !== problem.id;
   }
 
-  /** Writes the question and the notes below it. */
-  async saveNotes(problem: Problem, text = problem.notes ?? ''): Promise<void> {
+  /** Writes the question and the notes below it. `base` is what the notes were made from. */
+  async saveNotes(problem: Problem, text = problem.notes ?? '', base?: string): Promise<void> {
     if (!problem.source) return;
     problem.notes = tidy(text);
     const turn = Symbol();
@@ -476,11 +528,12 @@ export class Store {
     try {
       await this.inTurn(async () => {
         const old = await this.findQuestion(problem);
+        if (old) problem.notes = tidy(withChanges(problem.notes ?? '', base, old.notes));
         const isNew = !old || this.isUnnamed(old, problem);
         const path = isNew ? await this.newQuestionPath(problem) : old.path;
         if (isNew) problem.namelessFile = problem.name === problem.id ? basename(path) : undefined;
         const content = questionText(old?.address ?? problemUrl(problem), problem.notes);
-        if (path !== old?.path || content !== (await read(path))) await replaceFile(path, content);
+        if (path !== old?.path || content !== (await readText(path))) await replaceQuestion(path, content);
         if (old && path !== old.path) await rm(old.path, { force: true });
       });
     } finally {
@@ -490,21 +543,51 @@ export class Store {
 
   async save(problem: Problem) {
     this.touch(problem.id);
-    this.keep(problem);
-    const { source, openedAt, notes, namelessFile, tests, ...facts } = problem;
-    const samples = tests.filter(test => test.sample).map(unmarked);
-    const own: Own = { name: problem.name, source, openedAt, notes: source ? undefined : notes, namelessFile, tests: tests.filter(test => !test.sample).map(unmarked) };
-    const downloaded: Downloaded = { ...facts, samples };
-    const isUsed = Boolean(source || openedAt || own.notes || own.tests.length);
+    const kept = this.keep(problem);
     const path = this.path('tests', problem);
-    const drafts = [json(downloaded), json(own)];
     // Both files in one turn, so whoever waits for it finds all of the change.
     return this.inTurn(async () => {
-      await this.write(this.path('cache', problem), drafts[0]);
-      if (this.damaged.delete(path)) await rename(path, `${path}.damaged`);
-      if (isUsed) await this.write(path, drafts[1]);
+      await this.bringIn(kept, path);
+      const { source, openedAt, notes, namelessFile, tests, ...facts } = kept;
+      const samples = tests.filter(test => test.sample).map(unmarked);
+      const own: Own = { name: kept.name, source, openedAt, notes: source ? undefined : notes, namelessFile, tests: tests.filter(test => !test.sample).map(unmarked) };
+      const downloaded: Downloaded = { ...facts, samples };
+      await this.write(this.path('cache', kept), json(downloaded));
+      if (source || openedAt || own.notes || own.tests.length) await this.write(path, json(own));
       else if (this.written.delete(path)) await rm(path, { force: true });
     });
+  }
+
+  /** Takes over what another window, Git or a sync service has changed in the user's tests since they were last read. */
+  private async bringIn(problem: Problem, path: string) {
+    const text = await readText(path);
+    const old = this.written.get(path);
+    if (text === old) return;
+    this.written.delete(path);
+    if (!text?.trim()) return;
+    const theirs = parseWith<Own>('tests', text);
+    // Whatever is wrong with it, only the user has what is in there.
+    if (!theirs) return putAside(path);
+    this.written.set(path, text);
+    const before = parseWith<Own>('tests', old);
+    if (problem.source === before?.source) problem.source = this.sourceIn(theirs);
+    if (problem.namelessFile === before?.namelessFile) problem.namelessFile = theirs.namelessFile;
+    problem.openedAt = Math.max(problem.openedAt ?? 0, theirs.openedAt ?? 0) || undefined;
+
+    const known = new Map(before?.tests.map(test => [test.id, JSON.stringify(test)]));
+    const isUnchanged = (test: TestCase) => JSON.stringify(unmarked(test)) === known.get(test.id);
+    const left = new Set(theirs.tests.map(({ id }) => id));
+    const tests = problem.tests.filter(test => test.sample || left.has(test.id) || !isUnchanged(test));
+    for (const test of theirs.tests) {
+      const change = JSON.stringify(test);
+      if (change === known.get(test.id)) continue;
+      const ours = tests.find(({ id }) => id === test.id);
+      if (!ours) tests.push({ ...test, sample: false });
+      else if (ours.sample || isUnchanged(ours)) Object.assign(ours, test, { sample: false });
+      // Changed in both places, so there are two tests now.
+      else if (change !== JSON.stringify(unmarked(ours))) tests.push({ ...test, id: newTestId(), sample: false });
+    }
+    problem.tests = tests;
   }
 
   private async write(path: string, text: string) {
@@ -518,6 +601,11 @@ export class Store {
     const writing = this.writing.then(work);
     this.writing = writing.catch(() => {});
     return writing;
+  }
+
+  /** Resolves when everything so far is written. */
+  idle(): Promise<void> {
+    return this.writing;
   }
 
   private async saveStatement(ref: ProblemRef, html: string) {
@@ -569,7 +657,7 @@ export class Store {
       ...known,
       ...ref,
       id,
-      name: imported.name.replace(/^[A-Z]\d{0,2}\.\s+/, '') || known?.name || id,
+      name: imported.name.replace(/^([A-Z]\d{0,2}|\d{1,2})\.\s+/, '') || known?.name || id,
       contestName: imported.contestName ?? known?.contestName,
       timeLimitMs: imported.timeLimitMs ?? known?.timeLimitMs,
       memoryLimitMb: imported.memoryLimitMb ?? known?.memoryLimitMb,
@@ -578,7 +666,7 @@ export class Store {
       tests: [...samples, ...(known?.tests.filter(test => !test.sample) ?? [])],
     });
     // It may be here because someone deleted the files.
-    for (const kind of ['cache', 'tests'] as const) this.written.delete(this.path(kind, problem));
+    this.written.delete(this.path('cache', problem));
     await this.save(problem);
     if (imported.statement) await this.saveStatement(problem, imported.statement);
     return problem;
@@ -587,7 +675,7 @@ export class Store {
 
 /** Fills in the file pattern. The result always stays inside the solutions folder. */
 export function sourceFor(pattern: string, problem: Problem, extension: string): string {
-  const parts = fill(pattern, problem).split(/[\\/]+/).map(usable).filter(part => part && part !== '.' && part !== '..');
+  const parts = fill(pattern, problem).split(/[\\/]+/).map(part => usable(cut(part))).filter(part => part && part !== '.' && part !== '..');
   return (parts.length ? parts.join('/') : problem.id) + extension;
 }
 

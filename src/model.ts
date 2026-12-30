@@ -164,10 +164,14 @@ export const problemHeading = (problem: Problem) => (problem.name === problem.id
 /** Makes a title fit for a file or folder on any system. */
 export const fileName = (title: string) => {
   const clean = title.replace(/[<>:"/\\|?*\x00-\x1f]+/g, ' ').replace(/\s+/g, ' ').trim();
-  // Files get longer names for a moment while they are written, and systems count bytes.
-  const letters = [...clean].slice(0, 60);
+  return cut([...clean].slice(0, 60).join('')).replace(/[. ]+$/, '');
+};
+
+/** Makes room for endings. Files get longer names for a moment while they are written, and systems count bytes. */
+export const cut = (name: string) => {
+  const letters = [...name];
   while (new TextEncoder().encode(letters.join('')).length > 180) letters.pop();
-  return letters.join('').replace(/[. ]+$/, '');
+  return letters.join('');
 };
 
 /** For text of others in a notification, where VS Code would turn `[a](b)` into a link that may run commands. */

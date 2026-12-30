@@ -3,7 +3,7 @@
   "displayName": "Codeforces for Visual Studio Code",
   "description": "Find, test and submit Codeforces problems in VS Code. Unofficial. No telemetry: your handle, password and code go only to Codeforces.",
   "version": "0.10.1",
-  "publisher": "tsurgcom",
+  "publisher": "tsurg",
   "license": "MIT",
   "private": true,
   "engines": {
@@ -591,94 +591,202 @@
         "when": "codeforces.hasProblem"
       }
     ],
-    "configuration": {
-      "title": "Codeforces",
-      "properties": {
-        "codeforces.folder": {
-          "type": "string",
-          "default": "",
-          "scope": "machine",
-          "markdownDescription": "The folder for all solutions, whatever project is open. You are asked the first time.",
-          "order": 0
-        },
-        "codeforces.handle": {
-          "type": "string",
-          "default": "",
-          "markdownDescription": "The Codeforces handle in use. Change it with **Codeforces: Switch Account…**, which also remembers your other accounts.",
-          "order": 1
-        },
-        "codeforces.language": {
-          "type": "string",
-          "default": "",
-          "markdownDescription": "Language for new solutions: `cpp`, `c`, `python`, `java`, `kotlin`, `rust`, `go`, `javascript`, or a key you add in `#codeforces.languages#`. You are asked the first time.",
-          "order": 2
-        },
-        "codeforces.filePattern": {
-          "type": "string",
-          "default": "${contest} ${contestName}/${index}",
-          "markdownDescription": "Where new solutions go inside the solutions folder, without the extension. Variables: `${contest}`, `${contestName}`, `${index}`, `${slug}`, `${rating}`.",
-          "order": 3
-        },
-        "codeforces.templates": {
-          "type": "object",
-          "default": {},
-          "scope": "machine",
-          "additionalProperties": {
-            "type": "string"
+    "configuration": [
+      {
+        "title": "General",
+        "order": 0,
+        "properties": {
+          "codeforces.folder": {
+            "type": "string",
+            "default": "",
+            "scope": "machine",
+            "markdownDescription": "The folder for all solutions, whatever project is open. You are asked the first time.",
+            "order": 0
           },
-          "markdownDescription": "Template file per language, for example `{ \"cpp\": \"~/cp/template.cpp\" }`. `${cursor}` in the file marks where the cursor lands.",
-          "order": 4
-        },
-        "codeforces.languages": {
-          "type": "object",
-          "default": {},
-          "scope": "machine",
-          "markdownDescription": "Override or add languages. Commands are argument lists, not shell strings. Variables: `${file}`, `${out}` (binary path), `${outDir}`. `submitAs` lists regular expressions tried in order against the language menu on Codeforces. `debug` takes settings for the debugger, as in a `launch.json`, with `${input}` for the file that holds the input.\n\n```json\n{ \"cpp\": { \"compile\": [\"clang++\", \"-std=c++23\", \"-O2\", \"-o\", \"${out}\", \"${file}\"] } }\n```",
-          "additionalProperties": {
+          "codeforces.handle": {
+            "type": "string",
+            "default": "",
+            "markdownDescription": "The Codeforces handle in use. Change it with **Codeforces: Switch Account…**, which also remembers your other accounts.",
+            "order": 1
+          },
+          "codeforces.language": {
+            "type": "string",
+            "default": "",
+            "markdownDescription": "Language for new solutions: `cpp`, `c`, `python`, `java`, `kotlin`, `rust`, `go`, `javascript`, or a key you add in `#codeforces.languages#`. You are asked the first time.",
+            "order": 2
+          },
+          "codeforces.filePattern": {
+            "type": "string",
+            "default": "${contest} ${contestName}/${index}",
+            "markdownDescription": "Where new solutions go inside the solutions folder, without the extension. Variables: `${contest}`, `${contestName}`, `${index}`, `${slug}`, `${rating}`.",
+            "order": 3
+          },
+          "codeforces.templates": {
             "type": "object",
-            "properties": {
-              "extension": {
-                "type": "string"
-              },
-              "compile": {
-                "type": "array",
-                "items": {
-                  "type": "string"
-                }
-              },
-              "run": {
-                "type": "array",
-                "items": {
-                  "type": "string"
-                }
-              },
-              "submitAs": {
-                "type": "array",
-                "items": {
-                  "type": "string"
-                }
-              },
-              "debug": {
-                "type": "object"
-              }
-            }
+            "default": {},
+            "scope": "machine",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "markdownDescription": "Template file per language, for example `{ \"cpp\": \"~/cp/template.cpp\" }`. `${cursor}` in the file marks where the cursor lands.",
+            "order": 4
           },
-          "order": 5
-        },
-        "codeforces.runTestsOnSave": {
-          "type": "boolean",
-          "default": false,
-          "description": "Run the tests every time a solution is saved.",
-          "order": 6
-        },
-        "codeforces.submitDirectly": {
-          "type": "boolean",
-          "default": true,
-          "description": "Submit in the background. Turn this off to look at the Codeforces form and press Submit there yourself.",
-          "order": 7
+          "codeforces.languages": {
+            "type": "object",
+            "default": {},
+            "scope": "machine",
+            "markdownDescription": "Override or add languages. Commands are argument lists, not shell strings. Variables: `${file}`, `${out}` (binary path), `${outDir}`. `submitAs` lists regular expressions tried in order against the language menu on Codeforces. `debug` takes settings for the debugger, as in a `launch.json`, with `${input}` for the file that holds the input.\n\n```json\n{ \"cpp\": { \"compile\": [\"clang++\", \"-std=c++23\", \"-O2\", \"-o\", \"${out}\", \"${file}\"] } }\n```",
+            "additionalProperties": {
+              "type": "object",
+              "properties": {
+                "extension": {
+                  "type": "string"
+                },
+                "compile": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "run": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "submitAs": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "debug": {
+                  "type": "object"
+                }
+              }
+            },
+            "order": 5
+          }
+        }
+      },
+      {
+        "title": "Question",
+        "order": 1,
+        "properties": {
+          "codeforces.questionSide": {
+            "type": "string",
+            "enum": [
+              "left",
+              "right"
+            ],
+            "enumDescriptions": [
+              "Left of the code.",
+              "Right of the code."
+            ],
+            "default": "left",
+            "markdownDescription": "Where questions open. Dragging a question to the other side changes this too.",
+            "order": 0
+          },
+          "codeforces.questionTabs": {
+            "type": "string",
+            "enum": [
+              "single",
+              "perProblem"
+            ],
+            "enumDescriptions": [
+              "One tab that shows the problem you are working on.",
+              "A tab for every problem you open."
+            ],
+            "default": "single",
+            "markdownDescription": "How many questions can be open at once.",
+            "order": 1
+          },
+          "codeforces.pinQuestion": {
+            "type": "boolean",
+            "default": true,
+            "markdownDescription": "Pin the question as the first tab. Applies to `single` in `#codeforces.questionTabs#`.",
+            "order": 2
+          },
+          "codeforces.openQuestionWithSolution": {
+            "type": "boolean",
+            "default": true,
+            "markdownDescription": "Open the question when you open its solution.",
+            "order": 3
+          },
+          "codeforces.openContestWithSolution": {
+            "type": "boolean",
+            "default": true,
+            "markdownDescription": "Open the contest behind the question when you open a solution.",
+            "order": 4
+          },
+          "codeforces.textSize": {
+            "type": "number",
+            "default": 112,
+            "minimum": 80,
+            "maximum": 200,
+            "markdownDescription": "Text size of questions, in percent.",
+            "order": 5
+          }
+        }
+      },
+      {
+        "title": "Tests",
+        "order": 2,
+        "properties": {
+          "codeforces.runTestsOnSave": {
+            "type": "boolean",
+            "default": false,
+            "description": "Run the tests every time a solution is saved.",
+            "order": 0
+          },
+          "codeforces.timeLimitFactor": {
+            "type": "number",
+            "default": 1,
+            "minimum": 0.1,
+            "maximum": 10,
+            "markdownDescription": "Multiplies the time limit when tests run here. Raise it if your computer is slower than Codeforces.",
+            "order": 1
+          },
+          "codeforces.addFailedTests": {
+            "type": "boolean",
+            "default": true,
+            "markdownDescription": "After a rejected submission, add the test it failed to your tests, if Codeforces shows it in full.",
+            "order": 2
+          }
+        }
+      },
+      {
+        "title": "Submitting",
+        "order": 3,
+        "properties": {
+          "codeforces.submitDirectly": {
+            "type": "boolean",
+            "default": true,
+            "description": "Submit in the background. Turn this off to look at the Codeforces form and press Submit there yourself.",
+            "order": 0
+          },
+          "codeforces.testBeforeSubmitting": {
+            "type": "boolean",
+            "default": true,
+            "markdownDescription": "Run the tests before submitting, and ask first if any of them fail.",
+            "order": 1
+          }
+        }
+      },
+      {
+        "title": "Practice",
+        "order": 4,
+        "properties": {
+          "codeforces.reviewAfterDays": {
+            "type": "integer",
+            "default": 7,
+            "minimum": 0,
+            "markdownDescription": "Days until a hard problem you solved is suggested again. `0` never suggests one again.",
+            "order": 0
+          }
         }
       }
-    },
+    ],
     "customEditors": [
       {
         "viewType": "codeforces.question",

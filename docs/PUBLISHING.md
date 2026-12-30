@@ -15,7 +15,7 @@ Then, under Settings > Advanced Security, enable **Private vulnerability reporti
 ### 2. Create the Marketplace publisher
 
 1. Sign in with a Microsoft account at <https://marketplace.visualstudio.com/manage>.
-2. Click **Create publisher**. The ID must be `tsurgcom`, as in `package.json`. It cannot be changed later. The name is shown to users.
+2. Click **Create publisher**. The ID must be `tsurg`, as in `package.json`. It cannot be changed later. The name is shown to users.
 3. Read the [publisher agreement](https://aka.ms/vsmarketplace-agreement) before you accept it. It wants what an extension does with data to be in the README (section 8), and something published within 60 days.
 
 ### 3. Upload the first version by hand
@@ -47,7 +47,7 @@ This is the registry that VSCodium and other editors use. ([Steps](https://githu
 1. Register at [eclipse.org](https://accounts.eclipse.org/user/register), with your GitHub username filled in.
 2. Log in to <https://open-vsx.org> with GitHub. In Settings > Profile, log in with Eclipse and sign the Publisher Agreement.
 3. In Settings > Access Tokens, generate a token.
-4. Create the namespace: `npx ovsx create-namespace tsurgcom -p <token>`
+4. Create the namespace: `npx ovsx create-namespace tsurg -p <token>`
 5. Save the token as the secret `OVSX_PAT`: on GitHub, open Settings > Secrets and variables > Actions > **New repository secret**. Or run `gh secret set OVSX_PAT` and paste it when asked, so that it does not end up in the shell history.
 6. To lose the "unverified" warning, [claim the namespace](https://github.com/eclipse-openvsx/openvsx/wiki/Namespace-Access). That is a public issue on GitHub.
 
@@ -62,6 +62,6 @@ This is the registry that VSCodium and other editors use. ([Steps](https://githu
    git push origin vX.Y.Z
    ```
 
-4. Look at the run under Actions, and then at the [Marketplace page](https://marketplace.visualstudio.com/items?itemName=tsurgcom.codeforces).
+4. Look at the run under Actions, and then at the [Marketplace page](https://marketplace.visualstudio.com/items?itemName=tsurg.codeforces).
 
 A version can be published only once. If something is wrong, release a higher one. Don't remove the extension: its name could then never be used again.

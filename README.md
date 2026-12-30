@@ -17,7 +17,7 @@ On Windows, submit with `Ctrl+Alt+Enter`: `Ctrl+Alt+S` types a letter on some ke
 Search for “Codeforces for Visual Studio Code” in the Extensions view, or run:
 
 ```sh
-code --install-extension tsurgcom.codeforces
+code --install-extension tsurg.codeforces
 ```
 
 You need:

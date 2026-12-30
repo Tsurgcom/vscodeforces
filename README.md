@@ -39,6 +39,8 @@ Click Codeforces in the activity bar, open a problem and press **Start solving**
   tests/                    your own tests
 ```
 
+Run **Codeforces: Open Settings** to change where files go, how questions open and how tests run.
+
 ## Account and privacy
 
 An account is optional. With your handle, the extension loads your public submissions and rating, also in the background. When you submit, your code goes to Codeforces.

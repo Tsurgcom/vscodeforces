@@ -178,12 +178,25 @@ func main() {
   },
 };
 
-/** Built-in languages with the user's overrides laid on top. */
+const isText = (value: unknown) => typeof value === 'string';
+const isList = (value: unknown) => Array.isArray(value) && value.every(isText);
+const FIELDS: Record<keyof Language, (value: unknown) => boolean> = {
+  name: isText,
+  extension: isText,
+  compile: isList,
+  run: isList,
+  submitAs: isList,
+  debug: value => typeof value === 'object',
+  template: isText,
+};
+
+/** Built-in languages with the user's overrides laid on top. What is not of the right type is left out. */
 export function resolveLanguages(overrides: Record<string, Partial<Language>>): Record<string, Language> {
   const result: Record<string, Language> = { ...builtinLanguages };
   for (const [key, override] of Object.entries(overrides)) {
     const base = result[key] ?? { name: key, extension: `.${key}`, run: [], submitAs: [], template: '${cursor}' };
-    result[key] = { ...base, ...override };
+    const usable = Object.entries(override ?? {}).filter(([field, value]) => FIELDS[field as keyof Language]?.(value));
+    result[key] = { ...base, ...Object.fromEntries(usable) };
   }
   return result;
 }

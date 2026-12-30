@@ -148,7 +148,7 @@ pre mark {
 }
 
 /* Every problem of the round, one press away. */
-.round { display: flex; flex-wrap: wrap; gap: 2px; padding: 0 6px 8px; }
+.round { display: flex; flex-wrap: wrap; gap: 2px; padding: 8px 6px 0; }
 .round button {
   min-width: 24px;
   height: 22px;

@@ -5,7 +5,7 @@ import { type RunState, type TestResult, problemHeading, testNames } from '../sr
 import { type Article, type Sample, buildArticle, copyButton, element, limitElement } from './article';
 import { Notes } from './notes';
 import { hide } from './popover';
-import { Button, Icon, IconButton, OUTCOMES, Rating, Star, inSeconds, isFailure, vscode } from './shared';
+import { Button, Icon, IconButton, OUTCOMES, PageLink, Rating, Star, inSeconds, isFailure, vscode } from './shared';
 import './statement.css';
 
 const send = (message: StatementMessage) => vscode.postMessage(message);
@@ -35,7 +35,6 @@ function Bar({ state }: { state: StatementState }) {
       <span class="bar-title" aria-hidden="true">
         {problemHeading(problem)}
       </span>
-      <Button onClick={() => command('openPage')}>Open on Codeforces</Button>
       {!problem.source && (
         <Button primary onClick={() => send({ type: 'start' })}>
           Start solving
@@ -51,7 +50,10 @@ function Heading({ state, limits, files }: { state: StatementState; limits: Arti
     <>
       <div class="title">
         <h1>{problemHeading(problem)}</h1>
-        <Star saved={saved} onClick={() => send({ type: 'save' })} />
+        <span class="title-tools">
+          <Star saved={saved} onClick={() => send({ type: 'save' })} />
+          <PageLink onClick={() => command('openPage')} />
+        </span>
       </div>
       <p class="facts">
         <button class="link" title="Show all problems of this contest" onClick={() => send({ type: 'contest' })}>

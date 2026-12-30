@@ -5,13 +5,15 @@ html { scrollbar-gutter: stable; }
 body { font-variant-numeric: tabular-nums; }
 #root { display: block; max-width: 780px; margin: 0 auto; padding: 20px clamp(28px, 5vw, 40px) 64px; }
 header { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 8px 16px; }
-h1 { flex: 1 1 16em; margin: 0; font-size: 1.75em; font-weight: 600; line-height: 1.25; text-wrap: balance; }
-.facts { margin-top: 6px; color: var(--muted); }
+header .heading { flex: 1 1 16em; }
+.facts { margin-top: 8px; color: var(--muted); }
 /* The same height with and without a selection, so that nothing moves. */
-.line { display: flex; align-items: center; justify-content: space-between; gap: 12px; height: 28px; margin-top: 4px; }
-.line .facts { overflow: hidden; margin: 0; white-space: nowrap; text-overflow: ellipsis; }
+.line { display: flex; align-items: center; justify-content: space-between; gap: 12px; height: 28px; margin-top: 24px; }
+/* Under the names of the problems. */
+.line .count { padding-left: 12px; }
+.line .toolbar { margin-left: auto; }
 
-table { width: 100%; margin-top: 10px; border-spacing: 0; }
+table { width: 100%; margin-top: 12px; border-spacing: 0; }
 /* The current row shows where the keyboard is. */
 .list:focus { outline: none; }
 tr { cursor: pointer; user-select: none; }
@@ -37,4 +39,3 @@ tr:hover .star .icon-button, .star:focus-within .icon-button, .list:focus .curre
 
 /* Names matter most. The icon still tells how it went. */
 @media (max-width: 480px) { .progress { display: none; } }
-.buttons { display: flex; flex-wrap: wrap; gap: 6px; }

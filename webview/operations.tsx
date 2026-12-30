@@ -67,7 +67,7 @@ export function ProblemTools({ picked, isAll, send, onMenu }: ProblemToolsProps)
   const them = ids.length === 1 ? '1 problem' : `${isAll ? 'all ' : ''}${ids.length.toLocaleString('en')} problems`;
   return (
     <Toolbar label={isAll ? 'All problems' : 'Selected problems'}>
-      {!isAll && <IconButton icon="link-external" label={`Open ${them} on Codeforces`} onClick={() => send({ type: 'browse', ids })} />}
+      {!isAll && <IconButton icon="link-external" label={`Open ${them} in Codeforces`} onClick={() => send({ type: 'browse', ids })} />}
       <IconButton icon="code" label={`Start solving ${them}`} disabled={!startable} onClick={() => send({ type: 'start', ids })} />
       <IconButton icon="cloud-download" label={`Load ${them}`} onClick={() => send({ type: 'load', ids })} />
       <IconButton icon={saved ? 'star-full' : 'star-empty'} label={saved ? `Remove ${them} from Saved` : `Save ${them}`} onClick={() => send({ type: 'save', ids })} />

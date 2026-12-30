@@ -64,6 +64,13 @@ export const IconButton = (props: {
   </button>
 );
 
+/** Beside a title, where it stays out of sight like the star until it is wanted. */
+export const PageLink = ({ onClick }: { onClick: () => void }) => (
+  <button class="icon-button page-link" title="Open in Codeforces" aria-label="Open in Codeforces" onClick={onClick}>
+    <Icon name="link-external" />
+  </button>
+);
+
 export const Star = ({ saved, onClick, tabIndex }: { saved: boolean; onClick: () => void; tabIndex?: number }) => {
   const label = saved ? 'Remove from Saved' : 'Save';
   return (

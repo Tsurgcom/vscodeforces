@@ -1187,7 +1187,7 @@ export class Studio implements vscode.Disposable {
   }
 
   private async browse(ids: string[]) {
-    await this.confirmMany(ids.length, `Open ${ids.length} problems on Codeforces?`, 'Each one opens in a tab of its own.', 'Open');
+    await this.confirmMany(ids.length, `Open ${ids.length} problems in Codeforces?`, 'Each one opens in a tab of its own.', 'Open');
     for (const ref of this.refsOf(ids)) await this.showPage(problemUrl(ref));
   }
 

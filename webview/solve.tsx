@@ -21,6 +21,21 @@ function App({ state }: { state: SolveState }) {
 
   return (
     <>
+      {state.round.length > 1 && (
+        <nav class="round" aria-label="Problems in this round">
+          {state.round.map(({ id, index, status, tooltip }) => (
+            <button
+              class={status}
+              aria-current={id === problem.id}
+              aria-label={status ? `${index}, ${status}` : index}
+              title={tooltip}
+              onClick={() => id !== problem.id && send({ type: 'open', id })}
+            >
+              {index}
+            </button>
+          ))}
+        </nav>
+      )}
       <header class="head">
         <div class="head-row">
           <h1>
@@ -50,21 +65,6 @@ function App({ state }: { state: SolveState }) {
           )}
         </div>
       </header>
-      {state.round.length > 1 && (
-        <nav class="round" aria-label="Problems in this round">
-          {state.round.map(({ id, index, status, tooltip }) => (
-            <button
-              class={status}
-              aria-current={id === problem.id}
-              aria-label={status ? `${index}, ${status}` : index}
-              title={tooltip}
-              onClick={() => id !== problem.id && send({ type: 'open', id })}
-            >
-              {index}
-            </button>
-          ))}
-        </nav>
-      )}
       {state.submission && <Submission submission={state.submission} />}
       {state.page && <Page page={state.page} />}
       {problem.interactive && !state.judged && (

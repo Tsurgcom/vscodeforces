@@ -13,6 +13,7 @@ html { scrollbar-gutter: stable; }
   align-items: center;
   justify-content: flex-end;
   gap: 4px;
+  min-height: 37px;
   padding: 6px 12px;
   border-bottom: 1px solid transparent;
   background: var(--vscode-editor-background);
@@ -21,7 +22,7 @@ html { scrollbar-gutter: stable; }
 .bar nav { display: flex; }
 .bar .button { min-height: 24px; padding: 1px 10px; white-space: nowrap; }
 .bar .button + .button { margin-left: 2px; }
-.bar .icon-button { flex: none; }
+.bar .icon-button { flex: none; width: 28px; height: 24px; }
 .bar-title {
   flex: 1 1 0;
   min-width: 0;
@@ -36,12 +37,6 @@ html { scrollbar-gutter: stable; }
 .scrolled .bar-title { opacity: 1; }
 
 .page { max-width: 780px; margin: 0 auto; padding: 14px clamp(16px, 5vw, 40px) 64px; }
-.heading h1 { margin: 0; font-size: 1.75em; font-weight: 600; line-height: 1.25; text-wrap: balance; }
-.title { display: flex; gap: 4px; }
-/* As tall as a line of the title, which keeps it in the middle of the first one. */
-.title .star-button { flex: none; width: 2em; height: calc(1.75em * 1.25); font-size: inherit; }
-.title .star-button .codicon { font-size: 1.75em; }
-.heading:not(:hover) .star-button:not([aria-pressed='true'], :focus-visible) { opacity: 0; }
 .facts { margin: 6px 0 0; color: var(--muted); }
 
 /* The numbers that decide which algorithm is fast enough, those in the text included. */

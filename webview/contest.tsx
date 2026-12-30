@@ -4,7 +4,7 @@ import type { ContestMessage, ContestRow, ContestState, PickedProblems } from '.
 import { CheckBox, Count, ProblemTools, useChoosing } from './operations';
 import { isPlain, isRemoval, offerMenu, openMenu, press, type } from './picking';
 import { type Selection, follow, move, rowsOf, startWith, targets } from './selection';
-import { Button, Icon, Rating, Star, vscode } from './shared';
+import { Button, Icon, PageLink, Rating, Star, vscode } from './shared';
 import './contest.css';
 
 const send = (message: ContestMessage) => vscode.postMessage(message);
@@ -45,7 +45,7 @@ function Row({ problem, isSelected, isChecked, isCurrent, onPress, onCheck }: Ro
   );
 }
 
-function Problems({ problems, facts }: { problems: ContestRow[]; facts: string }) {
+function Problems({ problems }: { problems: ContestRow[] }) {
   const ids = problems.map(({ id }) => id).join();
   const rows = useMemo(() => rowsOf(problems.map(({ id }) => id)), [ids]);
   const [before, setList] = useState<Selection>(() => startWith(rows));
@@ -95,7 +95,7 @@ function Problems({ problems, facts }: { problems: ContestRow[]; facts: string }
   return (
     <>
       <div class="line">
-        {isChoosing ? <Count count={selected.size} onClear={clear} /> : <p class="facts">{facts}</p>}
+        {isChoosing && <Count count={selected.size} onClear={clear} />}
         <ProblemTools picked={picked} isAll={!isChoosing} send={send} onMenu={button => openMenu(table.current!, picked, button)} />
       </div>
       <table
@@ -144,15 +144,20 @@ function Contest({ id, name, time, problems, complete, page }: ContestState) {
   return (
     <>
       <header>
-        <h1>{name}</h1>
-        <div class="buttons">
-          <Button onClick={() => send({ type: 'browse-contest' })}>Open on Codeforces</Button>
+        <div class="heading">
+          <div class="title">
+            <h1>{name}</h1>
+            <span class="title-tools">
+              <PageLink onClick={() => send({ type: 'browse-contest' })} />
+            </span>
+          </div>
+          {facts.length > 0 && <p class="facts">{facts.join(' · ')}</p>}
+        </div>
           <Button disabled={!submittable.length} title={submittable.length ? undefined : 'Nothing to submit'} onClick={() => send({ type: 'submit', ids: submittable })}>
             Submit All
           </Button>
-        </div>
       </header>
-      {problems.length > 0 ? <Problems key={id} problems={problems} facts={facts.join(' · ')} /> : facts.length > 0 && <p class="facts">{facts.join(' · ')}</p>}
+      {problems.length > 0 && <Problems key={id} problems={problems} />}
       {page?.phase === 'loading' && !problems.length && <p class="facts" role="status">Loading from Codeforces…</p>}
       {page?.phase === 'failed' && (
         <div class="failed">

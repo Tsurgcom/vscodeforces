@@ -1,5 +1,5 @@
 # Changelog
 
-## 0.11.0
+## 0.12.0
 
 First public release.

@@ -54,6 +54,18 @@ export async function closePages(panels: vscode.WebviewPanel[], asleep: vscode.T
   if (asleep.length) await vscode.window.tabGroups.close(asleep, true);
 }
 
+/** A tab that goes behind a new question. */
+export interface Companion {
+  create(column: vscode.ViewColumn): void;
+  /** Whether it should be pinned. */
+  pin: boolean;
+  /** It is there, and pinned if that was possible. */
+  done(pinned: boolean): void;
+}
+
+/** Pins the active tab, which is the only one that VS Code lets us pin. */
+export const pinActive = () => run('workbench.action.pinEditor');
+
 export const questionSide = (): Side => (settings().get('questionSide') === 'right' ? 'right' : 'left');
 
 const editorSettings = () => vscode.workspace.getConfiguration('workbench.editor');
@@ -296,62 +308,64 @@ export class Editors implements vscode.Disposable {
   }
 
   /**
-   * Opens a question with `create`, on its side of the code. Only the active tab can be pinned and only the
+   * Opens a page with `create`, on the questions' side of the code. Only the active tab can be pinned and only the
    * active group can be moved, so that group is made active first by opening a file in it that is open anyway.
-   * Returns whether there was a chance to pin it.
    */
-  async addQuestion(create: (column: vscode.ViewColumn) => void, pin: boolean): Promise<boolean> {
+  async addPage(create: (column: vscode.ViewColumn) => void, behind?: Companion) {
     const code = this.files().includes(activeFile() ?? '') && vscode.window.activeTextEditor!.document;
-    const settled = await this.placeQuestion(create, pin);
+    await this.placePage(create, behind);
     // With a low `workbench.editor.limit`, VS Code has just closed the code to make room.
     if (code && editorSettings().get('limit.enabled') && !this.files().includes(code.uri.fsPath)) {
       await this.placeCode(code, { preview: false });
       await this.reopened(code.uri);
     }
-    return settled;
   }
 
-  private async placeQuestion(create: (column: vscode.ViewColumn) => void, pin: boolean): Promise<boolean> {
+  private async placePage(create: (column: vscode.ViewColumn) => void, behind?: Companion) {
     const groups = await this.groups();
     const stay = groups.findIndex(({ active }) => active) + 1;
     const code = codeColumn(groups);
     const isEmpty = code !== undefined && !groups[code - 1].tabs;
     const column = questionColumn(groups) ?? (isEmpty ? code : undefined);
     const empty = groups.findIndex(({ tabs }) => !tabs) + 1;
-    let count = 0;
-    const add = (column: vscode.ViewColumn) => {
-      count = allTabs().length;
+    /** Returns whether the page is in the active group, and on top there. */
+    const open = async (create: (column: vscode.ViewColumn) => void, column: vscode.ViewColumn, isKind: (tab: vscode.Tab) => boolean) => {
+      const count = allTabs().length;
       create(column);
-    };
-    const isShown = () => {
-      const { activeTab } = vscode.window.tabGroups.activeTabGroup;
-      return allTabs().length > count && activeTab !== undefined && (pin ? isQuestion(activeTab) : isPage(activeTab));
-    };
-    const settle = async () => {
+      const isShown = () => {
+        const { activeTab } = vscode.window.tabGroups.activeTabGroup;
+        return allTabs().length > count && activeTab !== undefined && isKind(activeTab) && isPage(activeTab);
+      };
       await until(isShown);
-      if (!isShown()) return false;
-      if (pin) await run('workbench.action.pinEditor');
-      if (column === undefined || isEmpty) await this.lock();
-      return true;
+      return isShown();
     };
-    if (column === stay) {
-      add(column);
-      return settle();
-    }
-    if (column && !pin) {
-      add(column);
-      return true;
+    const add = async (target: vscode.ViewColumn) => {
+      if (behind) {
+        const pinned = behind.pin && (await open(behind.create, target, isContest));
+        if (pinned) await pinActive();
+        else if (!behind.pin) behind.create(target);
+        behind.done(pinned);
+      }
+      if ((await open(create, target, isOurs)) && (column === undefined || isEmpty)) await this.lock();
+    };
+    if (column === stay) return add(column);
+    if (column && !behind?.pin) {
+      behind?.create(column);
+      behind?.done(false);
+      return create(column);
     }
     const files = [...(code ? allGroups()[code - 1].tabs : []), ...allTabs()].map(({ input }) => input);
     const input = files.find(input => input instanceof vscode.TabInputText && input.uri.scheme === 'file') as vscode.TabInputText | undefined;
     if (!input) {
       const target = column || empty || groups.length + 1;
-      add(target);
+      const count = allTabs().length;
+      behind?.create(target);
+      behind?.done(false);
+      create(target);
       await until(() => allTabs().length > count);
-      if (column || !code) return false;
       // The new group can't be moved, but the one with the code can.
-      await this.moveBeside(code, target, opposite(questionSide()));
-      return false;
+      if (!column && code) await this.moveBeside(code, target, opposite(questionSide()));
+      return;
     }
     // A new group is put at the very end, which would be in a floating window if there is one.
     const isFloating = !column && !empty && (await this.layout()).length < groups.length;
@@ -371,19 +385,17 @@ export class Editors implements vscode.Disposable {
       viewColumn = await this.moveBeside(opened, code!, questionSide(), true);
       back = columnAfter(back, opened, viewColumn);
     }
-    add(viewColumn);
-    const settled = await settle();
+    await add(viewColumn);
     const { fsPath } = input.uri;
     // By what is beside it, because the user may have closed other groups meanwhile.
     const isExtra = (tab: vscode.Tab) => fileOf(tab) === fsPath && tab.group.tabs.some(isOurs);
     if (!column || !groups[column - 1].files.includes(fsPath)) await vscode.window.tabGroups.close(allTabs().filter(isExtra), true);
     await this.activate(back);
-    return settled;
   }
 
   /** Opens a contest with `create`: with the questions, or beside the code. With neither of them open, right here. */
   async addContest(create: (column: vscode.ViewColumn) => void) {
-    if (this.hasProblems()) await this.addQuestion(create, false);
+    if (this.hasProblems()) await this.addPage(create);
     else create(vscode.window.tabGroups.activeTabGroup.viewColumn);
   }
 

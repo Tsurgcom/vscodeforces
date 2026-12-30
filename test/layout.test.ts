@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { type Group, codeColumn, columnAfter, dragged, isParted, nextMove, places, questionColumn, sideOf } from '../src/layout';
+import { beyond, type Group, codeColumn, columnAfter, dragged, isParted, nextMove, places, questionColumn, sideOf } from '../src/layout';
 import type { Problem } from '../src/model';
 import { contestTitle, questionTitle } from '../src/titles';
 
@@ -126,4 +126,18 @@ test('titles', () => {
   assert.equal(contestTitle('Contest', 4, 'Codeforces Beta Round 4'), 'Contest');
   assert.equal(contestTitle('', 4, 'Codeforces Beta Round 4'), 'Contest');
   assert.equal(contestTitle('${contest}: ${contestName}', 4, 'Codeforces Beta Round 4'), '4: Codeforces Beta Round 4');
+});
+
+test('a limit on questions counts for each contest and spares those used last', () => {
+  const open = [
+    { id: '4A', contestId: 4 },
+    { id: '1A', contestId: 1 },
+    { id: '4B', contestId: 4 },
+    { id: '4C', contestId: 4 },
+  ];
+  const closed = (limit: number) => beyond(open, limit).map(({ id }) => id).sort();
+  assert.deepEqual(closed(2), ['4A']);
+  assert.deepEqual(closed(1), ['4A', '4B']);
+  assert.deepEqual(closed(3), []);
+  assert.deepEqual(closed(Infinity), []);
 });

@@ -1,10 +1,12 @@
 import * as vscode from 'vscode';
-import { CONTEST_EDITOR, allGroups, allTabs, closePages, isContest, sleepingTabs, titlesOutside, until } from './editors';
+import { CONTEST_EDITOR, type Companion, allGroups, allTabs, closePages, isContest, pinActive, sleepingTabs, titlesOutside, until } from './editors';
 import type { ContestMessage, ContestState } from './messages';
 import { settings } from './settings';
 import { isSingle } from './statement';
 import { CONTEST_TITLE, contestTitle } from './titles';
 import { setUpWebview } from './webview';
+
+const isPinWanted = () => settings().get('pinContest', true);
 
 const OPEN_CONTESTS = 'openContests';
 
@@ -15,13 +17,17 @@ interface Host {
   /** Someone is looking at a contest. */
   load(contestId: number): void;
   onMessage(message: ContestMessage, contestId: number): void;
-  hasSolutions(): boolean;
+  hasProblems(): boolean;
+  /** Whether tabs come and go through us at the moment. */
+  isBusy(): boolean;
 }
 
 interface Page {
   contestId: number;
   /** Whether it is ready for its state. */
   ready: boolean;
+  /** Whether it has been pinned, whatever the user made of that. */
+  pinned: boolean;
 }
 
 /** Tabs that show all problems of a contest and what the user has done of them. There is only one if there is one for the question. */
@@ -77,9 +83,28 @@ export class ContestPages {
     return !isOpen && !this.dismissed.has(contestId);
   }
 
-  /** Opens a contest that belongs to a new question. */
-  accompany(contestId: number, viewColumn: vscode.ViewColumn) {
-    if (this.isMissing(contestId)) this.create(contestId, viewColumn);
+  /** The contest that goes behind a new question, unless it is there already. */
+  behind(contestId: number): Companion | undefined {
+    const open = this.find(contestId);
+    // It was opened on its own, or where it could not be pinned. A new one can.
+    const isLoose = open !== undefined && isPinWanted() && !open[1].pinned;
+    if (!isLoose && !this.isMissing(contestId)) return undefined;
+    let page: Page | undefined;
+    return {
+      pin: isPinWanted(),
+      create: column => (page = this.create(contestId, column)),
+      done: pinned => {
+        if (page) page.pinned = pinned;
+        if (isLoose) void this.dispose([open[0]]);
+      },
+    };
+  }
+
+  /** Pins a page that is on top of the active group, if it goes with a problem. */
+  private async pin([panel, page]: [vscode.WebviewPanel, Page]) {
+    if (page.pinned || !panel.active || !isPinWanted() || !this.host.hasProblems()) return;
+    page.pinned = true;
+    await pinActive();
   }
 
   get isOpen() {
@@ -113,28 +138,33 @@ export class ContestPages {
       await until(() => this.find(contestId)?.[0].visible ?? true);
     }
     this.follow(contestId);
-    this.find(contestId)?.[0].reveal();
+    const open = this.find(contestId);
+    if (!open) return;
+    open[0].reveal();
+    if (open[1].pinned) return;
+    await until(() => open[0].active);
+    await this.pin(open);
   }
 
   private create(contestId: number, viewColumn: vscode.ViewColumn) {
     // It must not depend on being looked at to know after a restart which contest it shows. With the find
     // widget as well, VS Code would move the keyboard into it whenever it gets covered.
     const options = { retainContextWhenHidden: true };
-    this.open(contestId, vscode.window.createWebviewPanel(CONTEST_EDITOR, this.titleOf(contestId), { viewColumn, preserveFocus: true }, options));
+    return this.open(contestId, vscode.window.createWebviewPanel(CONTEST_EDITOR, this.titleOf(contestId), { viewColumn, preserveFocus: true }, options), false);
   }
 
   /** Takes over the panel that VS Code kept from before a restart. */
   restore(contestId: number, panel: vscode.WebviewPanel) {
     this.asleep.delete(contestId);
     const open = this.find(contestId);
-    if (!open) return this.open(contestId, panel);
+    if (!open) return void this.open(contestId, panel);
     panel.dispose();
     open[0].reveal(undefined, true);
   }
 
-  /** Fills a tab with a contest. */
-  open(contestId: number, panel: vscode.WebviewPanel) {
-    const page = { contestId, ready: false };
+  /** Fills a tab with a contest. One that we did not open is `pinned` or not as the user likes. */
+  open(contestId: number, panel: vscode.WebviewPanel, pinned = true): Page {
+    const page: Page = { contestId, ready: false, pinned };
     this.pages.set(panel, page);
     this.remember();
     panel.iconPath = vscode.Uri.joinPath(this.host.extensionUri, 'media', 'tab.svg');
@@ -144,9 +174,12 @@ export class ContestPages {
       if (this.closing) return;
       // Closed along with everything else, it is welcome again next time.
       const { contestId } = page;
-      setTimeout(() => this.host.hasSolutions() && this.dismissed.add(contestId), 100);
+      setTimeout(() => this.host.hasProblems() && this.dismissed.add(contestId), 100);
     });
-    panel.onDidChangeViewState(() => panel.visible && page.ready && this.host.load(page.contestId));
+    panel.onDidChangeViewState(() => {
+      if (panel.visible && page.ready) this.host.load(page.contestId);
+      if (!this.host.isBusy()) void this.pin([panel, page]);
+    });
     panel.webview.onDidReceiveMessage((message: ContestMessage) => {
       if (message.type !== 'ready') return this.host.onMessage(message, page.contestId);
       page.ready = true;
@@ -154,6 +187,7 @@ export class ContestPages {
       if (panel.visible) this.host.load(page.contestId);
     });
     setUpWebview(panel.webview, this.host.extensionUri, 'contest');
+    return page;
   }
 
   update() {
@@ -188,8 +222,13 @@ export class ContestPages {
   }
 
   /** Moves the contests to the group of the questions. Returns whether any were elsewhere. */
-  gather(column: number): boolean {
-    return this.renew(titlesOutside(column, isContest), column);
+  async gather(column: number): Promise<boolean> {
+    if (!this.renew(titlesOutside(column, isContest), column)) return false;
+    const isNew = ([panel, page]: [vscode.WebviewPanel, Page]) => panel.active && !page.pinned;
+    await until(() => [...this.pages].some(isNew), 300);
+    const open = [...this.pages].find(isNew);
+    if (open) await this.pin(open);
+    return true;
   }
 
   /** Replaces pages by new ones in a certain group. */

@@ -237,6 +237,7 @@ export class Studio implements vscode.Disposable {
     this.statement = new Statements(
       {
         extensionUri,
+        memento: context.workspaceState,
         storeOf: problem => this.storeOf(problem),
         context: problem => this.statementContext(problem),
         onMessage: (message, problem, file) => void this.guard(() => this.onStatement(message, problem, file)),
@@ -250,7 +251,8 @@ export class Studio implements vscode.Disposable {
       state: id => this.contestState(id),
       load: id => void this.guard(() => this.loadRecord(id)),
       onMessage: (message, id) => void this.guard(() => this.onContest(message, id)),
-      hasSolutions: () => this.editors.hasSolutions(),
+      hasProblems: () => this.editors.hasProblems(),
+      isBusy: () => this.editors.busy,
     });
     this.tracker = new SubmissionTracker(this.api, (...update) => this.onSubmission(...update));
     this.solveView = new SidebarView(extensionUri, 'solve', () => this.solveState(), m => void this.guard(() => this.onSolve(m)));
@@ -558,6 +560,7 @@ export class Studio implements vscode.Disposable {
     }
     // Only when it is opened. A question that was closed since then stays closed.
     if (isSolution && this.editors.isNew(fsPath) && settings().get('openQuestionWithSolution', true)) void this.guard(() => this.showQuestion(problem, true));
+    else if (isSolution && this.statement.isCrowdedOut(problem)) void this.guard(() => this.showQuestion(problem, true));
   }
 
   /** The user is in the code again after opening another problem from a list, which leaves this editor the active one. */
@@ -595,19 +598,20 @@ export class Studio implements vscode.Disposable {
     return this.editors.arrange(async () => {
       // Someone going through files quickly is somewhere else by now, or has closed them all.
       if (this.active?.id !== id || (hasSolution && !this.editors.hasSolutions())) return;
-      const { contestId, source } = this.active;
-      const withContest = settings().get('openContestWithSolution', true);
-      // The user closed it along with everything that is not pinned. It can't get behind the open question, so there is a new one.
-      if (withContest && source && isSingle() && this.statement.isOpen && this.contestPages.isMissing(contestId)) await this.statement.close();
-      await this.statement.show(this.active, false, column => withContest && this.contestPages.accompany(contestId, column));
+      const { contestId } = this.active;
+      // It can't get behind the open question, so there is a new one.
+      if (isSingle() && this.statement.isOpen && this.withContest() && this.contestPages.isMissing(contestId)) await this.statement.close();
+      await this.statement.show(this.active, false, this.withContest() ? this.contestPages.behind(contestId) : undefined);
     });
   }
+
+  private readonly withContest = () => settings().get('openContestWithSolution', true);
 
   /** Applies settings about the tabs to those that are open. */
   private onLayoutChange(affects: (name: string) => boolean) {
     if (affects('questionTitle')) this.statement.update();
     if (affects('contestTitle')) this.contestPages.update();
-    for (const name of ['contestTitle', 'questionSide', 'questionTabs', 'pinQuestion']) if (affects(name)) this.layoutChanges.add(name);
+    for (const name of ['contestTitle', 'questionSide', 'questionTabs', 'maxQuestions', 'pinContest']) if (affects(name)) this.layoutChanges.add(name);
     if (this.layoutChanges.size) this.editors.whenInFront(() => void this.guard(() => this.applyLayout()));
   }
 
@@ -621,7 +625,14 @@ export class Studio implements vscode.Disposable {
         if (column) await this.gather(column, await this.statement.gather(column));
       });
     }
-    if (changes.has('questionTabs') || (changes.has('pinQuestion') && isSingle())) await this.editors.arrange(() => this.renewTabs());
+    if (changes.has('questionTabs') || (changes.has('pinContest') && isSingle())) await this.editors.arrange(() => this.renewTabs());
+    else if (changes.has('pinContest') && !settings().get('pinContest', true)) {
+      await this.editors.arrange(async () => {
+        this.contestPages.unpin();
+        if (this.active) this.statement.uncover(this.active);
+      });
+    }
+    if (changes.has('maxQuestions')) await this.editors.arrange(() => this.statement.makeRoom());
   }
 
   /** Opens the question and the contest anew. For use inside `arrange`. */
@@ -630,7 +641,7 @@ export class Studio implements vscode.Disposable {
     const withContest = this.contestPages.isOpen;
     await this.statement.close();
     await this.contestPages.close();
-    if (this.active) await this.statement.show(this.active, false, column => withContest && this.contestPages.accompany(this.active!.contestId, column));
+    if (this.active) await this.statement.show(this.active, false, withContest ? this.contestPages.behind(this.active.contestId) : undefined);
   }
 
   /** Contest tabs from before a restart can't be changed until someone looks at them, so others take their place. */
@@ -644,8 +655,7 @@ export class Studio implements vscode.Disposable {
 
   /** Brings the contests to the questions. For use inside `arrange`. */
   private async gather(column: number, areCovered = false) {
-    if ((this.contestPages.gather(column) || areCovered) && this.active) this.statement.uncover(this.active);
-    await this.statement.repin();
+    if (((await this.contestPages.gather(column)) || areCovered) && this.active) this.statement.uncover(this.active);
   }
 
   /** The last question or solution was closed. */

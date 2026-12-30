@@ -1,5 +1,6 @@
 import * as vscode from 'vscode';
-import { type Editors, STATEMENT_PANEL, closePages, isQuestion, sleepingTabs, titlesOutside } from './editors';
+import { type Companion, type Editors, STATEMENT_PANEL, closePages, isQuestion, sleepingTabs, titlesOutside } from './editors';
+import { beyond } from './layout';
 import type { StatementContext, StatementMessage, StatementState } from './messages';
 import type { Problem } from './model';
 import { settings } from './settings';
@@ -9,11 +10,21 @@ import { setUpWebview } from './webview';
 
 /** One tab that shows the active problem, and not a tab for each. */
 export const isSingle = () => settings().get('questionTabs') !== 'perProblem';
-const isPinned = () => isSingle() && settings().get('pinQuestion', true);
+/** How many questions of a contest may be open. */
+const limit = () => (isSingle() ? Infinity : Math.floor(settings().get('maxQuestions', 0)) || Infinity);
 const titleOf = (problem: Problem) => questionTitle(settings().get('questionTitle', QUESTION_TITLE), problem);
+
+const OPEN_QUESTIONS = 'openQuestions';
+interface OpenQuestion {
+  id: string;
+  contestId: number;
+  /** What its tab says. */
+  title: string;
+}
 
 interface Host {
   readonly extensionUri: vscode.Uri;
+  readonly memento: vscode.Memento;
   storeOf(problem: Problem): Store;
   context(problem: Problem): StatementContext;
   onMessage(message: StatementMessage, problem: Problem, file?: string): void;
@@ -30,8 +41,6 @@ interface QuestionFile {
 /** One page with a statement on it. */
 class StatementView {
   problem?: Problem;
-  /** Whether it has been pinned, whatever the user made of that. */
-  pinned = true;
   private html = '';
   private ready = false;
 
@@ -92,22 +101,32 @@ class StatementView {
  * of `.problem` files that no solution is known for stay as they are.
  */
 export class Statements {
+  /** Ends with the one that was used last. */
   private readonly tabs = new Set<StatementView>();
   private readonly files = new Set<StatementView>();
   /** Files that were opened as one of the tabs, by problem. */
   private readonly loose = new Map<string, QuestionFile>();
+  /** The open ones in the same order, as they were last remembered. */
+  private recent: OpenQuestion[];
+  /** Problems whose question had to make room for another one. */
+  private readonly crowdedOut: Set<string>;
   /** How many tabs were there before a restart that nobody has looked at since. */
   private asleep = sleepingTabs(isQuestion, []).length;
 
   constructor(
     private readonly host: Host,
     private readonly editors: Editors,
-  ) {}
+  ) {
+    const { recent = [], crowdedOut = [] } = host.memento.get<{ recent?: OpenQuestion[]; crowdedOut?: string[] }>(OPEN_QUESTIONS, {});
+    this.recent = recent;
+    this.crowdedOut = new Set(crowdedOut);
+  }
 
   /** Shows the active problem where it is open, without opening it or moving focus. */
   async follow(problem: Problem | undefined) {
     if (!problem) return this.dispose();
     const views = isSingle() ? [...this.tabs] : [...this.tabs].filter(view => view.problem?.id === problem.id);
+    views.forEach(view => this.use(view));
     // Even if it seems to be visible, because VS Code tells late when another one covers it. Only a question that the user went to is there for sure.
     if (!isSingle()) for (const { panel } of views) if (!panel.active) panel.reveal(undefined, true);
     const files = [...this.files].filter(view => view.problem?.id === problem.id);
@@ -133,27 +152,63 @@ export class Statements {
   }
 
   /**
-   * Brings up a question, or opens it on its side of the code. `beforehand` may put something behind a new one, but
+   * Brings up a question, or opens it on its side of the code. The contest can go `behind` a new one, but
    * not behind an open one: VS Code gives a question the keyboard when it gets covered. For use inside `arrange`.
    */
-  async show(problem: Problem, focus = false, beforehand = (_column: vscode.ViewColumn) => {}) {
+  async show(problem: Problem, focus = false, behind?: Companion) {
     await this.editors.separate();
+    this.crowdedOut.delete(problem.id);
     const open = this.find(problem);
     if (open) {
+      this.use(open);
       open.reveal(focus);
       return open.load(problem);
     }
     const old = isSingle() ? this.sleeping() : this.sleeping().filter(({ label }) => label === titleOf(problem)).slice(0, 1);
     let view: StatementView | undefined;
-    const pinned = await this.editors.addQuestion(viewColumn => {
-      beforehand(viewColumn);
-      view = this.create(problem, viewColumn);
-    }, isPinned());
+    await this.editors.addPage(viewColumn => (view = this.create(problem, viewColumn)), behind);
     if (old.length) await vscode.window.tabGroups.close(old, true);
     if (!view) return;
-    view.pinned = pinned;
     if (focus) view.reveal(true);
+    await this.makeRoom();
     await view.load(problem);
+  }
+
+  /** Whether the question of a problem was closed for others, and not by the user. */
+  isCrowdedOut({ id }: Problem) {
+    return this.crowdedOut.has(id);
+  }
+
+  private use(view: StatementView) {
+    if (!this.tabs.delete(view)) return;
+    this.tabs.add(view);
+    this.remember();
+  }
+
+  /** Closes the questions that were not used for longest, where a contest has too many. For use inside `arrange`. */
+  async makeRoom() {
+    const views = [...this.tabs].flatMap(({ panel, problem }) => (problem ? { id: problem.id, contestId: problem.contestId, title: titleOf(problem), panel } : []));
+    const asleep = this.sleeping().flatMap(tab => {
+      const known = this.recent.find(({ title }) => title === tab.label);
+      return known ? { ...known, tab } : [];
+    });
+    const position = ({ id }: OpenQuestion) => this.recent.findIndex(other => other.id === id);
+    const extra = beyond([...asleep.sort((a, b) => position(a) - position(b)), ...views], limit());
+    for (const { id } of extra) this.crowdedOut.add(id);
+    await closePages(
+      extra.flatMap(question => ('panel' in question ? question.panel : [])),
+      extra.flatMap(question => ('tab' in question ? question.tab : [])),
+    );
+    this.remember();
+  }
+
+  /** VS Code only hands over tabs from before a restart when someone looks at them, and until then they have but a title. */
+  private remember() {
+    const open = [...this.tabs].flatMap(({ problem }) => (problem ? { id: problem.id, contestId: problem.contestId, title: titleOf(problem) } : []));
+    const labels = this.sleeping().map(({ label }) => label);
+    const asleep = this.recent.filter(({ id, title }) => labels.includes(title) && !open.some(other => other.id === id));
+    this.recent = [...asleep, ...open];
+    void this.host.memento.update(OPEN_QUESTIONS, { recent: this.recent, crowdedOut: [...this.crowdedOut] });
   }
 
   private find({ id }: Problem) {
@@ -176,8 +231,7 @@ export class Statements {
     panel.onDidDispose(() => this.tabs.delete(view));
     panel.onDidChangeViewState(() => {
       if (!panel.active || this.editors.busy || !view.problem) return;
-      if (!view.pinned && isPinned()) void vscode.commands.executeCommand('workbench.action.pinEditor');
-      view.pinned = true;
+      this.use(view);
       this.host.onFocus(view.problem);
     });
     return view;
@@ -208,12 +262,6 @@ export class Statements {
     this.find(problem)?.panel.reveal(undefined, true);
   }
 
-  /** Pins the question again after a drag, which takes the pin off. */
-  async repin() {
-    const { activeTab } = vscode.window.tabGroups.activeTabGroup;
-    if (isPinned() && activeTab && isQuestion(activeTab) && !activeTab.isPinned) await vscode.commands.executeCommand('workbench.action.pinEditor');
-  }
-
   /** Closes all questions, but not those that belong to a file. */
   async close() {
     await closePages(this.panels, this.sleeping());
@@ -225,7 +273,7 @@ export class Statements {
     this.loose.set(id, file);
   }
 
-  /** Brings the questions together in one group, with new tabs because moved ones would lose their pin. Returns whether there were others. */
+  /** Brings the questions together in one group, with new tabs because only the active one can be moved. Returns whether there were others. */
   async gather(column: number): Promise<boolean> {
     const titles = titlesOutside(column, isQuestion);
     const strays = [...this.tabs].filter(({ panel, problem }) => problem && titles.includes(panel.title));

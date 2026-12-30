@@ -2,7 +2,7 @@
   "name": "codeforces",
   "displayName": "Codeforces for Visual Studio Code",
   "description": "Find, test and submit Codeforces problems in VS Code. Unofficial. No telemetry: your handle, password and code go only to Codeforces.",
-  "version": "0.11.0",
+  "version": "0.12.0",
   "publisher": "tsurg",
   "license": "MIT",
   "private": true,
@@ -739,23 +739,30 @@
             "markdownDescription": "How many questions can be open at once.",
             "order": 1
           },
-          "codeforces.pinQuestion": {
+          "codeforces.maxQuestions": {
+            "type": "integer",
+            "default": 0,
+            "minimum": 0,
+            "markdownDescription": "How many questions of the same contest can be open at once. Opening another one closes the one you haven't used for longest. `0` means no limit. Applies to `perProblem` in `#codeforces.questionTabs#`.",
+            "order": 2
+          },
+          "codeforces.pinContest": {
             "type": "boolean",
             "default": true,
-            "markdownDescription": "Pin the question as the first tab. Applies to `single` in `#codeforces.questionTabs#`.",
-            "order": 2
+            "markdownDescription": "Pin the contest as the first tab.",
+            "order": 3
           },
           "codeforces.openQuestionWithSolution": {
             "type": "boolean",
             "default": true,
             "markdownDescription": "Open the question when you open its solution.",
-            "order": 3
+            "order": 4
           },
           "codeforces.openContestWithSolution": {
             "type": "boolean",
             "default": true,
             "markdownDescription": "Open the contest behind the question.",
-            "order": 4
+            "order": 5
           },
           "codeforces.contestWithoutProblems": {
             "type": "string",
@@ -771,19 +778,19 @@
             ],
             "default": "close",
             "markdownDescription": "What happens to the contest when you close the last of its problems.",
-            "order": 5
+            "order": 6
           },
           "codeforces.questionTitle": {
             "type": "string",
             "default": "${index}. ${name}",
             "markdownDescription": "Title of a question's tab. Variables: `${index}`, `${name}`, `${contest}`, `${contestName}`, `${rating}`.",
-            "order": 6
+            "order": 7
           },
           "codeforces.contestTitle": {
             "type": "string",
             "default": "Contest",
             "markdownDescription": "Title of a contest's tab. Variables: `${contest}`, `${contestName}`.",
-            "order": 7
+            "order": 8
           },
           "codeforces.textSize": {
             "type": "number",
@@ -791,7 +798,7 @@
             "minimum": 80,
             "maximum": 200,
             "markdownDescription": "Text size of questions, in percent.",
-            "order": 8
+            "order": 9
           }
         }
       },

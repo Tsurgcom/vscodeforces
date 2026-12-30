@@ -56,6 +56,16 @@ export function places({ orientation, groups }: EditorLayout): Place[] {
   return found;
 }
 
+/** The open questions that are too many, given all of them in the order they were last used. The limit is for each contest. */
+export function beyond<T extends { contestId: number }>(open: T[], limit: number): T[] {
+  const counts = new Map<number, number>();
+  return open.toReversed().filter(({ contestId }) => {
+    const count = (counts.get(contestId) ?? 0) + 1;
+    counts.set(contestId, count);
+    return count > limit;
+  });
+}
+
 const EPSILON = 1e-6;
 
 /** On which side of another place this one is. Neither when one is above the other. */

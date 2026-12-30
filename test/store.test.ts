@@ -3,7 +3,7 @@ import { chmod, mkdir, mkdtemp, readFile, readdir, rename, rm, symlink, writeFil
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
-import { type Outcome, type Problem, type RunState, type TestCase, fileName } from '../src/model';
+import { type Outcome, type Problem, type RunState, type TestCase, fileName, renameTest } from '../src/model';
 import { Store, contestFileName, questionName, sourceFor, writeNotes } from '../src/store';
 import { testVerdict } from '../src/verdict';
 
@@ -377,6 +377,32 @@ test('tests that arrive from elsewhere are not written over', async () => {
   await store.save(problem);
   assert.deepEqual(inputs(), ['7\n', 'pulled', 'theirs'], 'what is deleted here stays deleted');
   assert.deepEqual((await Store.open(root)).get('2302A')!.tests, problem.tests);
+});
+
+test('names of tests survive what others do', async () => {
+  const { root, store, problem } = await started('names');
+  const there = await Store.open(root);
+  const [ours, theirs] = [problem, there.get('2302A')!].map(({ tests }) => tests[1]);
+  const again = async () => (await Store.open(root)).get('2302A')!.tests.slice(1).map(({ name, input }) => [name, input]);
+
+  assert.equal(renameTest(problem.tests, 'mine', ' big\n n '), true);
+  await store.save(problem);
+  theirs.input = 'theirs';
+  await there.save(there.get('2302A')!);
+  assert.deepEqual(await again(), [['big n', 'theirs']], 'a name here and a text there are one test');
+
+  await store.save(problem);
+  assert.deepEqual([ours.name, ours.input], ['big n', 'theirs']);
+  renameTest(there.get('2302A')!.tests, 'mine', '');
+  await there.save(there.get('2302A')!);
+  await store.save(problem);
+  assert.deepEqual(await again(), [[undefined, 'theirs']], 'a name can go again');
+
+  renameTest(there.get('2302A')!.tests, 'mine', 'there');
+  await there.save(there.get('2302A')!);
+  renameTest(problem.tests, 'mine', 'here');
+  await store.save(problem);
+  assert.deepEqual(await again(), [['here', 'theirs']], 'of two names, the last one saved');
 });
 
 test('a problem that another window has started is not forgotten by this one', async () => {

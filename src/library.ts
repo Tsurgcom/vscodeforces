@@ -40,13 +40,19 @@ export class Library {
     this.revision++;
   }
 
-  async toggleSaved(id: string) {
-    const { [id]: savedAt, ...rest } = this.saved;
-    await this.memory.update(SAVED, savedAt ? rest : { ...rest, [id]: Date.now() });
+  /** Saves problems, or takes them off the list if all of them are saved. */
+  async toggleSaved(ids: string[]) {
+    const saved = { ...this.saved };
+    const added = ids.filter(id => !(id in saved));
+    // The last one saved comes first in the list, and several keep their order.
+    const now = Date.now();
+    if (added.length) added.forEach((id, i) => (saved[id] = now - i));
+    else for (const id of ids) delete saved[id];
+    await this.memory.update(SAVED, saved);
   }
 
-  async dismiss(id: string) {
-    await this.memory.update(DISMISSED, [...this.memory.get<string[]>(DISMISSED, []), id]);
+  async dismiss(ids: string[]) {
+    await this.memory.update(DISMISSED, [...this.memory.get<string[]>(DISMISSED, []), ...ids]);
     this.invalidate();
   }
 

@@ -58,8 +58,9 @@ export const IconButton = (props: {
   onClick: (event: MouseEvent) => void;
   pressed?: boolean;
   disabled?: boolean;
+  tabIndex?: number;
 }) => (
-  <button class="icon-button" title={props.label} aria-label={props.label} aria-pressed={props.pressed} disabled={props.disabled} onClick={props.onClick}>
+  <button class="icon-button" title={props.label} aria-label={props.label} aria-pressed={props.pressed} disabled={props.disabled} tabIndex={props.tabIndex} onClick={props.onClick}>
     <Icon name={props.icon} />
   </button>
 );

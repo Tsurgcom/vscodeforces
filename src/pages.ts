@@ -4,7 +4,8 @@ import { UNREACHABLE } from './api';
 import { type Account, arrive, HOME, PageError, type PageForm, type PageState, isFormAt, leave, orFailure, send, SETTLE_MS, signInUrl } from './session';
 import { readFailedTest } from './failed';
 import type { JudgedTest } from './protocol';
-import { type Tab, TabClosed, TabError, Tabs } from './tab';
+import { settings } from './settings';
+import { type Opening, type Places, type Tab, TabClosed, TabError, Tabs } from './tab';
 
 export { NeedsPerson, PageError, type PageForm, type PageState } from './session';
 
@@ -19,7 +20,6 @@ const LOAD_MS = 30_000;
 /** Checks usually pass by themselves. After this long, one may need a click. */
 const CHECK_MS = 6_000;
 const PERSON_MS = 10 * 60_000;
-const RETRY_MS = 5_000;
 
 const pause = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 
@@ -28,19 +28,25 @@ const pause = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
  * statements or samples and takes no submissions, so these come from the pages.
  */
 export class Pages implements vscode.Disposable {
-  private readonly tabs = new Tabs();
+  private readonly tabs: Tabs;
   private readonly reading = new Map<string, Promise<PageState>>();
   private script?: Promise<string>;
 
-  constructor(private readonly scriptPath: string) {}
+  constructor(
+    private readonly scriptPath: string,
+    places: Places,
+  ) {
+    this.tabs = new Tabs(places);
+  }
 
   dispose() {
     this.tabs.dispose();
   }
 
-  /** Opens a page for the user to look at. */
-  async show(url: string) {
-    await vscode.commands.executeCommand('workbench.action.browser.open', url);
+  /** Opens a page for the user to look at. `here` is for those that are about being signed in, which is up to each browser. */
+  async show(url: string, here = false) {
+    if (!here && settings().get('openPagesIn') === 'external') await vscode.env.openExternal(vscode.Uri.parse(url));
+    else await friendly(this.tabs.show(url));
   }
 
   /** Loads a page in the background and returns what is on it. */
@@ -54,7 +60,7 @@ export class Pages implements vscode.Disposable {
   }
 
   private async load(url: string): Promise<PageState> {
-    let page = await this.open(url, true);
+    let page = await this.open(url);
     try {
       const started = Date.now();
       let deadline = started + LOAD_MS;
@@ -74,7 +80,8 @@ export class Pages implements vscode.Disposable {
           shown = true;
           deadline = Date.now() + PERSON_MS;
           await page.close();
-          page = await this.open(url, false);
+          // The user may be typing somewhere else.
+          page = await this.open(url, { isFront: true });
           void vscode.window.showInformationMessage('Codeforces wants to check that you are a person. Finish the check in its tab.');
         }
         await pause(POLL_MS);
@@ -87,7 +94,7 @@ export class Pages implements vscode.Disposable {
 
   /** Signs in without showing Codeforces. */
   async signIn(account: Account): Promise<void> {
-    const page = await this.open(HOME, true, true);
+    const page = await this.open(HOME, { isForm: true });
     try {
       await arrive(page, HOME, account, false, undefined, true);
     } finally {
@@ -97,7 +104,7 @@ export class Pages implements vscode.Disposable {
 
   /** Signs an account out without showing Codeforces. False if it may still be signed in. */
   async signOut(handle: string): Promise<boolean> {
-    const page = await this.open(HOME, true, true);
+    const page = await this.open(HOME, { isForm: true });
     try {
       return await leave(page, handle);
     } finally {
@@ -110,7 +117,7 @@ export class Pages implements vscode.Disposable {
    * nothing has been sent. Throws `NeedsPerson`, also before that, if it takes the form in front.
    */
   async submitDirectly(url: string, form: PageForm, account: Account, beforeSending: () => Promise<void>): Promise<{ id?: number } | undefined> {
-    const page = await this.open(url, true, true);
+    const page = await this.open(url, { isForm: true });
     try {
       await arrive(page, url, account, true);
       await beforeSending();
@@ -122,9 +129,7 @@ export class Pages implements vscode.Disposable {
 
   /** The test a submission failed, from its page. Never comes to the front, and gives up instead. */
   async failedTest(url: string, submissionId: number, number: number, account: Account): Promise<JudgedTest | undefined> {
-    const open = () => this.open(url, true, true, true);
-    // A tab that has only just opened, for another page, can be in the way.
-    const page = await open().catch(() => pause(RETRY_MS).then(open));
+    const page = await this.open(url, { isForm: true });
     try {
       return await readFailedTest(page, url, submissionId, number, account);
     } finally {
@@ -142,7 +147,7 @@ export class Pages implements vscode.Disposable {
     beforeFilling: (handle: string | undefined) => Promise<void>,
     onSignIn: () => void,
   ): Promise<{ language?: string; close(): Promise<void> }> {
-    const page = await this.open(url, false);
+    const page = await this.open(url, { isFront: true, focus: true });
     try {
       return await this.fillWhenThere(page, url, form, beforeFilling, onSignIn);
     } catch (error) {
@@ -204,10 +209,10 @@ export class Pages implements vscode.Disposable {
     throw new PageError('Stopped waiting for the submit form.');
   }
 
-  private async open(url: string, background: boolean, account = !background, quiet = false): Promise<Page> {
+  private async open(url: string, opening: Opening = {}): Promise<Page> {
     this.script ??= readFile(this.scriptPath, 'utf8');
     const script = await this.script;
-    return new Page(await friendly(this.tabs.open(url, background, account, quiet)), script);
+    return new Page(await friendly(this.tabs.open(url, opening)), script);
   }
 }
 

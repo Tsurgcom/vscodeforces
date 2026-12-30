@@ -3,7 +3,8 @@
   --radius: 4px;
   --mono: var(--vscode-editor-font-family, monospace);
   --muted: var(--vscode-descriptionForeground);
-  --line: var(--vscode-widget-border, var(--vscode-panel-border, rgba(128, 128, 128, 0.25)));
+  /* The border colours of some themes are those of the background. */
+  --line: var(--vscode-contrastBorder, color-mix(in srgb, var(--vscode-foreground) 16%, transparent));
   --good: var(--vscode-charts-green, #4cbf56);
   --bad: var(--vscode-testing-iconFailed, #ff5b5b);
   --warn: var(--vscode-editorWarning-foreground, #e0a030);
@@ -121,6 +122,13 @@ select {
   cursor: pointer;
 }
 .link:hover { text-decoration: underline; }
+
+/* Rows that can be selected, in the colours of VS Code's own lists. */
+.selected { outline: 1px solid var(--vscode-contrastActiveBorder, transparent); outline-offset: -1px; background: var(--vscode-list-inactiveSelectionBackground); color: var(--vscode-list-inactiveSelectionForeground); }
+.list:focus .selected { background: var(--vscode-list-activeSelectionBackground); color: var(--vscode-list-activeSelectionForeground); }
+.list:focus .selected :is(.rating, .state, .solved, .tried, .progress) { color: inherit; }
+/* While a context menu is open, the row that it is about. */
+:is(.list:focus, .vscode-context-menu-visible .list) .current { outline: 1px solid var(--vscode-list-focusOutline, var(--vscode-focusBorder)); outline-offset: -1px; }
 
 @media (prefers-reduced-motion: reduce) {
   * { animation: none !important; transition: none !important; }

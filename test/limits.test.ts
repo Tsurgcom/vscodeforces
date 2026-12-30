@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { type Token, findLimits, variableOf } from '../webview/limits';
+import { type Token, findLimits, limitsFor, variableOf } from '../webview/limits';
 
 /** Writes tokens the way Codeforces does: text with $formulas$. */
 const line = (source: string): Token[] => source.split(/(\$[^$]+\$)/).filter(Boolean).map(part => (part.startsWith('$') ? { tex: part.slice(1, -1) } : { text: part }));
@@ -45,4 +45,17 @@ test('variables', () => {
   assert.equal(variableOf('n + 1'), undefined);
   assert.equal(variableOf('\\ldots'), undefined);
   assert.equal(variableOf('10^5'), undefined);
+});
+
+test('limits of the variables in a formula', () => {
+  const found = findLimits([line('Then $n$ ($2 \\le n \\le 10^5$) and vectors ($-10 \\le x_i, y_i \\le 10$), and $0 \\le a[i][j] \\le 7$. The sum of $n$ over all test cases does not exceed $10^6$.')]);
+  const hint = (tex: string) => limitsFor(tex, found).map(limit => limit.tex);
+  const [n, xy, a, sum] = found.map(limit => limit.tex);
+  assert.deepEqual(hint('n'), [n, sum]);
+  assert.deepEqual(hint('v_{i} = (x_{i}, y_{i})'), [xy]);
+  assert.deepEqual(hint('s = v + u = (x_{v} + x_{u}, y_{v} + y_{u})'), [xy]);
+  assert.deepEqual(hint('a[i][n]'), [a]);
+  // Not what the formula says itself, and nothing for words, subscripts and strangers.
+  assert.deepEqual(hint('2 \\le n\\le 10^5'), [sum]);
+  for (const tex of ['\\text{no}', '\\max(b)', 'b_n', 'i', '10^5']) assert.deepEqual(hint(tex), []);
 });

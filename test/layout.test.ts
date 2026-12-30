@@ -141,3 +141,13 @@ test('a limit on questions counts for each contest and spares those used last', 
   assert.deepEqual(closed(3), []);
   assert.deepEqual(closed(Infinity), []);
 });
+
+test('browser tabs on their own keep the place of the questions', () => {
+  const [page, code] = groups('', 'A.py*');
+  const pages = { ...page, pages: 1, tabs: 1 };
+  assert.equal(questionColumn([pages, code]), 1);
+  assert.equal(codeColumn([pages, code]), 2);
+  assert.equal(questionColumn([{ ...pages, contests: 1, tabs: 2 }, code]), 1);
+  // One among the code says nothing.
+  assert.equal(questionColumn([{ ...code, pages: 1, tabs: 2 }]), undefined);
+});

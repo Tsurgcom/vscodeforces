@@ -14,7 +14,7 @@ const RELATION = /\\(?:leqslant|geqslant|leq?|geq?|lt|gt)(?![a-zA-Z])|[<>]/;
 
 /** `a_{i,j}` and `a_1` are both about `a`. Anything but a single variable has no name. */
 export function variableOf(tex: string): string | undefined {
-  const match = /^\s*(\\?[a-zA-Z]|\\[a-zA-Z]+)\s*(?:_.+|'+)?\s*$/.exec(tex);
+  const match = /^\s*(\\?[a-zA-Z]|\\[a-zA-Z]+)\s*(?:_\s*(?:\{(?:[^{}]|\{[^{}]*\})*\}|\\[a-zA-Z]+|[^\s{\\]))?\s*'*\s*$/.exec(tex);
   return match && !/^\\(?:ldots|dots|cdots|min|max|infty)$/.test(match[1]) ? match[1] : undefined;
 }
 
@@ -31,7 +31,12 @@ function splitList(tex: string): string[] {
   return parts;
 }
 
-const allVariables = (tex: string) => [...new Set(tex.replace(/\\[a-zA-Z]+|_\{[^}]*\}|_./g, ' ').match(/[a-zA-Z]/g) ?? [])];
+const WORDS = /\\(?:text(?:tt|bf|it|rm|sf)?|mbox|operatorname\*?|math(?:rm|tt|bf|sf))\s*\{[^{}]*\}/g;
+/** Without those in subscripts and in the brackets of `a[i]`. */
+const allVariables = (tex: string) => {
+  const bare = tex.replace(WORDS, ' ').replace(/\\[a-zA-Z]+|_\s*\{(?:[^{}]|\{[^{}]*\})*\}|_\s*./g, ' ');
+  return [...new Set(bare.replace(/([a-zA-Z])(?:\s*\[[^\]]*\])+/g, '$1').match(/[a-zA-Z]/g) ?? [])];
+};
 
 function fromFormula(tex: string): Limit | undefined {
   const parts = tex.split(new RegExp(RELATION.source, 'g'));
@@ -70,6 +75,14 @@ function fromParagraph(tokens: Token[]): Limit[] {
     before = '';
   }
   return limits;
+}
+
+/** What is known about the variables in a formula, apart from what it says itself. */
+export function limitsFor(tex: string, limits: Limit[]): Limit[] {
+  const name = variableOf(tex);
+  const names = name ? [name] : allVariables(tex);
+  const key = (tex: string) => tex.replace(/\s/g, '');
+  return limits.filter(limit => limit.about.some(variable => names.includes(variable)) && key(limit.tex) !== key(tex));
 }
 
 export function findLimits(paragraphs: Token[][]): Limit[] {

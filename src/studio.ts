@@ -2,7 +2,7 @@ import { mkdir, readFile, readdir, stat } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join } from 'node:path';
 import * as vscode from 'vscode';
 import { Accounts } from './accounts';
-import { Api, type ApiContest, type RoundProblem, type ApiSubmission, failedTest } from './api';
+import { Api, type ApiContest, type RoundProblem, type ApiSubmission, UNREACHABLE, failedTest } from './api';
 import { filesOf, merge } from './bundle';
 import { Catalog } from './catalog';
 import { ContestPages } from './contestPages';
@@ -11,7 +11,7 @@ import { CONTEST_EDITOR, Editors, QUESTION_EDITOR, STATEMENT_PANEL, isFileOpen, 
 import { chooseFolder } from './folder';
 import { asksForReals } from './checker';
 import { helperTemplate } from './helper-templates';
-import { HelperError, type Helpers, ROLES, type Role, findHelpers, helperPath } from './helpers';
+import { HelperError, type Helpers, ROLES, type Role, findHelpers, helperPath, parseHelper } from './helpers';
 import { type Program, check, interact } from './judging';
 import type { Merged } from './includes';
 import { TestDebugger } from './debug';
@@ -19,7 +19,7 @@ import { canDebug } from './debuggers';
 import { create } from './files';
 import { type Language, fillTemplate, isInstalled, languageForFile, resolveLanguages, toolOf } from './languages';
 import { Library } from './library';
-import type { PageLoad, ProblemsMessage, ProblemsState, SolveMessage, SolveState, StatementContext, StatementMessage, ContestMessage, ContestState } from './messages';
+import type { PageLoad, PickedProblems, ProblemsMessage, ProblemsState, SolveMessage, SolveRequest, SolveState, StatementContext, StatementMessage, ContestMessage, ContestState, StressPart } from './messages';
 import {
   type Problem,
   type ProblemRef,
@@ -36,6 +36,7 @@ import {
   problemHeading,
   problemId,
   problemUrl,
+  renameTest,
   testNames,
 } from './model';
 import { Outgoing } from './outgoing';
@@ -52,7 +53,9 @@ import { expandHome, inspectFolder } from './paths';
 import { Statements, isSingle } from './statement';
 import { type ContestRecord, QUESTION, Store, isByContest, newTestId, parseQuestion, writeNotes } from './store';
 import { type Account, HOME, type PageForm } from './session';
-import { stress } from './stress';
+import { ASK_ABOVE, AT_MOST, byContest, lines, named } from './several';
+import { findShape, misfit } from './shape';
+import { checkBrute, stress } from './stress';
 import { SubmissionTracker } from './submissions';
 import { SidebarView } from './webview';
 
@@ -73,6 +76,20 @@ interface Judging {
   baseline: number;
   at: number;
 }
+
+/** What VS Code passes on from the row of the list that a menu was opened on. */
+interface TestRow {
+  tests?: string[];
+}
+
+/** What to show when a helper failed. */
+function failure({ message, output, input, file, advice, wantsChecker }: HelperError): RunState {
+  const role = file && parseHelper(file)?.role;
+  return { phase: 'helper-error', title: message, output, input, advice, wantsChecker, ...(role && { file: { role, name: basename(file) } }) };
+}
+
+/** Whether two texts only differ in what an editor may change on its own when it saves. */
+const isSameCode = (a: string, b: string) => a.replace(/\s+/g, ' ').trim() === b.replace(/\s+/g, ' ').trim();
 
 const setContext = (key: string, value: unknown) =>
   void vscode.commands.executeCommand('setContext', `codeforces.${key}`, value);
@@ -106,6 +123,12 @@ export class Studio implements vscode.Disposable {
   private judgedBy = '';
   /** Files that a stress test is running. Editing one ends it. */
   private stressing = new Set<string>();
+  /** The one of them that was saved meanwhile. */
+  private interrupted?: string;
+  /** What a stress test of the active problem is waiting for. */
+  private stressParts?: StressPart[];
+  /** The tests that the keyboard is on in the Solve view. */
+  private focusedTests: string[] = [];
   /** Counts requests to open a problem. Only the latest one gets to finish. */
   private request = 0;
   /** The problem asked for last. */
@@ -142,6 +165,7 @@ export class Studio implements vscode.Disposable {
   private readonly layoutChanges = new Set<string>();
   /** Whether questions were hidden when settings were last applied. */
   private wasHidden = isHidden();
+  private wasSingle = isSingle();
   private readonly statement: Statements;
   private readonly tracker: SubmissionTracker;
   private readonly pages: Pages;
@@ -160,7 +184,10 @@ export class Studio implements vscode.Disposable {
       url => this.showPage(url),
       handle => this.signIn(handle),
     );
-    this.pages = new Pages(vscode.Uri.joinPath(extensionUri, 'dist', 'page.js').fsPath);
+    this.pages = new Pages(vscode.Uri.joinPath(extensionUri, 'dist', 'page.js').fsPath, {
+      openBehind: (create, cover) => this.editors.openBehind(create, cover),
+      openBeside: create => this.editors.openBeside(create),
+    });
     this.debug = new TestDebugger(vscode.Uri.joinPath(extensionUri, 'media', 'debug').fsPath, join(globalStorageUri.fsPath, 'debug'));
     this.catalog = new Catalog(
       this.api,
@@ -276,6 +303,8 @@ export class Studio implements vscode.Disposable {
     await this.guard(() => this.openStore());
     const command = (name: string, action: (...args: any[]) => unknown) =>
       vscode.commands.registerCommand(`codeforces.${name}`, (...args) => this.guard(async () => action(...args)));
+    /** An action in the context menu of the lists of problems. */
+    const picked = (name: string, action: (ids: string[]) => unknown) => command(`problems.${name}`, (context?: Partial<PickedProblems>) => context?.problems?.length && action(context.problems));
     const contestTimer = setInterval(() => {
       if (contestView.visible) this.contests.repaint();
       if (this.solveView.visible && this.active && this.contests.running(this.active.contestId)) this.solveView.update();
@@ -335,7 +364,10 @@ export class Studio implements vscode.Disposable {
       }),
       vscode.workspace.onDidSaveTextDocument(document => {
         const { fsPath } = document.uri;
-        if (this.stressing.has(fsPath)) this.runner?.abort();
+        if (this.stressing.has(fsPath)) {
+          this.interrupted = basename(fsPath);
+          this.runner?.abort();
+        }
         void this.noteMerging();
         void this.noteChanges();
         if (!settings().get('runTestsOnSave') || fsPath === this.saving) return;
@@ -375,8 +407,17 @@ export class Studio implements vscode.Disposable {
       command('accounts', () => this.accounts.manage()),
       command('addAccount', () => this.accounts.manage()),
       command('signIn', () => (this.accounts.handle ? this.signIn(this.accounts.handle) : this.accounts.addAndSignIn())),
-      command('save', () => this.active && this.toggleSaved(this.active.id)),
-      command('unsave', () => this.active && this.toggleSaved(this.active.id)),
+      command('save', () => this.active && this.toggleSaved([this.active.id])),
+      command('unsave', () => this.active && this.toggleSaved([this.active.id])),
+      picked('open', ([id]) => this.openCommand(id)),
+      picked('start', ids => this.startAll(ids)),
+      picked('browse', ids => this.browse(ids)),
+      picked('load', ids => this.loadMissing(ids)),
+      picked('save', ids => this.toggleSaved(ids)),
+      picked('unsave', ids => this.toggleSaved(ids)),
+      picked('dismiss', ids => this.dismiss(ids)),
+      picked('copyLink', ids => vscode.env.clipboard.writeText(this.refsOf(ids).map(problemUrl).join('\n'))),
+      picked('remove', ids => this.remove(ids)),
       command('largerText', () => this.resizeText(true)),
       command('smallerText', () => this.resizeText(false)),
       command('refresh', () => {
@@ -396,6 +437,12 @@ export class Studio implements vscode.Disposable {
       command('showSubmission', () => this.showSubmission()),
       this.outgoing,
       command('debug', () => this.debugTest()),
+      command('runTest', (row?: TestRow) => this.runTests(this.testsOf(row))),
+      command('runSelectedTests', (row?: TestRow) => this.runTests(this.testsOf(row))),
+      command('debugTest', (row?: TestRow) => this.debugTest(this.testsOf(row)[0])),
+      command('renameTest', (row?: TestRow) => this.askForName(this.testsOf(row))),
+      command('deleteTests', (row?: TestRow) => this.deleteTests(this.testsOf(row))),
+      command('selectAllTests', () => this.solveView.post({ type: 'select-tests' } satisfies SolveRequest)),
       this.debug,
       command('loadAtStart', (node: { contest: ApiContest }) => this.starter.add(node.contest)),
       command('cancelLoadAtStart', (node: { contest: ApiContest }) => this.starter.cancel(node.contest.id)),
@@ -617,7 +664,7 @@ export class Studio implements vscode.Disposable {
   private onLayoutChange(affects: (name: string) => boolean) {
     if (affects('questionTitle')) this.statement.update();
     if (affects('contestTitle')) this.contestPages.update();
-    for (const name of ['contestTitle', 'questionSide', 'questionTabs', 'maxQuestions', 'pinContest']) if (affects(name)) this.layoutChanges.add(name);
+    for (const name of ['contestTitle', 'questionSide', 'maxQuestions', 'pinContest']) if (affects(name)) this.layoutChanges.add(name);
     if (this.layoutChanges.size) this.editors.whenInFront(() => void this.guard(() => this.applyLayout()));
   }
 
@@ -626,7 +673,11 @@ export class Studio implements vscode.Disposable {
     this.layoutChanges.clear();
     if (changes.has('contestTitle') && this.contestPages.isAsleep) await this.wakeContests();
     if (changes.has('questionSide')) await this.changeSide();
-    if (changes.has('questionTabs') || (changes.has('pinContest') && isSingle())) await this.editors.arrange(() => this.renewTabs());
+    const { wasSingle } = this;
+    this.wasSingle = isSingle();
+    // One tab did for all of them so far.
+    if (wasSingle && !isSingle() && this.statement.isOpen) this.statement.expect(this.editors.solutions().map(file => this.store!.findByFile(file)!.id));
+    if (wasSingle !== isSingle() || (changes.has('pinContest') && isSingle())) await this.editors.arrange(() => this.renewTabs());
     else if (changes.has('pinContest') && !settings().get('pinContest', true)) {
       await this.editors.arrange(async () => {
         this.contestPages.unpin();
@@ -704,6 +755,7 @@ export class Studio implements vscode.Disposable {
     if (problem?.id !== this.active?.id) {
       this.runner?.abort();
       this.run = { phase: 'idle' };
+      this.stressParts = undefined;
     }
     const before = this.active;
     this.active = problem;
@@ -763,6 +815,7 @@ export class Studio implements vscode.Disposable {
       run: problem.id === this.active?.id ? this.run : { phase: 'idle' },
       page: this.loads.get(problem.id),
       status: this.catalog.status(problem),
+      saved: this.library.isSaved(problem.id),
       previous: neighbour(-1),
       next: neighbour(1),
       textSize: this.textSize / 100,
@@ -783,11 +836,13 @@ export class Studio implements vscode.Disposable {
         return this.startSolving(problem);
       case 'contest':
         return this.showContest(problem.contestId);
+      case 'save':
+        return this.toggleSaved([problem.id]);
       case 'run':
         await this.syncing;
         // With a tab for each problem, the button may be pressed before its question is known to be in front.
         await this.onQuestion(problem);
-        return this.runTests(message.id);
+        return this.runTests(message.id === undefined ? undefined : [message.id]);
       case 'filter':
         await vscode.commands.executeCommand('codeforces.problems.focus', { preserveFocus: true });
         return this.problemsView.send({ type: 'filter', tag: message.tag, on: message.on });
@@ -826,6 +881,7 @@ export class Studio implements vscode.Disposable {
       run: this.run,
       submission: this.active && this.submissions.get(this.active.id),
       judged: Boolean(this.helpers.judge),
+      stress: this.stressParts,
       round: this.active ? this.roundState(this.active.contestId) : [],
     };
   }
@@ -888,7 +944,9 @@ export class Studio implements vscode.Disposable {
       // Another window may have just stored it.
       const known = this.find(id) ?? (await this.store?.readProblem(ref)) ?? (await this.cache.readProblem(ref));
       if (known) return known;
-      const problem: Problem = { ...ref, id, name: this.catalog.get(id)?.name ?? id, tests: [] };
+      // The problemset gets new problems some time after their contest.
+      const listed = (this.contests.running(ref.contestId) ?? this.records.get(ref.contestId)?.problems)?.find(({ index }) => index === ref.index);
+      const problem: Problem = { ...ref, id, name: this.catalog.get(id)?.name ?? listed?.name ?? id, tests: [] };
       this.addListing(problem);
       await this.storeOf(problem).save(problem);
       return problem;
@@ -1043,6 +1101,7 @@ export class Studio implements vscode.Disposable {
           status: this.catalog.status(ref),
           tries: this.catalog.tries(ref),
           started: Boolean(this.store?.get(problemId(ref))?.source),
+          saved: this.library.isSaved(problemId(ref)),
         };
       }),
     };
@@ -1052,6 +1111,10 @@ export class Studio implements vscode.Disposable {
     switch (message.type) {
       case 'open':
         return this.openCommand(message.id);
+      case 'save':
+        return this.toggleSaved(message.ids);
+      case 'remove':
+        return this.remove(message.ids);
       case 'browse':
         return this.showPage(contestUrl(id));
       case 'reload':
@@ -1085,6 +1148,156 @@ export class Studio implements vscode.Disposable {
     });
     await this.openSolution(started, () => request === this.request);
     if (!isHidden()) await this.showQuestion(started);
+  }
+
+  // Several problems at once
+
+  private refsOf(ids: string[]): ProblemRef[] {
+    return ids.flatMap(id => this.refOf(id) ?? []).map(({ contestId, index }) => ({ contestId, index }));
+  }
+
+  /** Asks before something is done to a lot of problems, and refuses if there are far too many. */
+  private async confirmMany(count: number, question: string, detail: string, confirm: string) {
+    if (count > AT_MOST) throw new Error(`Select at most ${AT_MOST} problems for this.`);
+    if (count <= ASK_ABOVE) return;
+    if ((await vscode.window.showWarningMessage(question, { modal: true, detail }, confirm)) !== confirm) throw new vscode.CancellationError();
+  }
+
+  private async browse(ids: string[]) {
+    await this.confirmMany(ids.length, `Open ${ids.length} problems on Codeforces?`, 'Each one opens in a tab of its own.', 'Open');
+    for (const ref of this.refsOf(ids)) await this.showPage(problemUrl(ref));
+  }
+
+  private startAll(ids: string[]): Promise<void> {
+    this.starting ??= this.startAllNow(ids).finally(() => (this.starting = undefined));
+    return this.starting;
+  }
+
+  /** Creates solutions for problems that have none, and opens the first. The statements come after that, because the files are there at once. */
+  private async startAllNow(ids: string[]) {
+    await this.syncing;
+    const refs = this.refsOf(ids).filter(ref => !this.store?.get(problemId(ref))?.source);
+    if (!refs.length) return;
+    await this.confirmMany(refs.length, `Start solving ${refs.length} problems?`, 'This creates a solution file for each of them.', 'Start Solving');
+    const store = await this.needStore();
+    await this.language();
+    const request = ++this.request;
+    const current = () => request === this.request;
+    await this.catalog.restore();
+    // Names of contests may be part of the file names.
+    await this.contests.find(refs[0].contestId);
+    const nameless: ProblemRef[] = [];
+    for (const ref of refs) if ((await this.known(ref)).name === problemId(ref)) nameless.push(ref);
+    if (nameless.length && !(await this.loadAll(nameless))) return;
+
+    const now = Date.now();
+    const started: Problem[] = [];
+    for (const ref of refs) {
+      const problem = await this.exclusively(async () => {
+        const known = this.find(problemId(ref));
+        return known && (store.get(known.id) ?? store.adopt(known, this.cache));
+      });
+      if (!problem) continue;
+      // The one opened last is the first in the list, and these keep their order.
+      await this.createSolution(problem, now - started.length);
+      started.push(problem);
+    }
+    const [first] = started;
+    if (!first) return;
+    if (current()) {
+      this.wanted = first.id;
+      await this.openSolution(first, current);
+      if (!isHidden()) await this.showQuestion(first);
+    }
+    this.problemsView.update();
+    this.refresh();
+    // Not part of starting, which would block the button of another problem meanwhile.
+    void this.guard(async () => {
+      const missing = await this.missing(refs);
+      if (missing.length > 1) await this.loadAll(missing);
+      else if (missing.length) await this.complete(this.find(problemId(missing[0]))!);
+    });
+  }
+
+  /** Those whose statement or samples are not here. */
+  private async missing(refs: ProblemRef[]): Promise<ProblemRef[]> {
+    const missing: ProblemRef[] = [];
+    for (const ref of refs) {
+      const problem = this.find(problemId(ref));
+      if (!problem || (await this.isIncomplete(problem))) missing.push(ref);
+    }
+    return missing;
+  }
+
+  private async loadMissing(ids: string[]) {
+    if (ids.length > AT_MOST) throw new Error(`Select at most ${AT_MOST} problems for this.`);
+    const refs = this.refsOf(ids);
+    const missing = await this.missing(refs);
+    if (missing.length) return this.loadAll(missing);
+    void vscode.window.showInformationMessage(refs.length === 1 ? 'The statement and samples are here already.' : 'All statements and samples are here already.');
+  }
+
+  /** Gets statements and samples from Codeforces, one page after the other, and says what could not be loaded. Returns whether the user let it finish. */
+  private async loadAll(refs: ProblemRef[]): Promise<boolean> {
+    const failed: ProblemRef[] = [];
+    let reason: string | undefined;
+    const finished = await vscode.window.withProgress(
+      { location: vscode.ProgressLocation.Notification, title: refs.length === 1 ? 'Loading problem' : `Loading ${refs.length} problems`, cancellable: true },
+      async (progress, token) => {
+        const work = async () => {
+          for (const round of byContest(refs)) {
+            if (token.isCancellationRequested) return;
+            progress.report({ message: this.contests.nameOf(round[0].contestId) });
+            if (round.length > 1 && reason !== UNREACHABLE) reason = (await this.loadTogether(round)) ?? reason;
+            for (const ref of await this.missing(round)) {
+              if (token.isCancellationRequested) return;
+              // Without a connection, the others would only take long to fail.
+              if (reason !== UNREACHABLE) {
+                const problem = await this.known(ref);
+                progress.report({ message: problemHeading(problem) });
+                await this.load(problem);
+                const load = this.loads.get(problem.id);
+                if (load?.phase !== 'failed') continue;
+                reason = load.text;
+              }
+              failed.push(ref);
+            }
+            progress.report({ increment: (100 * round.length) / refs.length });
+          }
+        };
+        // The page that is on its way still arrives, but nobody has to wait for it.
+        await Promise.race([work(), new Promise(resolve => token.onCancellationRequested(resolve))]);
+        return !token.isCancellationRequested;
+      },
+    );
+    this.problemsView.update();
+    if (finished && failed.length) {
+      void this.guard(async () => {
+        const again = 'Try Again';
+        const message = `Couldn't load ${named(failed.map(problemId), 'problems')}. ${reason}`;
+        if ((await vscode.window.showWarningMessage(plain(message), again)) === again) await this.loadAll(failed);
+      });
+    }
+    return finished;
+  }
+
+  /** Loads problems of one contest from the page that has all of them. Returns why that did not work, which it does not for every contest. */
+  private async loadTogether(refs: ProblemRef[]): Promise<string | undefined> {
+    const ids = new Set(refs.map(problemId));
+    for (const id of ids) this.loads.set(id, { phase: 'loading' });
+    this.refresh();
+    try {
+      const page = await this.pages.read(`${contestUrl(refs[0].contestId)}/problems`);
+      const isWanted = (ref: ProblemRef | undefined) => ref !== undefined && ids.has(problemId(ref));
+      await this.receive({ ...page, problems: page.problems.filter(({ url }) => isWanted(parseProblemRef(url))) });
+      return undefined;
+    } catch (error) {
+      if (!(error instanceof PageError)) console.error(error);
+      return error instanceof Error ? error.message : String(error);
+    } finally {
+      for (const id of ids) this.loads.delete(id);
+      this.refresh();
+    }
   }
 
   private exclusively<T>(work: () => Promise<T>): Promise<T> {
@@ -1146,8 +1359,8 @@ export class Studio implements vscode.Disposable {
     return received;
   }
 
-  /** Opens the solution file, creating it from the template the first time. */
-  private async openSolution(problem: Problem, current = () => true) {
+  /** Creates the files of a solution, as far as they are missing. Returns where the cursor goes in a new one. */
+  private async createSolution(problem: Problem, openedAt = Date.now()): Promise<number | undefined> {
     const store = this.store!;
     let cursor: number | undefined;
     if (problem.source && !(await store.hasSolution(problem))) {
@@ -1161,8 +1374,8 @@ export class Studio implements vscode.Disposable {
       const { key, language } = known || (await this.language());
       const { text, cursor: position } = fillTemplate(await this.template(key, language));
       if (!problem.source) {
-        const named = { ...problem, contestName: this.contests.nameOf(problem.contestId) ?? problem.contestName };
-        await store.start(problem, await store.newSource(settings().get('filePattern', ''), named, language.extension, this.nameOf));
+        const contestName = this.contests.nameOf(problem.contestId) ?? problem.contestName ?? this.records.get(problem.contestId)?.name;
+        await store.start(problem, await store.newSource(settings().get('filePattern', ''), { ...problem, contestName }, language.extension, this.nameOf));
       }
       const path = store.sourcePath(problem)!;
       await mkdir(dirname(path), { recursive: true });
@@ -1174,10 +1387,17 @@ export class Studio implements vscode.Disposable {
         if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
       }
     }
-    problem.openedAt = Date.now();
+    problem.openedAt = openedAt;
     await store.save(problem);
     await store.ensureQuestion(problem);
     if (isByContest(settings().get('filePattern', ''))) await store.saveContest(problem, this.contests.nameOf(problem.contestId));
+    return cursor;
+  }
+
+  /** Opens the solution file, creating it from the template the first time. */
+  private async openSolution(problem: Problem, current = () => true) {
+    const store = this.store!;
+    const cursor = await this.createSolution(problem);
     if (!current()) return;
     this.activate(problem);
     this.problemsView.update();
@@ -1250,8 +1470,8 @@ export class Studio implements vscode.Disposable {
     if (await this.isIncomplete(active)) await this.load(active);
   }
 
-  private async showPage(url: string) {
-    await this.pages.show(url);
+  private async showPage(url: string, here = false) {
+    await this.pages.show(url, here);
   }
 
   /** Opens what the authors wrote about the round, which gives the problem away. */
@@ -1400,10 +1620,11 @@ export class Studio implements vscode.Disposable {
     this.refresh();
   }
 
-  private async runTests(only?: string) {
+  /** Runs all tests, or `only` some of them. */
+  private async runTests(only?: string[]) {
     if (this.active && !this.active.source) return this.startSolving(this.active);
     const { problem, file, language } = await this.solution();
-    const tests = only ? problem.tests.filter(test => test.id === only) : problem.tests;
+    const tests = only ? problem.tests.filter(test => only.includes(test.id)) : problem.tests;
     await vscode.commands.executeCommand('codeforces.solve.focus', { preserveFocus: true });
     if (!tests.length) return;
 
@@ -1461,7 +1682,7 @@ export class Studio implements vscode.Disposable {
     } catch (error) {
       if (runner.signal.aborted) return update({ phase: 'idle' });
       if (error instanceof CompileError) return update({ phase: 'compile-error', output: error.message });
-      if (error instanceof HelperError) return update({ phase: 'helper-error', title: error.message, output: error.output });
+      if (error instanceof HelperError) return update(failure(error));
       update({ phase: 'idle' });
       throw error;
     }
@@ -1493,7 +1714,7 @@ export class Studio implements vscode.Disposable {
     try {
       return { file, command: (await build(this.languageFor(file), file, this.buildRoot, signal)).command };
     } catch (error) {
-      if (error instanceof CompileError) throw new HelperError(`${basename(file)} didn't compile`, error.message);
+      if (error instanceof CompileError) throw new HelperError(`${basename(file)} didn't compile`, error.message, undefined, file);
       throw error;
     }
   }
@@ -1519,6 +1740,10 @@ export class Studio implements vscode.Disposable {
     const stamp = await this.stamp(helpers);
     if (active !== this.active) return;
     this.helpers = helpers;
+    if (this.stressParts && file) {
+      const parts = await this.partsOf(active, file, helpers);
+      if (active === this.active && this.stressParts) this.stressParts = parts;
+    }
     for (const role of ROLES) setContext(`has${role[0].toUpperCase()}${role.slice(1)}`, Boolean(helpers[role]));
     if (this.run.phase === 'idle' || stamp === this.judgedBy) return this.refresh();
     this.runner?.abort();
@@ -1531,32 +1756,75 @@ export class Studio implements vscode.Disposable {
     if (!this.active) return;
     if (!this.active.source) return this.startSolving(this.active);
     const source = this.store!.sourcePath(this.active)!;
-    let path = (await findHelpers(source, Object.values(this.languages())))[role];
-    let cursor = -1;
-    if (!path) {
-      const { key, language } = this.languageOf(source) ?? (await this.language());
-      path = helperPath(source, role, language.extension);
-      const template = fillTemplate(role === 'brute' ? await this.template(key, language) : helperTemplate(role, language.extension));
-      cursor = template.cursor;
-      await create(path, template.text);
-      await this.syncHelpers();
-    }
+    const path = (await findHelpers(source, Object.values(this.languages())))[role] ?? (await this.createHelper(this.active, source, role));
+    const { text, cursor } = await this.starterFor(this.active, path, role);
     const document = await vscode.workspace.openTextDocument(path);
-    await this.showAt(document, cursor);
+    // As long as it is as we made it, the cursor goes where the work begins.
+    await this.showAt(document, isSameCode(document.getText(), text) ? cursor : -1);
+  }
+
+  private async createHelper(problem: Problem, source: string, role: Role): Promise<string> {
+    const { language } = this.languageOf(source) ?? (await this.language());
+    const path = helperPath(source, role, language.extension);
+    await create(path, (await this.starterFor(problem, path, role)).text);
+    await this.syncHelpers();
+    return path;
+  }
+
+  /** What a new helper of a problem has in it. */
+  private async starterFor(problem: Problem, path: string, role: Role) {
+    const { key, language } = this.languageOf(path) ?? (await this.language());
+    const solution = role === 'brute' ? await this.template(key, language) : undefined;
+    const shape = role === 'gen' ? await this.shapeOf(problem) : undefined;
+    const interactive = problem.interactive || Boolean(this.helpers.judge);
+    return { ...fillTemplate(helperTemplate(role, language.extension, { solution, shape, interactive })), isExample: !shape || shape.rules.length > 0 };
+  }
+
+  /** What the input of a problem looks like, if the statement tells. A judge reads whatever its author likes. */
+  private async shapeOf(problem: Problem) {
+    if (problem.interactive || this.helpers.judge) return undefined;
+    const samples = problem.tests.filter(({ sample }) => sample).map(({ input }) => input);
+    return findShape((await this.storeOf(problem).statement(problem.id)) ?? '', samples);
+  }
+
+  /** The files a stress test needs, and which of them still have to be written. */
+  private async partsOf(problem: Problem, source: string, helpers: Helpers): Promise<StressPart[]> {
+    // A judge knows by itself whether an answer is right.
+    const roles: Role[] = helpers.judge || problem.interactive ? ['judge', 'gen'] : ['gen', 'brute'];
+    return Promise.all(
+      roles.map(async (role): Promise<StressPart> => {
+        const path = helpers[role];
+        if (!path) return { role, file: basename(helperPath(source, role, this.languageFor(source).extension)), state: 'missing' };
+        const text = await readFile(path, 'utf8').catch(() => '');
+        const starters = [await this.starterFor(problem, path, role)];
+        // It may have been made before the statement was there.
+        if (role === 'gen') starters.push({ ...fillTemplate(helperTemplate(role, path)), isExample: true });
+        const isExample = !text.trim() || starters.some(starter => starter.isExample && isSameCode(text, starter.text));
+        return { role, file: basename(path), state: isExample ? 'example' : 'ready' };
+      }),
+    );
   }
 
   /** Runs random tests until the solution fails one, which then joins the tests of the problem. */
   private async stressTest() {
     if (this.active && !this.active.source) return this.startSolving(this.active);
     const { problem, file, language } = await this.solution();
-    const helpers = await this.readyHelpers(file);
-    // A judge knows by itself whether an answer is right.
-    const needed: Role[] = helpers.judge || problem.interactive ? ['judge', 'gen'] : ['brute', 'gen'];
-    const missing = needed.filter(role => !helpers[role]);
-    for (const role of missing) await this.openHelper(role);
-    if (missing.length) return;
-
+    let helpers = await this.readyHelpers(file);
+    let parts = await this.partsOf(problem, file, helpers);
+    const missing = parts.filter(({ state }) => state === 'missing');
+    for (const { role } of missing) await this.createHelper(problem, file, role);
+    if (missing.length) {
+      helpers = await this.readyHelpers(file);
+      parts = await this.partsOf(problem, file, helpers);
+    }
+    if (this.active !== problem) return;
     await vscode.commands.executeCommand('codeforces.solve.focus', { preserveFocus: true });
+    const next = parts.find(({ state }) => state !== 'ready');
+    this.stressParts = next && parts;
+    this.refresh();
+    // One file at a time. The view lists the others.
+    if (next) return this.openHelper(next.role);
+
     const store = this.storeOf(problem);
     const real = asksForReals((await store.statement(problem.id)) ?? '');
     const files = [file, helpers.gen!, helpers.judge ?? helpers.brute!, ...(!helpers.judge && helpers.checker ? [helpers.checker] : [])];
@@ -1568,6 +1836,8 @@ export class Studio implements vscode.Disposable {
     this.outdated = new Set();
     this.judgedBy = helpers.stamp;
     this.stressing = new Set(files.map(path => vscode.Uri.file(path).fsPath));
+    this.interrupted = undefined;
+    this.tested = { id: problem.id, code };
     const update = (run: RunState) => {
       if (this.runner !== runner || this.active?.id !== problem.id) return;
       this.run = run;
@@ -1577,7 +1847,7 @@ export class Studio implements vscode.Disposable {
     update({ phase: 'compiling' });
     let passed = 0;
     let warnings: string | undefined;
-    const publish = (phase: 'running' | 'done') => update({ phase, results: {}, pending: [], warnings, stress: { passed } });
+    const publish = (phase: 'running' | 'done') => update({ phase, results: {}, pending: [], warnings, stress: { passed, ...(phase === 'done' && { changed: this.interrupted }) } });
     try {
       const built = await build(language, file, this.buildRoot, runner.signal);
       warnings = built.warnings || undefined;
@@ -1586,10 +1856,18 @@ export class Studio implements vscode.Disposable {
       const brute = helpers.judge ? undefined : await this.buildHelper(helpers.brute!, runner.signal);
       if (runner.signal.aborted) return update({ phase: 'idle' });
       publish('running');
+      if (brute) {
+        const names = testNames(problem.tests);
+        const samples = problem.tests.filter(({ sample, expected }) => sample && expected.trim()).map(test => ({ ...test, name: names.get(test.id)! }));
+        const checker = helpers.checker ? await this.buildHelper(helpers.checker, runner.signal) : undefined;
+        await checkBrute(brute, samples, { checker, real, cwd: dirname(file), signal: runner.signal });
+      }
+      const shape = await this.shapeOf(problem);
       let shown = Date.now();
       const find = await stress({
         generator,
         brute,
+        complain: shape && (input => misfit(shape.steps, input)),
         solve,
         cwd: dirname(file),
         signal: runner.signal,
@@ -1608,19 +1886,16 @@ export class Studio implements vscode.Disposable {
       if (!known) problem.tests.push(test);
       else if (!known.expected.trim()) known.expected = expected;
       await store.save(problem);
-      this.tested = { id: problem.id, code };
       update({ phase: 'done', results: { [test.id]: result }, pending: [], warnings, stress: { passed, found: { seed, test: test.id } } });
     } catch (error) {
-      if (runner.signal.aborted || (await read()) !== before) return passed ? publish('done') : update({ phase: 'idle' });
-      if (error instanceof CompileError) {
-        this.tested = { id: problem.id, code };
-        return update({ phase: 'compile-error', output: error.message });
-      }
-      if (error instanceof HelperError) return update({ phase: 'helper-error', title: error.message, output: error.output, input: error.input });
+      if (runner.signal.aborted || (await read()) !== before) return passed || this.interrupted ? publish('done') : update({ phase: 'idle' });
+      if (error instanceof CompileError) return update({ phase: 'compile-error', output: error.message });
+      if (error instanceof HelperError) return update(failure(error));
       update({ phase: 'idle' });
       throw error;
     } finally {
       if (this.runner === runner) this.stressing = new Set();
+      void this.noteChanges();
     }
   }
 
@@ -1664,6 +1939,10 @@ export class Studio implements vscode.Disposable {
 
   private async onSolve(message: SolveMessage) {
     if (message.type === 'ready') return;
+    if (message.type === 'focus-tests') {
+      this.focusedTests = message.ids;
+      return setContext('testFocused', message.ids.length > 0);
+    }
     // Coming back to the window reads the folder again. Changes made here go on top of that.
     await this.syncing;
     const problem = this.active;
@@ -1681,11 +1960,17 @@ export class Studio implements vscode.Disposable {
       this.forgetResult(test.id);
       return this.storeOf(target).save(target);
     }
+    if (message.type === 'rename-test') {
+      const target = this.find(message.problem);
+      if (!target || !renameTest(target.tests, message.id, message.name)) return;
+      this.refresh();
+      return this.storeOf(target).save(target);
+    }
     if (!problem) return;
     const store = this.storeOf(problem);
     switch (message.type) {
-      case 'run-test':
-        return this.runTests(message.id);
+      case 'run-tests':
+        return this.runTests(message.ids);
       case 'debug-test':
         return this.debugTest(message.id);
       case 'add-test':
@@ -1696,16 +1981,11 @@ export class Studio implements vscode.Disposable {
         return this.openCommand(message.id);
       case 'start':
         return this.startSolving(problem);
-      case 'delete-test': {
-        const position = problem.tests.findIndex(t => t.id === message.id);
-        const [test] = position < 0 ? [] : problem.tests.splice(position, 1);
-        if (!test) return;
-        await store.save(problem);
-        this.forgetResult(test.id);
-        this.refresh();
-        if (!test.input.trim() && !test.expected.trim()) return;
-        return this.offerUndo('Test deleted.', problem.id, tests => tests.splice(position, 0, test));
-      }
+      case 'open-helper':
+        return this.openHelper(message.role);
+      case 'close-stress':
+        this.stressParts = undefined;
+        return this.refresh();
       case 'accept-output': {
         const test = problem.tests.find(t => t.id === message.id);
         const result = this.run.phase === 'done' ? this.run.results[message.id] : undefined;
@@ -1724,9 +2004,43 @@ export class Studio implements vscode.Disposable {
       }
       case 'diff': {
         const side = (name: string) => vscode.Uri.from({ scheme: OUTPUT_SCHEME, path: `/${name}`, query: `${message.id}&${Date.now()}` });
-        return vscode.commands.executeCommand('vscode.diff', side('Expected'), side('Output'), 'Expected and output');
+        return vscode.commands.executeCommand('vscode.diff', side('Expected'), side('Output'), `${testNames(problem.tests).get(message.id)}: expected and output`);
       }
     }
+  }
+
+  /** The tests that a menu was opened on, or a key was pressed on. */
+  private testsOf(row?: TestRow): string[] {
+    const ids = row?.tests ?? this.focusedTests;
+    return this.active?.tests.map(({ id }) => id).filter(id => ids.includes(id)) ?? [];
+  }
+
+  /** Lets the user type a new name right in the list. */
+  private async askForName([id, ...others]: string[]) {
+    const test = this.active?.tests.find(test => test.id === id);
+    if (!test || others.length) return;
+    if (test.sample) return void vscode.window.setStatusBarMessage('Samples keep their names.', 4000);
+    // A menu has the keyboard until now.
+    await vscode.commands.executeCommand('codeforces.solve.focus');
+    this.solveView.post({ type: 'rename-test', id } satisfies SolveRequest);
+  }
+
+  /** Deletes tests in one step, which can be undone. Samples belong to the problem and stay. */
+  private async deleteTests(ids: string[]) {
+    const problem = this.active;
+    if (!problem || !ids.length) return;
+    const names = testNames(problem.tests);
+    const deleted = problem.tests.flatMap((test, position) => (ids.includes(test.id) && !test.sample ? [{ test, position }] : []));
+    if (!deleted.length) return void vscode.window.setStatusBarMessage("Samples belong to the problem and can't be deleted.", 4000);
+    problem.tests = problem.tests.filter(test => !deleted.some(({ test: { id } }) => id === test.id));
+    for (const { test } of deleted) this.forgetResult(test.id);
+    this.refresh();
+    await this.storeOf(problem).save(problem);
+    if (deleted.every(({ test }) => !test.input.trim() && !test.expected.trim())) return;
+    const what = deleted.length > 1 ? `${deleted.length} tests` : names.get(deleted[0].test.id)!;
+    return this.offerUndo(plain(`Deleted ${what}.`), problem.id, tests => {
+      for (const { test, position } of deleted) tests.splice(position, 0, test);
+    });
   }
 
   /** Drops the result of a test that has changed since. */
@@ -1762,12 +2076,11 @@ export class Studio implements vscode.Disposable {
       case 'open':
         return this.openCommand(message.id);
       case 'save':
-        return this.toggleSaved(message.id);
+        return this.toggleSaved(message.ids);
       case 'remove':
-        return this.remove(message.id);
+        return this.remove(message.ids);
       case 'dismiss':
-        await this.library.dismiss(message.id);
-        return this.problemsView.update();
+        return this.dismiss(message.ids);
       case 'pick-level':
         return this.pickLevel();
       case 'shuffle':
@@ -1799,57 +2112,67 @@ export class Studio implements vscode.Disposable {
     this.problemsView.update();
   }
 
-  private async toggleSaved(id: string) {
-    await this.library.toggleSaved(id);
+  private async toggleSaved(ids: string[]) {
+    await this.library.toggleSaved(ids);
     this.problemsView.update();
     this.refresh();
   }
 
-  /** Takes a problem out of the folder. The solution goes to the trash, not away for good. */
-  private async remove(id: string) {
+  private async dismiss(ids: string[]) {
+    await this.library.dismiss(ids);
+    this.problemsView.update();
+  }
+
+  /** Takes problems out of the folder. Their solutions go to the trash, not away for good. */
+  private async remove(ids: string[]) {
     const { store } = this;
-    const problem = store?.get(id);
-    if (!store || !problem) return;
-    const files: string[] = [];
-    const source = store.sourcePath(problem);
-    const helpers = source ? Object.values(await findHelpers(source, Object.values(this.languages()))) : [];
-    for (const path of [source, (await store.findQuestion(problem))?.path, ...helpers]) {
-      if (path && (await stat(path).catch(() => undefined))) files.push(path);
+    const problems = ids.flatMap(id => store?.get(id) ?? []).filter(({ source }) => source);
+    if (!store || !problems.length) return;
+    const files = new Map<string, Problem>();
+    for (const problem of problems) {
+      const source = store.sourcePath(problem)!;
+      const helpers = Object.values(await findHelpers(source, Object.values(this.languages())));
+      for (const path of [source, (await store.findQuestion(problem))?.path, ...helpers]) {
+        if (path && (await stat(path).catch(() => undefined))) files.set(path, problem);
+      }
     }
+    const names = [...files.keys()].map(file => store.relative(file) ?? file);
+    const [{ id, name }] = problems;
     const confirm = 'Remove';
     const choice = await vscode.window.showWarningMessage(
-      `Remove ${id}. ${problem.name} from this folder?`,
+      `Remove ${problems.length === 1 ? `${id}. ${name}` : `${problems.length} problems`} from this folder?`,
       {
         modal: true,
-        detail: `${files.length ? `${new Intl.ListFormat('en').format(files.map(file => store.relative(file) ?? file))} will move to the trash. ` : ''}Its tests are deleted.`,
+        detail:
+          problems.length === 1
+            ? `${names.length ? `${new Intl.ListFormat('en').format(names)} will move to the trash. ` : ''}Its tests are deleted.`
+            : `${names.length ? `These files will move to the trash:\n${lines(names)}\n\n` : ''}Their tests are deleted.`,
       },
       confirm,
     );
     if (choice !== confirm) return;
-    for (const path of files) {
-      if (!(await this.discard(vscode.Uri.file(path)))) return;
-    }
-    await store.remove(id);
-    if (this.active?.id === id) this.activate(undefined);
+    const kept = new Set((await this.discard([...files.keys()])).map(file => files.get(file)));
+    for (const problem of problems) if (!kept.has(problem)) await store.remove(problem.id);
+    if (this.active && !this.find(this.active.id)) this.activate(undefined);
     else this.refresh();
     this.problemsView.update();
   }
 
-  /** Moves a file to the trash. Some drives have none, and there the user decides. */
-  private async discard(file: vscode.Uri): Promise<boolean> {
-    try {
-      await vscode.workspace.fs.delete(file, { useTrash: true });
-    } catch {
-      const confirm = 'Delete Permanently';
-      const choice = await vscode.window.showWarningMessage(
-        `${basename(file.fsPath)} can't be moved to the trash.`,
-        { modal: true, detail: 'Delete it permanently instead? This cannot be undone.' },
-        confirm,
-      );
-      if (choice !== confirm) return false;
-      await vscode.workspace.fs.delete(file);
-    }
-    return true;
+  /** Moves files to the trash. Some drives have none, and there the user decides. Returns those that are still there. */
+  private async discard(files: string[]): Promise<string[]> {
+    const left: string[] = [];
+    for (const file of files) await vscode.workspace.fs.delete(vscode.Uri.file(file), { useTrash: true }).then(undefined, () => left.push(file));
+    if (!left.length) return left;
+    const confirm = 'Delete Permanently';
+    const them = left.length === 1 ? 'it' : 'them';
+    const choice = await vscode.window.showWarningMessage(
+      `${left.length === 1 ? basename(left[0]) : `${left.length} files`} can't be moved to the trash.`,
+      { modal: true, detail: `Delete ${them} permanently instead? This cannot be undone.` },
+      confirm,
+    );
+    if (choice !== confirm) return left;
+    for (const file of left) await vscode.workspace.fs.delete(vscode.Uri.file(file));
+    return [];
   }
 
   /** Shows the time left in the round of the active problem, or in another one the user takes part in. */
@@ -2119,7 +2442,7 @@ export class Studio implements vscode.Disposable {
       if (await this.pages.signOut(handle).catch(() => false)) return;
       const open = 'Open Codeforces';
       const message = `VS Code's browser may still be signed in to Codeforces as ${handle}. You can sign out there.`;
-      if ((await vscode.window.showWarningMessage(message, open)) === open) await this.showPage(HOME);
+      if ((await vscode.window.showWarningMessage(message, open)) === open) await this.showPage(HOME, true);
     });
   }
 

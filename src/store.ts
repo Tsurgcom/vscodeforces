@@ -109,6 +109,8 @@ async function replaceFile(path: string, text: string | Buffer) {
 const joined = (notes = '', more = '') => (notes.includes(more.trim()) ? notes : [notes.trimEnd(), more.trim()].filter(Boolean).join('\n\n'));
 
 const unmarked = ({ sample: _, ...test }: TestCase) => test;
+/** The same for equal tests, in whatever order they were written down. */
+const print = (test: Omit<TestCase, 'sample'>) => JSON.stringify(Object.entries(test).filter(([, value]) => value !== undefined).sort());
 const parse = <T>(text: string | undefined): T | undefined => {
   try {
     return text === undefined ? undefined : (JSON.parse(text) as T);
@@ -587,18 +589,27 @@ export class Store {
     if (problem.namelessFile === before?.namelessFile) problem.namelessFile = theirs.namelessFile;
     problem.openedAt = Math.max(problem.openedAt ?? 0, theirs.openedAt ?? 0) || undefined;
 
-    const known = new Map(before?.tests.map(test => [test.id, JSON.stringify(test)]));
-    const isUnchanged = (test: TestCase) => JSON.stringify(unmarked(test)) === known.get(test.id);
+    const known = new Map(before?.tests.map(test => [test.id, print(test)]));
+    const content = (test?: Omit<TestCase, 'sample'>) => test && JSON.stringify([test.input, test.expected]);
+    const isUnchanged = (test: TestCase) => print(unmarked(test)) === known.get(test.id);
     const left = new Set(theirs.tests.map(({ id }) => id));
     const tests = problem.tests.filter(test => test.sample || left.has(test.id) || !isUnchanged(test));
     for (const test of theirs.tests) {
-      const change = JSON.stringify(test);
-      if (change === known.get(test.id)) continue;
+      if (print(test) === known.get(test.id)) continue;
       const ours = tests.find(({ id }) => id === test.id);
+      const old = before?.tests.find(({ id }) => id === test.id);
       if (!ours) tests.push({ ...test, sample: false });
-      else if (ours.sample || isUnchanged(ours)) Object.assign(ours, test, { sample: false });
+      else if (ours.sample || isUnchanged(ours)) {
+        delete ours.name;
+        Object.assign(ours, test, { sample: false });
+      }
       // Changed in both places, so there are two tests now.
-      else if (change !== JSON.stringify(unmarked(ours))) tests.push({ ...test, id: newTestId(), sample: false });
+      else if (![content(ours), content(old)].includes(content(test)) && content(ours) !== content(old)) tests.push({ ...test, id: newTestId(), sample: false });
+      else {
+        // One has a new name and the other new text. Of two new names, the one given here stays.
+        if (content(ours) === content(old)) Object.assign(ours, { input: test.input, expected: test.expected });
+        if (ours.name === old?.name && ours.name !== test.name) ours.name = test.name;
+      }
     }
     problem.tests = tests;
   }

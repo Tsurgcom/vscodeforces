@@ -117,6 +117,7 @@ select {
   border: 0;
   background: none;
   color: var(--vscode-textLink-foreground);
+  text-align: inherit;
   cursor: pointer;
 }
 .link:hover { text-decoration: underline; }

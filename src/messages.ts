@@ -123,6 +123,7 @@ export interface ContestRow {
 }
 
 export interface ContestState {
+  id: number;
   name: string;
   /** When it was, or how long it still goes on. */
   time?: string;

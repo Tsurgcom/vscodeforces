@@ -44,7 +44,7 @@ import { CompileError, build, runAll, runTest } from './runner';
 import { testVerdict } from './verdict';
 import { RoundStarter } from './starter';
 import { expandHome, inspectFolder } from './paths';
-import { QUESTION_EDITOR, Statements } from './statement';
+import { QUESTION_EDITOR, STATEMENT_PANEL, Statements } from './statement';
 import { type ContestRecord, QUESTION, Store, isByContest, newTestId, parseQuestion, writeNotes } from './store';
 import type { Account, PageForm } from './session';
 import { stress } from './stress';
@@ -263,6 +263,13 @@ export class Studio implements vscode.Disposable {
         },
         { webviewOptions: { enableFindWidget: true } },
       ),
+      // Without these, a restart leaves an empty group where the page was.
+      vscode.window.registerWebviewPanelSerializer(STATEMENT_PANEL, {
+        deserializeWebviewPanel: async (panel, ref?: ProblemRef) => void this.guard(() => this.restoreStatement(panel, ref)),
+      }),
+      vscode.window.registerWebviewPanelSerializer(CONTEST_EDITOR, {
+        deserializeWebviewPanel: async (panel, state?: { contestId: number }) => void this.guard(() => this.restoreContest(panel, state?.contestId)),
+      }),
       vscode.window.registerWebviewViewProvider('codeforces.solve', this.solveView),
       vscode.window.registerWebviewViewProvider('codeforces.problems', this.problemsView, {
         webviewOptions: { retainContextWhenHidden: true },
@@ -700,6 +707,17 @@ export class Studio implements vscode.Disposable {
     if (this.loads.get(problem.id)?.phase !== 'loading' && (await this.isIncomplete(problem))) await this.load(problem);
   }
 
+  /** Shows the problem again that was being read before a restart. */
+  private async restoreStatement(panel: vscode.WebviewPanel, ref?: ProblemRef) {
+    if (!ref?.contestId || !ref.index) return panel.dispose();
+    await this.catalog.restore();
+    await this.syncing;
+    const problem = await this.known({ contestId: ref.contestId, index: ref.index });
+    if (problem.id !== this.active?.id) this.activate(problem);
+    await this.statement.restore(problem, panel);
+    await this.complete(problem);
+  }
+
   /** Recognises the solutions in a folder that was moved here, or whose `.codeforces` is gone. */
   private async recoverAll(folder: string): Promise<Problem[]> {
     const { store } = this;
@@ -733,6 +751,12 @@ export class Studio implements vscode.Disposable {
     await this.loadRecord(id);
   }
 
+  private async restoreContest(panel: vscode.WebviewPanel, id?: number) {
+    if (!id) return panel.dispose();
+    this.contestPages.open(id, panel);
+    await this.loadRecord(id);
+  }
+
   /** Gets the list of problems, unless it is here and final. */
   private async loadRecord(id: number) {
     await this.catalog.restore();
@@ -762,6 +786,7 @@ export class Studio implements vscode.Disposable {
     const problems: RoundProblem[] = this.contests.running(id) ?? record?.problems ?? known.map(problem => ({ ...problem, tags: [] }));
     const start = record?.startTimeSeconds;
     return {
+      id,
       complete: record !== undefined,
       name: record?.name ?? this.contests.nameOf(id) ?? known.find(problem => problem.contestName)?.contestName ?? `Contest ${id}`,
       time: record?.over && start ? new Date(start * 1000).toLocaleDateString(undefined, { dateStyle: 'medium' }) : this.contests.timeOf(id),

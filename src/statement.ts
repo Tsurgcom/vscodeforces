@@ -6,6 +6,8 @@ import { setUpWebview } from './webview';
 
 /** The type of the editor that opens `.problem` files. */
 export const QUESTION_EDITOR = 'codeforces.question';
+/** The type of the panel that follows the active problem. */
+export const STATEMENT_PANEL = 'codeforces.statement';
 
 interface Host {
   readonly extensionUri: vscode.Uri;
@@ -87,11 +89,24 @@ export class Statements {
     // On screen already, beside the code.
     if (this.filesOf(problem).some(({ panel }) => panel.visible && (!problem.source || panel.viewColumn !== vscode.ViewColumn.One))) return this.follow(problem);
     const panel = vscode.window.createWebviewPanel(
-      'codeforces.statement',
+      STATEMENT_PANEL,
       problem.name,
       { viewColumn: vscode.ViewColumn.Beside, preserveFocus: true },
       { enableFindWidget: true, retainContextWhenHidden: true },
     );
+    await this.fill(panel, problem);
+  }
+
+  /** Takes over the panel that VS Code kept from before a restart. */
+  async restore(problem: Problem, panel: vscode.WebviewPanel) {
+    if (!this.following) return this.fill(panel, problem);
+    // Another one was opened before this one was looked at.
+    panel.dispose();
+    this.following.panel.reveal(undefined, true);
+    await this.follow(problem);
+  }
+
+  private async fill(panel: vscode.WebviewPanel, problem: Problem) {
     panel.iconPath = vscode.Uri.joinPath(this.host.extensionUri, 'media', 'tab.svg');
     const view = (this.following = new StatementView(this.host, panel));
     panel.onDidDispose(() => (this.following = undefined));

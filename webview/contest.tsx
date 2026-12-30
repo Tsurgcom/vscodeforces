@@ -58,5 +58,10 @@ function Contest({ name, time, problems, complete, page }: ContestState) {
   );
 }
 
-window.addEventListener('message', event => render(<Contest {...(event.data as ContestState)} />, document.getElementById('root')!));
+window.addEventListener('message', event => {
+  const state = event.data as ContestState;
+  // VS Code hands this back when it restores the page after a restart.
+  vscode.setState({ contestId: state.id });
+  render(<Contest {...state} />, document.getElementById('root')!);
+});
 send({ type: 'ready' });

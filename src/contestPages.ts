@@ -2,7 +2,7 @@ import * as vscode from 'vscode';
 import type { ContestMessage, ContestState } from './messages';
 import { setUpWebview } from './webview';
 
-/** The type of the editor that opens `.contest` files. */
+/** The type of the editor that opens `.contest` files, and of the same page without a file. */
 export const CONTEST_EDITOR = 'codeforces.contest';
 
 interface Host {
@@ -23,7 +23,7 @@ export class ContestPages {
     const open = [...this.pages].find(([, page]) => page.contestId === contestId);
     if (open) return open[0].reveal();
     const column = vscode.window.tabGroups.activeTabGroup.viewColumn;
-    this.open(contestId, vscode.window.createWebviewPanel('codeforces.contest', `Contest ${contestId}`, column, { enableFindWidget: true }));
+    this.open(contestId, vscode.window.createWebviewPanel(CONTEST_EDITOR, `Contest ${contestId}`, column, { enableFindWidget: true }));
   }
 
   /** Fills a tab with a contest. */

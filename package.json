@@ -2,7 +2,7 @@
   "name": "vscodeforces",
   "displayName": "VSCodeforces",
   "description": "Browse, solve, test and submit Codeforces problems without leaving the editor.",
-  "version": "0.10.0",
+  "version": "0.10.1",
   "publisher": "tsurgcom",
   "license": "MIT",
   "private": true,
@@ -27,7 +27,9 @@
     "workspace"
   ],
   "activationEvents": [
-    "onStartupFinished"
+    "onStartupFinished",
+    "onWebviewPanel:codeforces.statement",
+    "onWebviewPanel:codeforces.contest"
   ],
   "capabilities": {
     "untrustedWorkspaces": {

@@ -193,5 +193,10 @@ document.addEventListener('click', event => {
   send({ type: 'link', url: link.href });
 }, true);
 window.addEventListener('scroll', showTitle, { passive: true });
-window.addEventListener('message', event => update(event.data as StatementState));
+window.addEventListener('message', event => {
+  const state = event.data as StatementState;
+  // VS Code hands this back when it restores the page after a restart.
+  vscode.setState({ contestId: state.problem.contestId, index: state.problem.index });
+  update(state);
+});
 send({ type: 'ready' });

@@ -100,8 +100,10 @@ export function copyButton(text: string, copy: (text: string) => void, label: st
   const button = element('button', 'icon-button', element('i', 'codicon codicon-copy'));
   button.title = 'Copy';
   button.setAttribute('aria-label', label);
-  button.onclick = () => {
+  button.onclick = event => {
     copy(text);
+    // After a click with the mouse it goes out of sight again.
+    if (event.detail) button.blur();
     button.firstElementChild!.className = 'codicon codicon-check';
     setTimeout(() => (button.firstElementChild!.className = 'codicon codicon-copy'), 1200);
   };

@@ -730,29 +730,43 @@
             "markdownDescription": "The Codeforces handle in use. Change it with **Codeforces: Switch Account…**, which also remembers your other accounts.",
             "order": 1
           },
+          "codeforces.openPagesIn": {
+            "type": "string",
+            "enum": [
+              "vscode",
+              "external"
+            ],
+            "enumDescriptions": [
+              "In a tab beside the code, with the question.",
+              "In your browser."
+            ],
+            "default": "vscode",
+            "markdownDescription": "Where pages of Codeforces open. Submit forms, signing in and human checks always use a tab in VS Code.",
+            "order": 2
+          },
           "codeforces.language": {
             "type": "string",
             "default": "",
             "markdownDescription": "Language for new solutions: `cpp`, `c`, `python`, `java`, `kotlin`, `rust`, `go`, `javascript`, or a key you add in `#codeforces.languages#`. You are asked the first time.",
-            "order": 2
+            "order": 3
           },
           "codeforces.filePattern": {
             "type": "string",
             "default": "${contest} ${contestName}/${index}",
             "markdownDescription": "Where new solutions go inside the solutions folder, without the extension. Variables: `${contest}`, `${contestName}`, `${index}`, `${slug}`, `${rating}`.",
-            "order": 3
+            "order": 4
           },
           "codeforces.questionFile": {
             "type": "string",
             "default": "${index}. ${name}",
             "markdownDescription": "Name of new question files, without the extension `.problem`. Variables: `${index}`, `${name}`, `${contest}`, `${slug}`, `${rating}`, and `${solution}` for the name of the solution file.",
-            "order": 4
+            "order": 5
           },
           "codeforces.contestFile": {
             "type": "string",
             "default": "",
             "markdownDescription": "Name of new contest files, without the extension `.contest`. Variables: `${contest}`, `${contestName}`.",
-            "order": 5
+            "order": 6
           },
           "codeforces.templates": {
             "type": "object",
@@ -762,7 +776,7 @@
               "type": "string"
             },
             "markdownDescription": "Template file per language, for example `{ \"cpp\": \"~/cp/template.cpp\" }`. `${cursor}` in the file marks where the cursor lands.",
-            "order": 6
+            "order": 7
           },
           "codeforces.languages": {
             "type": "object",
@@ -801,7 +815,7 @@
                 }
               }
             },
-            "order": 7
+            "order": 8
           }
         }
       },
@@ -825,44 +839,30 @@
             "markdownDescription": "Where questions open. Dragging a question to the other side changes this too.",
             "order": 0
           },
-          "codeforces.questionTabs": {
-            "type": "string",
-            "enum": [
-              "single",
-              "perProblem"
-            ],
-            "enumDescriptions": [
-              "One tab that shows the problem you are working on.",
-              "A tab for every problem you open."
-            ],
-            "default": "single",
-            "markdownDescription": "How many questions can be open at once.",
-            "order": 1
-          },
           "codeforces.maxQuestions": {
             "type": "integer",
-            "default": 0,
+            "default": 1,
             "minimum": 0,
-            "markdownDescription": "How many questions of the same contest can be open at once. Opening another one closes the one you haven't used for longest. `0` means no limit. Applies to `perProblem` in `#codeforces.questionTabs#`.",
-            "order": 2
+            "markdownDescription": "How many questions of the same contest can be open at once. With `1`, a single tab shows the problem you are working on. With more, opening another one closes the one you haven't used for longest. `0` means no limit.",
+            "order": 1
           },
           "codeforces.pinContest": {
             "type": "boolean",
             "default": true,
             "markdownDescription": "Pin the contest as the first tab.",
-            "order": 3
+            "order": 2
           },
           "codeforces.openQuestionWithSolution": {
             "type": "boolean",
             "default": true,
             "markdownDescription": "Open the question when you open its solution.",
-            "order": 4
+            "order": 3
           },
           "codeforces.openContestWithSolution": {
             "type": "boolean",
             "default": true,
             "markdownDescription": "Open the contest behind the question.",
-            "order": 5
+            "order": 4
           },
           "codeforces.contestWithoutProblems": {
             "type": "string",
@@ -878,19 +878,19 @@
             ],
             "default": "keep",
             "markdownDescription": "What happens to the contest when you close the last of its problems.",
-            "order": 6
+            "order": 5
           },
           "codeforces.questionTitle": {
             "type": "string",
             "default": "${index}. ${name}",
             "markdownDescription": "Title of a question's tab. Variables: `${index}`, `${name}`, `${contest}`, `${contestName}`, `${rating}`.",
-            "order": 7
+            "order": 6
           },
           "codeforces.contestTitle": {
             "type": "string",
             "default": "Contest",
             "markdownDescription": "Title of a contest's tab. Variables: `${contest}`, `${contestName}`.",
-            "order": 8
+            "order": 7
           },
           "codeforces.textSize": {
             "type": "number",
@@ -898,7 +898,7 @@
             "minimum": 80,
             "maximum": 200,
             "markdownDescription": "Text size of questions, in percent.",
-            "order": 9
+            "order": 8
           }
         }
       },

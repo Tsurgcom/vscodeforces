@@ -1,13 +1,11 @@
 import { randomUUID } from 'node:crypto';
-import { rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import * as vscode from 'vscode';
+import { filterFor, isSamePage } from './addresses';
 import { UNREACHABLE } from './api';
 
 /*
- * Drives one of VS Code's own browser tabs. The tab opens in the background, and
- * VS Code's built-in JavaScript debugger attaches to it and shares its connection
+ * Drives VS Code's own browser tabs. A tab that loads something opens behind others,
+ * and VS Code's built-in JavaScript debugger attaches to it and shares its connection
  * (see CDP_SHARE.md in vscode-js-debug). All of this is open to any extension, so
  * it needs no permission and no restart.
  */
@@ -34,8 +32,41 @@ const DARK = `if (window === top) {
   document.adoptedStyleSheets = [sheet];
 }`;
 const isDark = () => [vscode.ColorThemeKind.Dark, vscode.ColorThemeKind.HighContrast].includes(vscode.window.activeColorTheme.kind);
-/** Blank, and not white in a dark editor either. */
-const emptyPage = () => (isDark() ? 'data:text/html,<title>Codeforces</title><html style="background:%23181818">' : 'about:blank');
+/** What a new tab is called until it has a page. */
+const TITLE = 'Codeforces';
+/** Not white in a dark editor either. With the id of its tab in the address, the debugger can tell which one is meant. */
+const emptyPage = (id = '') => `data:text/html,<title>${TITLE}</title><html style="background:%23${isDark() ? '181818' : 'fff'}"><!--${id}-->`;
+
+const COVER = 'codeforces.loading';
+
+/** Tabs that load something out of sight, with the address they were opened for. */
+const loading = new Map<vscode.Tab, string>();
+const ours = new WeakSet<vscode.Tab>();
+const isCover = ({ input }: vscode.Tab) => input instanceof vscode.TabInputWebview && input.viewType.endsWith(COVER);
+export const isLoading = (tab: vscode.Tab) => loading.has(tab);
+/** A tab that is gone in a moment, and that the user need not know of. */
+export const isPassing = (tab: vscode.Tab) => loading.has(tab) || isCover(tab);
+/** Whether we opened a browser tab. After a restart, nobody knows. */
+export const isOurBrowserTab = (tab: vscode.Tab) => ours.has(tab);
+
+export interface Opening {
+  /** With the questions, and not behind other tabs. */
+  isFront?: boolean;
+  /** Gives it the keyboard as well. */
+  focus?: boolean;
+  /** It is about to fill in a form, so out of sight the page stays exactly as Codeforces made it. */
+  isForm?: boolean;
+}
+
+type Create = (column: vscode.ViewColumn) => Promise<void>;
+
+/** Where tabs go. */
+export interface Places {
+  /** Opens a tab out of sight. The only tab of a group is always in view, so if there is no other, `cover` opens one first. */
+  openBehind(create: Create, cover: (column: vscode.ViewColumn) => void): Promise<void>;
+  /** Opens a tab with the questions. */
+  openBeside(create: Create): Promise<void>;
+}
 
 export class TabError extends Error {}
 export class TabClosed extends TabError {}
@@ -51,10 +82,17 @@ export class Tabs implements vscode.Disposable {
   private readonly sessions = new Map<string, vscode.DebugSession>();
   private readonly pages = new Map<string, (session: vscode.DebugSession) => void>();
   private readonly disposables: vscode.Disposable[];
-  private queue: Promise<unknown> = Promise.resolve();
+  private readonly covers = new Set<vscode.WebviewPanel>();
 
-  constructor() {
+  constructor(private readonly places: Places) {
     this.disposables = [
+      vscode.window.tabGroups.onDidChangeTabs(({ closed }) => {
+        if (!closed.length) return;
+        closed.forEach(tab => loading.delete(tab));
+        // The user closed what was in front of them.
+        for (const tab of loading.keys()) if (tab.isActive) this.cover(tab.group.viewColumn);
+        this.uncover();
+      }),
       vscode.debug.registerDebugConfigurationProvider('pwa-editor-browser', {
         resolveDebugConfiguration: (folder, config) => {
           // The debugger starts a session of its own for everything in the tab, without
@@ -84,98 +122,125 @@ export class Tabs implements vscode.Disposable {
 
   dispose() {
     for (const session of this.sessions.values()) if (!session.parentSession) void vscode.debug.stopDebugging(session);
-    for (const disposable of this.disposables) disposable.dispose();
+    for (const disposable of [...this.disposables, ...this.covers]) disposable.dispose();
   }
 
-  /**
-   * Opens an address. `account` says that it matters who is signed in, which now and then
-   * takes a tab in front; `quiet` would rather fail. One at a time, because a new tab is told apart by being blank.
-   */
-  open(url: string, background: boolean, account = !background, quiet = false): Promise<Tab> {
-    const opening = this.queue.then(() => this.openNow(url, background, account, quiet));
-    this.queue = opening.catch(() => {});
-    return opening;
+  /** Puts a page of our own in a group, so that VS Code does not show the one that is loading. */
+  private cover(column: vscode.ViewColumn) {
+    const panel = vscode.window.createWebviewPanel(COVER, TITLE, { viewColumn: column, preserveFocus: true });
+    panel.webview.html = '<p role="status">Loading from Codeforces…</p>';
+    this.covers.add(panel);
+    panel.onDidDispose(() => this.covers.delete(panel));
   }
 
-  private async openNow(url: string, background: boolean, account: boolean, quiet: boolean): Promise<Tab> {
+  private uncover() {
+    if (!loading.size) for (const panel of this.covers) panel.dispose();
+  }
+
+  /** Opens a tab for `url`, behind the others or with the questions. There, it only gets in front if there is no other tab or if it `isFront`. */
+  private async create(id: string, url: string, address: string, place: 'openBehind' | 'openBeside', isFront = false): Promise<vscode.Tab> {
+    let tab: vscode.Tab | undefined;
+    let opening: Promise<void> | undefined;
+    // One at a time, or they could be mixed up.
+    const open = async (column: vscode.ViewColumn) => {
+      const watcher = vscode.window.tabGroups.onDidChangeTabs(({ opened }) => {
+        const found = tab ? undefined : opened.find(tab => isBrowserTab(tab) && tab.label === TITLE);
+        if (!found) return;
+        tab = found;
+        ours.add(tab);
+        if (place === 'openBehind') loading.set(tab, address);
+      });
+      try {
+        await openBrowser(id, column, { inactive: !isFront, preserveFocus: true }, url);
+        for (let i = 0; i < 40 && !tab; i++) await pause(25);
+      } finally {
+        watcher.dispose();
+      }
+    };
+    await this.places[place](column => (opening = open(column)), column => this.cover(column));
+    await opening;
+    if (!tab) throw new TabError('VS Code did not open a browser tab.');
+    if (loading.has(tab) && tab.isActive) this.cover(tab.group.viewColumn);
+    return tab;
+  }
+
+  /** Shows a page to the user: in the tab that has it open, or else in a new one. */
+  async show(url: string) {
+    const id = randomUUID();
+    const filter = filterFor(url);
+    const mayBeOpen = browserTabs().some(tab => !loading.has(tab)) && ![...loading.values()].some(address => isSamePage(address, url));
+    if (!filter || !mayBeOpen) {
+      const tab = await this.create(id, url, url, 'openBeside', true);
+      return openBrowser(id, tab.group.viewColumn);
+    }
+    // Only VS Code knows the addresses. It brings the first tab with this one to the front, and
+    // opens one in a place of its own if there is none. So the new one is there before it looks.
+    const tab = await this.create(id, url, url, 'openBeside');
+    // With an address, it loads the page once more, which only helps to get to a certain place on it.
+    await vscode.commands.executeCommand('workbench.action.browser.open', { reuseUrlFilter: filter, url: url.includes('#') ? url : undefined });
+    // The only tab of a group is always on top there, so the group counts as well.
+    const isIt = () => tab.isActive && tab.group.isActive;
+    for (let i = 0; i < 6 && !isIt(); i++) await pause(25);
+    if (isIt()) return;
+    const { activeTab } = vscode.window.tabGroups.activeTabGroup;
+    if (activeTab && isBrowserTab(activeTab)) ours.add(activeTab);
+    await closeTab(tab);
+  }
+
+  /** Opens an address in a tab that we can talk to. */
+  async open(url: string, { isFront = false, focus = false, isForm = false }: Opening): Promise<Tab> {
     if (!vscode.extensions.getExtension(DEBUGGER)) {
       throw new TabError('Turn on the built-in extension “JavaScript Debugger” to load Codeforces pages.');
     }
-    const before = browserTabs();
+    const id = randomUUID();
+    const page = new Promise<vscode.DebugSession>(resolve => this.pages.set(id, resolve));
     let tab: vscode.Tab | undefined;
-    const watcher = vscode.window.tabGroups.onDidChangeTabs(({ opened }) => (tab ??= opened.find(isBrowserTab)));
-    const mark = randomUUID();
-    const page = new Promise<vscode.DebugSession>(resolve => this.pages.set(mark, resolve));
-    let file: string | undefined;
-    const options = { background, preserveFocus: background, preview: false };
-    const opened = async () => {
-      for (let i = 0; i < 40 && !tab; i++) await pause(25);
-      if (!tab) throw new TabError('VS Code did not open a browser tab.');
-      return tab;
-    };
     try {
-      const resource = vscode.Uri.from({ scheme: 'vscode-browser', path: `/${randomUUID()}` });
-      await vscode.commands.executeCommand('vscode.open', resource, options);
-      const blank = await opened();
-      let target: { request: string; url?: string; urlFilter?: string } = { request: 'attach', urlFilter: 'about:blank' };
-      if (before.some(({ label }) => label === blank.label || label === 'about:blank')) {
-        // With another blank tab around, the debugger would ask which one is meant.
-        await closeTab(blank);
-        tab = undefined;
-        if (!account) {
-          // A page of our own has an address like no other.
-          file = join(tmpdir(), `codeforces-${mark}.html`);
-          await writeFile(file, '<!doctype html><title>Codeforces</title>');
-          const uri = vscode.Uri.file(file);
-          await vscode.commands.executeCommand('vscode.openWith', uri, 'workbench.editor.browser', options);
-          await opened();
-          target = { request: 'attach', urlFilter: uri.toString() };
-        } else {
-          // Tabs that show a file forget who is signed in, so this one has to be a new one.
-          // The debugger can only open those in front.
-          if (quiet) throw new TabError('Another blank browser tab is open.');
-          target = { request: 'launch', url: emptyPage() };
-        }
-      }
+      tab = await this.create(id, emptyPage(id), url, isFront ? 'openBeside' : 'openBehind', isFront);
+      if (focus) await openBrowser(id, tab.group.viewColumn);
       const starting = vscode.debug.startDebugging(
         undefined,
         {
           type: 'editor-browser',
-          ...target,
+          request: 'attach',
+          urlFilter: `*${id}*`,
           name: 'Codeforces',
           sourceMaps: false,
           skipFiles: ['**'],
           internalConsoleOptions: 'neverOpen',
           suppressMultipleSessionWarning: true,
-          [MARK]: mark,
+          [MARK]: id,
         },
         QUIET,
       );
-      // It waits for as long as the debugger has a question, and every other page waits with it.
+      // It waits for as long as the debugger has a question.
       const started = await Promise.race([starting, pause(20_000)]);
       const session = started && (await Promise.race([page, pause(10_000)]));
-      if (!session || !tab) throw new TabError('VS Code could not connect to its browser tab.');
+      if (!session) throw new TabError('VS Code could not connect to its browser tab.');
       const connected = await Tab.connect(tab, session);
-      if (!background) {
-        if (isDark()) await connected.darken();
-      } else if (target.request === 'launch' && tab.isActive && tab.group.isActive) {
-        // Out of sight again, before there is anything to see.
-        await vscode.commands.executeCommand('workbench.action.openPreviousRecentlyUsedEditorInGroup');
-      }
+      if (isDark() && (isFront || !isForm)) await connected.darken();
       await connected.go(url);
       return connected;
     } catch (error) {
       if (tab) await closeTab(tab);
       for (const session of this.sessions.values()) {
-        if (session.configuration[MARK] === mark && !session.parentSession) void vscode.debug.stopDebugging(session);
+        if (session.configuration[MARK] === id && !session.parentSession) void vscode.debug.stopDebugging(session);
       }
       throw error;
     } finally {
-      watcher.dispose();
-      this.pages.delete(mark);
-      if (file) await rm(file, { force: true });
+      this.pages.delete(id);
     }
   }
+}
+
+/**
+ * Opens a browser tab, or brings up the one with that id. The API for this is not open to extensions
+ * yet, and `vscode.open` takes no address, so this uses the command behind that one.
+ */
+async function openBrowser(id: string, column: vscode.ViewColumn, options: { inactive?: boolean; preserveFocus?: boolean } = {}, url?: string) {
+  const resource = vscode.Uri.from({ scheme: 'vscode-browser', path: `/${id}` });
+  // The command counts columns from 0.
+  await vscode.commands.executeCommand('_workbench.open', resource, [column - 1, { ...options, pinned: true, ...(url && { viewState: { url, title: TITLE } }) }]);
 }
 
 /** Browser tabs are the only ones VS Code gives no details about, next to a few of its own. */

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.15.1
+
+- Waits for the check that Codeforces really puts in its forms before it submits, and for the one on its sign-in page. If Codeforces still refuses it, nothing was submitted, so it waits for a new check and submits again.
+
 ## 0.15.0
 
 - The question and the contest show how your submission is going while it is judged.

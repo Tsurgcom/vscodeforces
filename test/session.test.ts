@@ -9,7 +9,10 @@ class Site implements Visit {
   log: string[] = [];
   path = '/problemset/submit/4/A';
   error?: string;
-  unproven = false;
+  proof: PageState['proof'] = 'none';
+  /** How many times the form comes back because of the check. */
+  refusals = 0;
+  refused = false;
   language: string | undefined = 'PyPy';
   after: 'taken' | 'refused' | 'form' = 'taken';
   constructor(
@@ -24,7 +27,7 @@ class Site implements Visit {
     if (this.path === '/enter' && this.handle) this.path = '/';
     const bare = this.path === '/contest/1/problems';
     return {
-      ready: true, loaded: true, checking: false, sent: false, problems: [], unproven: this.unproven, error: this.error,
+      ready: true, loaded: true, checking: false, sent: false, problems: [], proof: this.proof, proofRefused: this.refused, error: this.error,
       path: this.path, handle: bare ? undefined : this.handle, signedOut: !bare && !this.handle,
       hasForm: this.path.includes('submit'), signInForm: this.path === '/enter', submissionId: this.path === '/my' ? 77 : undefined,
     };
@@ -44,6 +47,10 @@ class Site implements Visit {
     }
     if (name === 'fill') return { language: this.language, exact: true } as T;
     if (name === 'press') {
+      if (this.proof === 'waiting') return false as T;
+      this.refused = this.refusals-- > 0;
+      this.error = this.refused ? 'Please complete the anti-bot verification' : undefined;
+      if (this.refused) return true as T;
       if (this.after === 'taken') this.path = '/my';
       if (this.after === 'refused') this.error = 'You have submitted exactly the same code before';
     }
@@ -124,12 +131,43 @@ test('leaves an unknown language and odd forms to the user', async () => {
 
 test('waits for the check, and sends by itself once it has passed', async () => {
   const site = new Site('me');
-  site.unproven = true;
+  site.proof = 'waiting';
   await assert.rejects(send(site, form, 1, ms => { if (ms > 30) throw new NeedsCheck(); }), NeedsCheck);
   assert.ok(!site.log.includes('press'), 'nothing is sent before that');
-  setTimeout(() => (site.unproven = false), 40);
+  setTimeout(() => (site.proof = 'passed'), 40);
   assert.deepEqual(await send(site, form, 1, () => {}), { id: 77 });
   assert.equal(site.log.filter(entry => entry === 'press').length, 1);
+});
+
+test('a check that expires at the last moment is waited for again', async () => {
+  const site = new Site('me');
+  site.proof = 'passed';
+  const { run } = site;
+  let expired = false;
+  site.run = async <T>(expression: string) => {
+    if (expression.includes('press') && !expired) {
+      expired = true;
+      site.proof = 'waiting';
+      setTimeout(() => (site.proof = 'passed'), 20);
+    }
+    return run.call(site, expression) as Promise<T>;
+  };
+  assert.deepEqual(await send(site, form, 1, () => {}), { id: 77 });
+  assert.equal(site.log.filter(entry => entry === 'press').length, 2);
+});
+
+test('sends again when Codeforces refuses the check, but not for ever', async () => {
+  const site = new Site('me');
+  site.proof = 'passed';
+  site.refusals = 2;
+  assert.deepEqual(await send(site, form, 1), { id: 77 });
+  assert.deepEqual(site.log, ['fill', 'press', 'fill', 'press', 'fill', 'press']);
+
+  const never = new Site('me');
+  never.proof = 'passed';
+  never.refusals = 99;
+  await assert.rejects(send(never, form, 1), /nothing was submitted/);
+  assert.equal(never.log.filter(entry => entry === 'press').length, 4);
 });
 
 test('the form of another contest does not do', async () => {

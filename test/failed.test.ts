@@ -112,7 +112,7 @@ class Page implements Visit {
   async state(): Promise<PageState> {
     if (/submission/.test(this.path) && (!this.handle || !this.allowed)) this.path = '/';
     return {
-      ready: true, loaded: true, checking: false, sent: false, unproven: false, problems: [], hasForm: false,
+      ready: true, loaded: true, checking: false, sent: false, proof: 'none', proofRefused: false, problems: [], hasForm: false,
       path: this.path, handle: this.handle, signedOut: !this.handle, signInForm: this.path === '/enter',
     };
   }

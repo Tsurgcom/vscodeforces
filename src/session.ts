@@ -24,8 +24,10 @@ export interface PageState {
   error?: string;
   /** A form on this very page was sent, so another page is on its way. */
   sent: boolean;
-  /** The form has a check that has not passed yet. */
-  unproven: boolean;
+  /** The check in the form, if it has one. While that is unclear, one may still appear. */
+  proof: 'none' | 'unclear' | 'waiting' | 'passed';
+  /** Codeforces turned a form down because of that check, so it did not take anything. */
+  proofRefused: boolean;
   /** Newest submission in a list of one's own. */
   submissionId?: number;
   /** The page had to come to the front. */
@@ -94,6 +96,11 @@ const ARRIVE_MS = 60_000;
 const CHECK_MS = 25_000;
 const SCRIPTS_MS = 3_000;
 const PROOF_MS = 10_000;
+/** How long a check may take to appear in a form that may have none. */
+const APPEAR_MS = 5_000;
+/** Codeforces keeps the button of its form disabled for a while. */
+const BUTTON_MS = 15_000;
+const TRIES = 4;
 const ANSWER_MS = 25_000;
 
 const pause = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
@@ -113,6 +120,7 @@ export async function arrive(visit: Visit, url: string, account: Account, form: 
   let wentBack = false;
   let checkingSince: number | undefined;
   let lostSince: number | undefined;
+  let refused = 0;
 
   const ask = async (refusal?: string) => {
     const asked = Date.now();
@@ -149,13 +157,18 @@ export async function arrive(visit: Visit, url: string, account: Account, form: 
 
     if (state.signInForm) {
       lostSince = undefined;
-      if (tried) {
+      if (tried && state.proofRefused && ++refused < TRIES) {
+        // It was not about the password.
+      } else if (tried) {
         if (!state.error) throw new NeedsPerson('Codeforces did not accept the sign-in in the background.');
         await ask(state.error);
       } else if (password === undefined) {
         await ask();
       }
       await scripts(visit, pollMs);
+      const proving = Date.now();
+      await proven(visit, pollMs, onCheck, state.proofRefused);
+      deadline += Date.now() - proving;
       tried = await visit.run<boolean>(`CodeforcesPage.signIn(${JSON.stringify({ handle: account.handle, password })})`);
       if (!tried) throw new NeedsPerson('The Codeforces sign-in page has changed. Sign in there yourself.');
       continue;
@@ -205,19 +218,37 @@ export async function leave(visit: Visit, handle: string, pollMs = 150): Promise
  * page tells, or nothing if it is unclear whether Codeforces took it.
  */
 export async function send(visit: Visit, form: PageForm, pollMs = 150, onCheck = giveUpAfter(PROOF_MS)): Promise<{ id?: number } | undefined> {
+  const path = (await visit.state())?.path;
+  for (let tries = 1; ; tries++) {
+    const answer = await sendOnce(visit, form, pollMs, onCheck, tries > 1);
+    if (answer !== REFUSED) return answer;
+    // Nothing was taken, so sending it again cannot submit it twice.
+    if (tries === TRIES) throw new PageError('Codeforces keeps refusing its own check, so nothing was submitted. Try again in a few minutes.');
+    const state = await visit.state();
+    // The form usually comes back with a new check.
+    if (path && !(state?.hasForm && state.proof !== 'none')) await reopen(visit, new URL(path, HOME).href, pollMs);
+  }
+}
+
+const REFUSED = Symbol('refused');
+
+async function sendOnce(visit: Visit, form: PageForm, pollMs: number, onCheck: OnCheck, again: boolean): Promise<{ id?: number } | undefined | typeof REFUSED> {
   await scripts(visit, pollMs);
   const { language, exact } = await visit.run<{ language?: string; exact?: boolean }>(`CodeforcesPage.fill(${JSON.stringify(form)})`);
   if (!language) throw new NeedsPerson('Codeforces has no match for this language in its menu. Choose one and press Submit.');
   if (!exact) throw new NeedsPerson('The form could not be filled in completely. Check it and press Submit.');
 
-  const filled = Date.now();
-  while ((await visit.state())?.unproven) {
-    await onCheck(Date.now() - filled);
-    await pause(pollMs);
+  let before: string | undefined;
+  for (let blocked: number | undefined; ; await pause(pollMs)) {
+    await proven(visit, pollMs, onCheck, again);
+    before = (await visit.state())?.error;
+    // The page may be gone before it can answer. What comes next tells how it went.
+    if ((await visit.run<boolean>('CodeforcesPage.press()').catch(() => true)) !== false) break;
+    if ((await visit.state())?.proof === 'waiting') continue;
+    blocked ??= Date.now();
+    if (Date.now() - blocked > BUTTON_MS) throw new NeedsPerson('The Submit button of Codeforces is disabled. Check the form and press Submit.');
   }
 
-  // The page may be gone before it can answer. What comes next tells how it went.
-  await visit.run('CodeforcesPage.press()').catch(() => {});
   const pressed = Date.now();
   while (Date.now() - pressed < ANSWER_MS) {
     await pause(pollMs);
@@ -228,6 +259,9 @@ export async function send(visit: Visit, form: PageForm, pollMs = 150, onCheck =
       return undefined; // The tab was closed, after the fact.
     }
     if (!state?.ready) continue;
+    // Until the next page comes, this one still shows what was wrong the last time.
+    if (state.sent && state.error === before) continue;
+    if (state.proofRefused) return REFUSED;
     if (state.error) throw new PageError(`Codeforces did not take it: ${state.error}`);
     if (state.sent) continue;
     if (state.failure) return undefined;
@@ -235,6 +269,30 @@ export async function send(visit: Visit, form: PageForm, pollMs = 150, onCheck =
     if (state.hasForm) throw new NeedsPerson('Codeforces wants you to look at the form. Check it and press Submit.');
   }
   return undefined;
+}
+
+/** Waits until the check in the form has passed. With `expected`, Codeforces has already asked for one. */
+async function proven(visit: Visit, pollMs: number, onCheck: OnCheck, expected: boolean) {
+  const started = Date.now();
+  for (; ; await pause(pollMs)) {
+    const proof = (await visit.state())?.proof ?? 'unclear';
+    if (proof === 'passed') return;
+    const mayAppear = proof === 'unclear' || (proof === 'none' && expected);
+    if (proof !== 'waiting' && !(mayAppear && Date.now() - started < APPEAR_MS)) return;
+    await onCheck(Date.now() - started);
+  }
+}
+
+/** Opens the form anew and waits for it. */
+async function reopen(visit: Visit, url: string, pollMs: number) {
+  await visit.go(url);
+  const started = Date.now();
+  while (Date.now() - started < ANSWER_MS) {
+    const state = await visit.state();
+    if (state?.ready && state.hasForm && !state.proofRefused) return;
+    await pause(pollMs);
+  }
+  throw new PageError('Codeforces refused its own check, and its form did not open again. Nothing was submitted.');
 }
 
 /** Waits for the page's own scripts, which take part in sending its forms. A slow ad does not hold things up. */

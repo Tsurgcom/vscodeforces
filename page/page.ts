@@ -37,9 +37,40 @@ export function read(): PageState {
     signInForm: ready && document.querySelector('form#enterForm input[type="password"]') !== null,
     error: ready ? formError() : undefined,
     sent: SENT in window,
-    unproven: ready && [...document.querySelectorAll<HTMLInputElement>('form [name="cf-turnstile-response"]')].some(field => !field.value),
+    proof: ready ? proof() : 'none',
+    proofRefused: ready && refusals().some(text => PROOF_REFUSED.test(text)),
     submissionId: ready ? newestSubmission() : undefined,
   };
+}
+
+const PROOF_REFUSED = /anti-?bot verification/i;
+
+/**
+ * How the check in the form is going. Codeforces puts Cloudflare's widget in some forms and
+ * not in others, and gives its field a name of its own. The field only exists once
+ * Cloudflare's script has run, so it is the widget that says whether there is a check.
+ */
+function proof(): PageState['proof'] {
+  const form = document.querySelector('#sourceCodeTextarea')?.closest('form') ?? document.querySelector('form#enterForm');
+  if (!form) return 'none';
+  const widget = form.querySelector('.cf-turnstile, [data-sitekey]');
+  const made = form.querySelector<HTMLInputElement>('input[id^="cf-chl-widget-"][id$="_response"]');
+  const name = widget?.getAttribute('data-response-field-name') || 'cf-turnstile-response';
+  const named = form.querySelector<HTMLInputElement>(`input[name="${CSS.escape(name)}"], input[name="turnstileToken"]`);
+  const field = made ?? named;
+  if (!widget && !made) {
+    // A field without a widget is there on pages that turn out to have no check, too.
+    const mayCome = named || document.querySelector('script[src*="challenges.cloudflare.com/turnstile"]');
+    return mayCome && !named?.value ? 'unclear' : 'none';
+  }
+  if (!field?.value) return 'waiting';
+  try {
+    const { turnstile } = window as { turnstile?: { isExpired?(widget: Element | string): boolean } };
+    if (turnstile?.isExpired?.(widget ?? made!.id.replace(/_response$/, ''))) return 'waiting';
+  } catch {
+    // It does not know this widget. The field has a value, which is what gets sent.
+  }
+  return 'passed';
 }
 
 function failure(): number | undefined {
@@ -137,10 +168,17 @@ function signedInHandle(): string | undefined {
 
 /** What Codeforces says is wrong with a form, in its own words. */
 function formError(): string | undefined {
-  const errors = [...document.querySelectorAll('form#enterForm .error, form.submit-form .error')]
-    .filter(error => getComputedStyle(error).display !== 'none')
-    .map(error => error.textContent!.replace(/\s+/g, ' ').trim());
-  return errors.filter(Boolean).join(' ') || undefined;
+  return visibleTexts('form#enterForm .error, form.submit-form .error').join(' ') || undefined;
+}
+
+/** The same, and what pops up on the page that Codeforces leads to instead. */
+const refusals = () => visibleTexts('form#enterForm .error, form.submit-form .error, .jGrowl-notification');
+
+function visibleTexts(selector: string): string[] {
+  return [...document.querySelectorAll(selector)]
+    .filter(element => getComputedStyle(element).display !== 'none')
+    .map(element => element.textContent!.replace(/\s+/g, ' ').trim())
+    .filter(Boolean);
 }
 
 function newestSubmission(): number | undefined {
@@ -180,10 +218,10 @@ export function signOut(): boolean {
   return true;
 }
 
-/** Sends the form that `fill` filled in. */
+/** Sends the form that `fill` filled in. Not if it would be refused: the check may have expired just now. */
 export function press(): boolean {
   const button = submitButton();
-  if (!button) return false;
+  if (!button || (button as HTMLInputElement).disabled || proof() === 'waiting') return false;
   markSent();
   button.click();
   return true;
@@ -204,6 +242,8 @@ function submitForm() {
 export function fill({ contestId, index, code, submitAs }: PageForm): { language?: string; exact?: boolean } {
   const form = submitForm();
   if (!form) return {};
+  // It was sent before and came back without a new page.
+  Reflect.deleteProperty(window, SENT);
   const set = (field: HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement, value: string) => {
     field.value = value;
     field.dispatchEvent(new Event('input', { bubbles: true }));

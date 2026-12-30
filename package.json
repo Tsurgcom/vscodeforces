@@ -2,7 +2,7 @@
   "name": "codeforces-studio",
   "displayName": "Codeforces Studio",
   "description": "Browse, solve, test and submit Codeforces problems without leaving the editor.",
-  "version": "0.7.1",
+  "version": "0.8.0",
   "publisher": "tsurg",
   "license": "MIT",
   "private": true,

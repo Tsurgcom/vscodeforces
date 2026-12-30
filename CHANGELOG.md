@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.8.0
+
+- After a verdict such as "Wrong answer on test 7", that test is added to your own, with the checker's comment beside the verdict. Codeforces cuts long tests short, and those are not added
+- Stress Test runs random tests until your solution fails one, and adds it to your tests
+- Create Checker: your own program decides what is right when a problem has several answers. Works with testlib
+- Create Judge: test interactive problems against your own judge, and see who said what
+- Your own headers in C and C++ and modules in Python are merged into the code that is submitted. Show Code to Submit shows the result
+- You are told before submitting if a solution needs files that Codeforces won't get, or is over 64 KB
+- Debug a single test with the bug icon beside it
+- Open Editorial and Show Accepted Solutions, once a round is over
+- A running round shows how many have solved each problem and how you are doing. The clock in the status bar stays when you open another problem, and leads back to the round
+- Upcoming rounds can load their problems the moment they start
+- Problems that took many tries or the editorial come back in Suggested after a week, then after longer breaks
+- A problem in progress is no longer suggested as well
+- Fixed: Rust solutions with a dot in the file name did not compile; changing a header in an `-I` folder did not rebuild the solution; a slow answer from Codeforces held up a submission
+
 ## 0.7.1
 
 - Links inside formulas work instead of showing a red `\href`

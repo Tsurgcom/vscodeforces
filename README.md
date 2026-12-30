@@ -1,6 +1,6 @@
 # Codeforces Studio
 
-Browse, solve, test and submit Codeforces problems without leaving VS Code.
+Browse, solve, test and submit Codeforces problems without leaving VS Code. Made by a user, not affiliated with Codeforces.
 
 - **Problemset**: one list with what you have in progress, suggestions, saved and solved problems, and everything else. Search by name, number or your own notes, and filter by rating, tag and status. Arrow keys move and fold, `Enter` opens, `S` saves.
 - **Suggestions** come from your own history: the next problem from each round you took part in, topics you have solved less than usual at your rating, something harder, and problems that took you many tries or the editorial, a week or more later. Hover one to see why it is there. They change daily; the icons beside the heading set the rating or pick others.
@@ -10,6 +10,8 @@ Browse, solve, test and submit Codeforces problems without leaving VS Code.
 - **Checkers and judges**: for problems with several right answers, **Create Checker** makes the program that decides. For interactive ones, **Create Judge** makes the program your solution talks to, and each test shows who said what.
 - **Contests**: live and upcoming rounds with countdowns. A running round shows how many have solved each problem and how you are doing. Load a whole round at once and switch between its problems with one press, or have an upcoming one loaded the moment it starts: hover it and press the cloud. VS Code has to be open then.
 - **Submit** with `Ctrl+Alt+S`. It happens in the background, and the verdict appears beside your tests. If your tests fail, you are asked first.
+- **Failed tests come back**: after a verdict such as “Wrong answer on test 7”, that test is added to yours, so the next run shows the failure. Codeforces shortens long tests and hides them during a round; those are not added.
+- **Editorial and accepted solutions** are in the `…` menu of the Solve view and of the statement once the round is over. If you haven't solved the problem yet, you are asked before the editorial opens.
 - **Your own library**: headers you `#include` in C and C++ and modules you `import` in Python are merged into the one file Codeforces takes. Your files stay as they are.
 - **Debug** a single test with the bug icon beside it. The test's input is fed in for you.
 - **Notes** are Markdown files next to your solutions: `2301/C.md` beside `2301/C.cpp`. Edit them in the Solve view or as files.
@@ -22,7 +24,7 @@ Browse, solve, test and submit Codeforces problems without leaving VS Code.
    ```sh
    npm install
    npm run package
-   code --install-extension codeforces-studio-0.7.1.vsix
+   code --install-extension codeforces-studio-0.8.0.vsix
    ```
 
 2. Click the Codeforces icon in the activity bar and open any problem.

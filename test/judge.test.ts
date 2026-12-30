@@ -247,7 +247,7 @@ test('a failing helper is named, and is not a find', async () => {
   };
   await fails({ gen: 'x = [][0]' }, /^s\.gen\.py crashed \(exit code 1\) on random test 1$/, /IndexError/);
   assert.equal((await fails({ brute: 'x = [][0]' }, /^s\.brute\.py crashed .* test 1$/, /IndexError/)).input, '1\n');
-  await fails({ brute: 'pass' }, /^s\.brute\.py printed nothing on random test 1$/, /^$/);
+  await fails({ brute: 'pass' }, /^s\.brute\.py wrote nothing to stdout on random test 1$/, /^$/);
   await fails({ gen: 'print(1)' }, /^s\.gen\.py prints the same test every time$/, /seed/);
   const solve: StressOptions['solve'] = async () => ({ outcome: 'checker-failed', ms: 1, stdout: '', stderr: '', note: 'c.py crashed.', message: 'why' });
   await fails({ solve }, /^The checker failed on random test 1$/, /c\.py crashed\.\n\nwhy/);
@@ -265,7 +265,7 @@ test('the slow solution has to get the samples right', async () => {
   const tried = async (source: string, checker?: string) =>
     checkBrute(await program('b.brute.py', source), samples, { cwd: folder, signal, checker: checker === undefined ? undefined : await program('b.checker.py', checker) }).then(() => undefined, (error: HelperError) => error);
   assert.equal(await tried('print(int(input()) * 2)'), undefined);
-  assert.equal((await tried('pass'))!.message, 'b.brute.py printed nothing on Sample 1');
+  assert.equal((await tried('pass'))!.message, 'b.brute.py wrote nothing to stdout on Sample 1');
   assert.match((await tried('x = [][0]'))!.message, /^b\.brute\.py crashed \(exit code 1\) on Sample 1$/);
   const wrong = (await tried('print(int(input()) ** 2)'))!;
   assert.equal(wrong.message, 'b.brute.py gets Sample 2 wrong');

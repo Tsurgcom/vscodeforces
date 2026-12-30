@@ -78,7 +78,7 @@ export async function checkBrute(brute: Program, samples: Sample[], { checker, r
     if (result.ended === 'aborted') return;
     // It may be too slow for a large sample, and still be of use for small tests.
     if (result.ended === 'timeout') continue;
-    const broken = brokenHelper(result) ?? (result.code !== 0 ? `ended with exit code ${result.code}` : !result.stdout.trim() ? 'printed nothing' : undefined);
+    const broken = brokenHelper(result) ?? (result.code !== 0 ? `ended with exit code ${result.code}` : !result.stdout.trim() ? 'wrote nothing to stdout' : undefined);
     if (broken) throw new HelperError(`${name} ${broken} on ${sample}`, result.stderr.trim(), input, brute.file);
     const isRight = checker ? (await check(checker, { input, expected }, result.stdout, cwd, signal)).outcome !== 'wrong' : sameOutput(expected, result.stdout, real);
     if (isRight) continue;
@@ -153,7 +153,7 @@ async function output(program: Program, args: string[], input: string, seed: num
   const result = await execute([...program.command, ...args], { cwd, input, timeoutMs: HELPER_LIMIT, signal });
   if (result.ended === 'aborted') return undefined;
   const text = result.stdout.replaceAll('\r\n', '\n');
-  const problem = brokenHelper(result) ?? (result.code !== 0 ? `ended with exit code ${result.code}` : !text.trim() ? 'printed nothing' : undefined);
+  const problem = brokenHelper(result) ?? (result.code !== 0 ? `ended with exit code ${result.code}` : !text.trim() ? 'wrote nothing to stdout' : undefined);
   if (problem) throw new HelperError(`${basename(program.file)} ${problem} on random test ${seed}`, result.stderr.trim(), input || undefined, program.file, input ? 'Look at the input as well. The generator may print something that the problem does not allow.' : undefined);
   return text;
 }

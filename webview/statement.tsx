@@ -183,7 +183,7 @@ function showOutput(sample: Sample, result: TestResult | undefined) {
   // What the checker or judge objects to need not be where the output differs.
   pre.style.whiteSpace = result.by ? 'pre-wrap' : '';
   if (result.by) pre.append([result.note, result.message].filter(Boolean).join('\n').slice(0, 4000) || result.stderr.trim().slice(0, 4000) || output);
-  else if (!output.trim()) pre.append(result.stderr.trim().slice(0, 4000) || '(nothing printed)');
+  else if (!output.trim()) pre.append(result.stderr.trim().slice(0, 4000) || '(empty stdout)');
   else {
     for (const line of markOutput(expected, output, result.real)) {
       pre.append(element('div', 'line', ...line.map(piece => (piece.wrong ? element('mark', '', piece.text) : piece.text)), '\u200b'));

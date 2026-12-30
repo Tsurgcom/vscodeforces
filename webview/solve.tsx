@@ -613,7 +613,7 @@ function Output({ test, result }: { test: TestCase; result: TestResult }) {
         </div>
         <pre>
           {!text.trim()
-            ? '(nothing printed)'
+            ? '(empty stdout)'
             : result.outcome === 'wrong' && !result.by
               ? markOutput(test.expected, text, result.real).map((line, i) => (
                   <>

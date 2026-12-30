@@ -128,7 +128,7 @@ button, input, textarea, select { font: inherit; color: inherit; }
 .details dd { display: flex; flex-wrap: wrap; gap: 4px 20px; min-width: 0; margin: 0; }
 
 /* Buttons after a title follow its last word, also when it takes several lines. */
-.title { margin: 0; font-size: 1.75em; font-weight: 600; line-height: 1.25; text-wrap: balance; overflow-wrap: anywhere; }
+.title { width: fit-content; margin: 0; font-size: 1.75em; font-weight: 600; line-height: 1.25; text-wrap: balance; overflow-wrap: anywhere; }
 .title-end { white-space: nowrap; }
 .title-tools { margin-left: 0.15em; }
 .title .icon-button { width: 1.15em; height: 1.25em; font-size: inherit; vertical-align: top; }
@@ -137,7 +137,7 @@ button, input, textarea, select { font: inherit; color: inherit; }
 .title .page-link:hover { background: none; opacity: 1; }
 .title .page-link .codicon { font-size: 0.8em; }
 @media (hover: hover) {
-  .heading:not(:hover) .title .icon-button:not([aria-pressed='true'], :focus-visible) { opacity: 0; }
+  .title:not(:hover) .icon-button:not([aria-pressed='true'], :focus-visible) { opacity: 0; }
 }
 
 select {

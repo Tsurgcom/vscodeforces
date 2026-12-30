@@ -108,6 +108,8 @@ export type StatementMessage =
   | { type: 'open'; id: string }
   | { type: 'start' }
   | { type: 'contest' }
+  /** Runs one test, or all of them. */
+  | { type: 'run'; id?: string }
   /** `base` is what the notes were before, as far as the page knows. */
   | { type: 'notes'; id: string; text: string; base: string };
 

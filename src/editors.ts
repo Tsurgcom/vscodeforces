@@ -67,6 +67,8 @@ export interface Companion {
 export const pinActive = () => run('workbench.action.pinEditor');
 
 export const questionSide = (): Side => (settings().get('questionSide') === 'right' ? 'right' : 'left');
+/** Whether questions only open when the user asks for one, which then goes to the left. */
+export const isHidden = () => settings().get('questionSide') === 'hide';
 
 const editorSettings = () => vscode.workspace.getConfiguration('workbench.editor');
 
@@ -188,7 +190,7 @@ export class Editors implements vscode.Disposable {
       if (!halfway) this.before = groups;
       const parted = isParted(this.last, groups);
       this.last = groups;
-      if (side && side !== questionSide()) this.host.onDragged(side);
+      if (side && side !== questionSide() && !isHidden()) this.host.onDragged(side);
       else if (parted) this.host.onParted();
       if (!isInFront || !this.waiting) return;
       this.waiting();

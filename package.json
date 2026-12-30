@@ -715,11 +715,13 @@
             "type": "string",
             "enum": [
               "left",
-              "right"
+              "right",
+              "hide"
             ],
             "enumDescriptions": [
               "Left of the code.",
-              "Right of the code."
+              "Right of the code.",
+              "Nowhere: neither the question nor its contest opens on its own. When you open one yourself, for example with Show Statement, it goes to the left of the code."
             ],
             "default": "left",
             "markdownDescription": "Where questions open. Dragging a question to the other side changes this too.",

@@ -7,7 +7,7 @@ import { filesOf, merge } from './bundle';
 import { Catalog } from './catalog';
 import { ContestPages } from './contestPages';
 import { ContestTree, contestIdOf, duration, isOver } from './contests';
-import { CONTEST_EDITOR, Editors, QUESTION_EDITOR, STATEMENT_PANEL, isFileOpen } from './editors';
+import { CONTEST_EDITOR, Editors, QUESTION_EDITOR, STATEMENT_PANEL, isFileOpen, isHidden } from './editors';
 import { chooseFolder } from './folder';
 import { asksForReals } from './checker';
 import { helperTemplate } from './helper-templates';
@@ -139,6 +139,8 @@ export class Studio implements vscode.Disposable {
   private readonly editors: Editors;
   /** Settings about the tabs that have changed and are not applied yet. */
   private readonly layoutChanges = new Set<string>();
+  /** Whether questions were hidden when settings were last applied. */
+  private wasHidden = isHidden();
   private readonly statement: Statements;
   private readonly tracker: SubmissionTracker;
   private readonly pages: Pages;
@@ -558,6 +560,7 @@ export class Studio implements vscode.Disposable {
       if (isFirst) this.followTabs(problem);
       void this.guard(() => this.complete(problem));
     }
+    if (isHidden()) return;
     // Only when it is opened. A question that was closed since then stays closed.
     if (isSolution && this.editors.isNew(fsPath) && settings().get('openQuestionWithSolution', true)) void this.guard(() => this.showQuestion(problem, true));
     else if (isSolution && this.statement.isCrowdedOut(problem)) void this.guard(() => this.showQuestion(problem, true));
@@ -605,7 +608,7 @@ export class Studio implements vscode.Disposable {
     });
   }
 
-  private readonly withContest = () => settings().get('openContestWithSolution', true);
+  private readonly withContest = () => !isHidden() && settings().get('openContestWithSolution', true);
 
   /** Applies settings about the tabs to those that are open. */
   private onLayoutChange(affects: (name: string) => boolean) {
@@ -619,12 +622,7 @@ export class Studio implements vscode.Disposable {
     const changes = new Set(this.layoutChanges);
     this.layoutChanges.clear();
     if (changes.has('contestTitle') && this.contestPages.isAsleep) await this.wakeContests();
-    if (changes.has('questionSide')) {
-      await this.editors.arrange(async () => {
-        const column = await this.editors.changeSide();
-        if (column) await this.gather(column, await this.statement.gather(column));
-      });
-    }
+    if (changes.has('questionSide')) await this.changeSide();
     if (changes.has('questionTabs') || (changes.has('pinContest') && isSingle())) await this.editors.arrange(() => this.renewTabs());
     else if (changes.has('pinContest') && !settings().get('pinContest', true)) {
       await this.editors.arrange(async () => {
@@ -633,6 +631,21 @@ export class Studio implements vscode.Disposable {
       });
     }
     if (changes.has('maxQuestions')) await this.editors.arrange(() => this.statement.makeRoom());
+  }
+
+  private async changeSide() {
+    const { wasHidden } = this;
+    this.wasHidden = isHidden();
+    await this.editors.arrange(async () => {
+      if (!isHidden()) {
+        const column = await this.editors.changeSide();
+        if (column) await this.gather(column, await this.statement.gather(column));
+      } else if (!wasHidden && this.statement.isOpen) {
+        await this.statement.putAway();
+        await this.contestPages.close();
+      }
+    });
+    if (wasHidden && !isHidden() && this.active) await this.showQuestion(this.active);
   }
 
   /** Opens the question and the contest anew. For use inside `arrange`. */
@@ -766,6 +779,11 @@ export class Studio implements vscode.Disposable {
         return this.startSolving(problem);
       case 'contest':
         return this.showContest(problem.contestId);
+      case 'run':
+        await this.syncing;
+        // With a tab for each problem, the button may be pressed before its question is known to be in front.
+        await this.onQuestion(problem);
+        return this.runTests(message.id);
       case 'notes': {
         // Sent after a pause, when another problem may already be on show.
         const target = this.store?.get(message.id);
@@ -852,7 +870,7 @@ export class Studio implements vscode.Disposable {
     else if (current()) this.activate(problem);
     if (!current()) return;
     void vscode.commands.executeCommand('codeforces.solve.focus', { preserveFocus: true });
-    if (!problem.source || this.statement.isOpen || settings().get('openQuestionWithSolution', true)) await this.showQuestion(problem);
+    if (!isHidden() && (!problem.source || this.statement.isOpen || settings().get('openQuestionWithSolution', true))) await this.showQuestion(problem);
     if (await this.isIncomplete(problem)) await this.load(problem);
   }
 
@@ -1051,7 +1069,7 @@ export class Studio implements vscode.Disposable {
       return store.get(id) ?? store.adopt(from.get(id) ?? shown, from);
     });
     await this.openSolution(started, () => request === this.request);
-    await this.showQuestion(started);
+    if (!isHidden()) await this.showQuestion(started);
   }
 
   private exclusively<T>(work: () => Promise<T>): Promise<T> {
@@ -1397,7 +1415,7 @@ export class Studio implements vscode.Disposable {
       this.showRun();
     };
 
-    update({ phase: 'compiling' });
+    update({ phase: 'compiling', pending: tests.map(({ id }) => id) });
     try {
       const { command, warnings } = await build(language, file, this.buildRoot, runner.signal);
       await checkCode();

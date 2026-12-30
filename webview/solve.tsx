@@ -172,6 +172,7 @@ const Submission = ({ submission }: { submission: SubmissionState }) => (
     <p>
       {submission.text}
       {submission.detail && <span class="detail"> · {submission.detail}</span>}
+      {submission.note && <span class="note">{submission.note}</span>}
     </p>
   </div>
 );

@@ -23,6 +23,7 @@
 }
 .notice .codicon { flex: none; margin-top: 1px; }
 .notice .detail { color: var(--muted); }
+.notice .note { display: block; margin-top: 4px; color: var(--vscode-foreground); overflow-wrap: anywhere; }
 .notice.accepted { color: var(--good); }
 .notice.rejected { color: var(--bad); }
 

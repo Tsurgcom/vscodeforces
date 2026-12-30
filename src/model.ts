@@ -3,6 +3,8 @@ export interface TestCase {
   input: string;
   expected: string;
   sample: boolean;
+  /** Which test of Codeforces this is, if it came from a failed submission. */
+  judgeTest?: number;
 }
 
 export interface Problem {
@@ -21,6 +23,8 @@ export interface Problem {
   /** Solution path relative to the solutions folder, with forward slashes. Absent until the user starts solving. */
   source?: string;
   notes?: string;
+  /** Address of the round's editorial, once it has been found. */
+  editorial?: string;
   /** When the solution was last opened, in milliseconds. */
   openedAt?: number;
 }
@@ -39,6 +43,7 @@ export interface ImportedProblem {
   memoryLimitMb?: number;
   interactive?: boolean;
   statement?: string;
+  editorial?: string;
   tests: { input: string; expected: string }[];
 }
 
@@ -46,7 +51,7 @@ export interface ImportedProblem {
 export function testNames(tests: TestCase[]): Map<string, string> {
   let samples = 0;
   let own = 0;
-  return new Map(tests.map(test => [test.id, test.sample ? `Sample ${++samples}` : `My test ${++own}`]));
+  return new Map(tests.map(test => [test.id, test.sample ? `Sample ${++samples}` : test.judgeTest ? `Codeforces test ${test.judgeTest}` : `My test ${++own}`]));
 }
 
 export type Outcome =
@@ -107,6 +112,8 @@ export interface SubmissionState {
   text: string;
   submissionId?: number;
   detail?: string;
+  /** What became known about the failed test after the verdict. */
+  note?: string;
 }
 
 /** Problems at or above this number come from the gym. */

@@ -110,6 +110,16 @@
         "icon": "$(link-external)"
       },
       {
+        "command": "codeforces.openEditorial",
+        "title": "Open Editorial",
+        "category": "Codeforces"
+      },
+      {
+        "command": "codeforces.showAccepted",
+        "title": "Show Accepted Solutions",
+        "category": "Codeforces"
+      },
+      {
         "command": "codeforces.importContest",
         "title": "Import Contest…",
         "category": "Codeforces",
@@ -289,6 +299,16 @@
           "group": "navigation@3"
         },
         {
+          "command": "codeforces.openEditorial",
+          "when": "view == codeforces.solve && codeforces.roundOver",
+          "group": "1_view@1"
+        },
+        {
+          "command": "codeforces.showAccepted",
+          "when": "view == codeforces.solve && codeforces.roundOver",
+          "group": "1_view@2"
+        },
+        {
           "command": "codeforces.changeLanguage",
           "when": "view == codeforces.problems || view == codeforces.solve",
           "group": "2_setup@1"
@@ -336,7 +356,7 @@
         {
           "command": "codeforces.showSubmission",
           "when": "view == codeforces.solve && codeforces.merges",
-          "group": "1_code"
+          "group": "1_view@3"
         }
       ],
       "view/item/context": [
@@ -400,6 +420,16 @@
           "group": "1_open"
         },
         {
+          "command": "codeforces.openEditorial",
+          "when": "activeWebviewPanelId == 'codeforces.statement' && codeforces.roundOver",
+          "group": "1_open@1"
+        },
+        {
+          "command": "codeforces.showAccepted",
+          "when": "activeWebviewPanelId == 'codeforces.statement' && codeforces.roundOver",
+          "group": "1_open@2"
+        },
+        {
           "command": "codeforces.largerText",
           "when": "activeWebviewPanelId == 'codeforces.statement'",
           "group": "2_text@1"
@@ -430,6 +460,14 @@
         {
           "command": "codeforces.openPage",
           "when": "codeforces.hasProblem"
+        },
+        {
+          "command": "codeforces.openEditorial",
+          "when": "codeforces.hasProblem && codeforces.roundOver"
+        },
+        {
+          "command": "codeforces.showAccepted",
+          "when": "codeforces.hasProblem && codeforces.roundOver"
         },
         {
           "command": "codeforces.contestPage",

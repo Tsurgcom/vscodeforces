@@ -4,6 +4,8 @@
  */
 import type { PageForm, PageState } from '../src/session';
 import type { ImportedProblem } from '../src/model';
+import { pickEditorial } from '../src/editorial';
+import { type JudgedAnswer, type JudgedTest, testFrom } from '../src/protocol';
 
 /** Marks a page whose form was sent. The next page starts without it. */
 const SENT = '__codeforcesStudioSent';
@@ -67,6 +69,7 @@ function problems(): ImportedProblem[] {
           /^(interaction|протокол взаимодействия)$/i.test(title.textContent!.trim()),
         ),
         statement: copy.outerHTML,
+        editorial: editorial(),
         tests: [...copy.querySelectorAll('.sample-test .input pre')].map((input, i) => ({
           input: sampleText(input),
           expected: outputs[i] ? sampleText(outputs[i]) : '',
@@ -74,6 +77,12 @@ function problems(): ImportedProblem[] {
       },
     ];
   });
+}
+
+/** The round's editorial, from the box of contest materials. */
+function editorial(): string | undefined {
+  const links = [...document.querySelectorAll<HTMLAnchorElement>('.sidebar-menu li a[href]')];
+  return pickEditorial(links.map(link => ({ url: link.href, text: link.textContent!.trim(), title: link.title })));
 }
 
 /** Puts back the TeX that MathJax replaced. It keeps the source in a script next to each formula. */
@@ -201,4 +210,68 @@ export function fill({ contestId, index, code, submitAs }: PageForm): { language
     (indexMenu ? indexMenu.value === index : problemCode?.value === `${contestId}${index}`) &&
     (!option || form.language.value === option.value);
   return { language: option?.text.trim(), exact };
+}
+
+/** How asking for the tests of a submission is going. Kept on the page between calls. */
+const ASKED = '__codeforcesStudioTests';
+type Asked = { protocol?: Record<string, unknown>; failed?: boolean; clicked?: number };
+const CLICK_MS = 8_000;
+
+/**
+ * The test that a submission failed, on the page of that submission. Asks Codeforces
+ * for it the way the page does when one clicks to see test details. Call until it stops waiting.
+ */
+export function judged({ submissionId, number }: { submissionId: number; number: number }): JudgedAnswer {
+  const store = window as { [ASKED]?: Asked };
+  const shown = shownTest(number);
+  if (shown) return { waiting: false, test: shown };
+  const asked = store[ASKED];
+  if (!asked) {
+    store[ASKED] = {};
+    void askForTests(submissionId).then(answer => (store[ASKED] = answer));
+    return { waiting: true };
+  }
+  if (asked.protocol) return { waiting: false, test: testFrom(asked.protocol, number) };
+  if (!asked.failed) return { waiting: true };
+  // Codeforces may have changed how that works. Its own link would still do it.
+  if (!asked.clicked) {
+    const link = document.querySelector<HTMLElement>('.click-to-view-tests');
+    if (!link) return { waiting: false };
+    asked.clicked = Date.now();
+    link.click();
+  }
+  return { waiting: Date.now() - asked.clicked < CLICK_MS };
+}
+
+async function askForTests(submissionId: number): Promise<Asked> {
+  const token =
+    document.querySelector('meta[name="X-Csrf-Token"]')?.getAttribute('content') ||
+    document.querySelector('.csrf-token[data-csrf]')?.getAttribute('data-csrf') ||
+    document.querySelector<HTMLInputElement>('input[name="csrf_token"]')?.value;
+  try {
+    const response = await fetch('/data/submitSource', {
+      method: 'POST',
+      headers: { 'X-Requested-With': 'XMLHttpRequest', ...(token && { 'X-Csrf-Token': token }) },
+      body: new URLSearchParams({ submissionId: String(submissionId), ...(token && { csrf_token: token }) }),
+    });
+    const protocol = (await response.json()) as Record<string, unknown> | null;
+    if (response.ok && protocol && typeof protocol === 'object') return { protocol };
+  } catch {
+    // Not reached, or an answer that is not data.
+  }
+  return { failed: true };
+}
+
+/** A test whose details are on the page already. Parts that Codeforces left out are hidden, not absent. */
+function shownTest(number: number): JudgedTest | undefined {
+  const visible = (element: Element) => getComputedStyle(element).display !== 'none';
+  const box = [...document.querySelectorAll('.tests-placeholder .roundbox')].find(
+    box => visible(box) && Number(/\d+/.exec(box.querySelector('.test')?.textContent ?? '')?.[0]) === number,
+  );
+  if (!box) return undefined;
+  const part = (name: string) => {
+    const text = box.querySelector(`pre.${name}`);
+    return text && visible(text.closest('.file') ?? text) ? text.textContent! : undefined;
+  };
+  return { number, input: part('input'), answer: part('answer'), comment: part('checkerComment') };
 }

@@ -209,6 +209,7 @@ export class Store {
       timeLimitMs: imported.timeLimitMs ?? known?.timeLimitMs,
       memoryLimitMb: imported.memoryLimitMb ?? known?.memoryLimitMb,
       interactive: imported.interactive ?? known?.interactive,
+      editorial: imported.editorial ?? known?.editorial,
       tests: [...samples, ...(known?.tests.filter(test => !test.sample) ?? [])],
     });
     await this.save(problem);

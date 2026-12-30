@@ -2,10 +2,10 @@ import { mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join } from 'node:path';
 import * as vscode from 'vscode';
 import { Accounts } from './accounts';
-import { Api, type ApiContest, type ApiSubmission } from './api';
+import { Api, type ApiContest, type ApiSubmission, failedTest } from './api';
 import { merge } from './bundle';
 import { Catalog } from './catalog';
-import { ContestTree, contestIdOf, duration } from './contests';
+import { ContestTree, contestIdOf, duration, isOver } from './contests';
 import { chooseFolder } from './folder';
 import { asksForReals } from './checker';
 import { helperTemplate } from './helper-templates';
@@ -37,6 +37,7 @@ import { Outgoing } from './outgoing';
 import { NeedsPerson, PageClosed, PageError, type PageState, Pages, explain } from './pages';
 import { ReviewList } from './review';
 import { describeProblem } from './rounds';
+import { bringBack } from './protocol';
 import { CompileError, build, runAll, runTest } from './runner';
 import { RoundStarter } from './starter';
 import { expandHome, inspectFolder } from './paths';
@@ -266,6 +267,8 @@ export class Studio implements vscode.Disposable {
       command('submit', () => this.submit()),
       command('showStatement', () => this.showStatement()),
       command('openPage', () => this.active && this.showPage(problemUrl(this.active))),
+      command('openEditorial', () => this.active && this.openEditorial(this.active)),
+      command('showAccepted', () => this.active && this.showAccepted(this.active)),
       // VS Code passes the selected round to the button in the title too, which is there to ask for another.
       command('importContest', () => this.importContest()),
       command('importRound', (node: unknown) => this.importContest(contestIdOf(node))),
@@ -745,6 +748,45 @@ export class Studio implements vscode.Disposable {
 
   private async showPage(url: string) {
     await this.pages.show(url);
+  }
+
+  /** Opens what the authors wrote about the round, which gives the problem away. */
+  private async openEditorial(problem: Problem) {
+    if (!isOver(await this.contests.find(problem.contestId))) throw new Error('The editorial comes after the round.');
+    if (this.catalog.status(problem) !== 'solved') {
+      const open = 'Open Editorial';
+      const detail = 'The editorial explains the solution.';
+      const choice = await vscode.window.showWarningMessage(`You haven't solved ${problem.id} yet.`, { modal: true, detail }, open);
+      if (choice !== open) return;
+    }
+    const url = problem.editorial ?? (await this.findEditorial(problem));
+    if (!url) return void vscode.window.showInformationMessage('Codeforces has no editorial for this round.');
+    await this.showPage(url);
+    await this.reviews.editorialOpened(problem.id);
+  }
+
+  private async findEditorial({ id, contestId, index }: Problem): Promise<string | undefined> {
+    const page = await vscode.window.withProgress({ location: { viewId: 'codeforces.solve' } }, () =>
+      this.pages.read(problemUrl({ contestId, index })),
+    );
+    const shown = page.problems.find(({ url }) => {
+      const ref = parseProblemRef(url);
+      return ref && problemId(ref) === id;
+    });
+    if (!shown) throw new PageError(explain(page));
+    await this.exclusively(async () => {
+      const problem = this.find(id);
+      if (!problem || !shown.editorial) return;
+      problem.editorial = shown.editorial;
+      await this.storeOf(problem).save(problem);
+    });
+    return shown.editorial;
+  }
+
+  /** Codeforces lists only accepted solutions on the status page of a single problem. */
+  private async showAccepted({ contestId, index }: Problem) {
+    if (!isOver(await this.contests.find(contestId))) throw new Error('Solutions of others can be seen after the round.');
+    await this.showPage(`${contestUrl(contestId)}/status/${index}`);
   }
 
   /** Links to problems open as problems. Everything else on Codeforces opens as a page. */
@@ -1283,8 +1325,9 @@ export class Studio implements vscode.Disposable {
   /** Shows the time left in the round of the active problem, or in another one the user takes part in. */
   private async updateClock() {
     const { active } = this;
-    if (active) await this.contests.find(active.contestId);
+    const round = active && (await this.contests.find(active.contestId));
     if (active !== this.active) return;
+    setContext('roundOver', isOver(round));
     const contest = this.contests.counting(active?.contestId);
     if (!contest) return this.clock.hide();
     this.clock.text = `$(clock) ${duration((contest.startTimeSeconds ?? 0) + contest.durationSeconds - Date.now() / 1000)} left`;
@@ -1501,5 +1544,42 @@ export class Studio implements vscode.Disposable {
     const name = `${state.problemId} ${submission.problem.name}`;
     if (state.phase === 'accepted') void vscode.window.showInformationMessage(`${state.text}: ${name}`);
     else void vscode.window.showWarningMessage(`${state.text}: ${name}`);
+    const number = failedTest(submission);
+    if (number && handle) void this.fetchFailedTest(state.problemId, submission.id, number, handle);
+  }
+
+  /**
+   * Adds the test a submission failed to the problem's own tests. The verdict is out
+   * already, so when this does not work out there is nothing to report.
+   */
+  private async fetchFailedTest(id: string, submissionId: number, number: number, handle: string) {
+    const account: Account = {
+      handle,
+      // Only what is saved, and only for the account in use: this is no reason to ask, or to switch.
+      password: async refusal => (refusal === undefined && this.accounts.isActive(handle) ? this.accounts.password(handle) : undefined),
+    };
+    try {
+      const contestId = this.find(id)?.contestId;
+      if (!contestId) return;
+      // Codeforces shows no tests before the end of a round.
+      if (!isGym(contestId) && !isOver(await this.contests.find(contestId))) return;
+      const judged = await this.pages.failedTest(`${contestUrl(contestId)}/submission/${submissionId}`, submissionId, number, account);
+      if (!judged) return;
+      const note = await this.exclusively(async () => {
+        const problem = this.find(id);
+        if (!problem) return undefined;
+        const { test, note } = bringBack(problem.tests, judged, problem.interactive);
+        if (test) {
+          problem.tests.push({ id: newTestId(), ...test });
+          await this.storeOf(problem).save(problem);
+        }
+        return note;
+      });
+      const state = this.submissions.get(id);
+      if (note && state?.submissionId === submissionId) this.submissions.set(id, { ...state, note });
+      this.refresh();
+    } catch (error) {
+      if (!(error instanceof PageError)) console.error(error);
+    }
   }
 }

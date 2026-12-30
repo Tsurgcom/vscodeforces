@@ -18,7 +18,7 @@ export interface Language {
 const windows = process.platform === 'win32';
 const mac = process.platform === 'darwin';
 
-/** Codeforces gives solutions 256 MB of stack. Windows and macOS want that in the program. See `withBigStack` for the rest. */
+/** Codeforces gives solutions 256 MB of stack. Windows and macOS want that in the program. See `withLimits` for the rest. */
 const bigStack = windows ? ['-Wl,--stack,268435456'] : mac ? ['-Wl,-stack_size,0x10000000'] : [];
 /** What macOS calls g++ is Clang. It has no `bits/stdc++.h`, and older ones know C++23 by its first name only. */
 const cppFlags = mac ? ['-std=c++2b', '-idirafter', join(__dirname, '..', 'media', 'include')] : ['-std=c++23'];

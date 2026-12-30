@@ -234,10 +234,14 @@ async function removeOldBuilds(buildRoot: string, owner: string, current: string
 }
 
 /** Codeforces gives solutions 256 MB of stack. Most systems give 8, too little for deep recursion. */
-const withBigStack = (command: string[]) =>
-  windows
-    ? command
-    : ['/bin/sh', '-c', 'ulimit -s 262144 2>/dev/null || ulimit -s "$(ulimit -H -s)" 2>/dev/null; exec "$@"', 'sh', ...command];
+const BIG_STACK = 'ulimit -s 262144 2>/dev/null || ulimit -s "$(ulimit -H -s)" 2>/dev/null';
+/**
+ * A solution that crashes is no news to the desktop. Linux hands a crash to a crash reporter whatever
+ * the limit on core dumps is, except when that is 1 byte, which `ulimit` cannot set.
+ */
+const NO_CORE_DUMP = 'prlimit --core=1 --pid $$ 2>/dev/null || ulimit -c 0';
+
+const withLimits = (command: string[]) => (windows ? command : ['/bin/sh', '-c', `${NO_CORE_DUMP}; ${BIG_STACK}; exec "$@"`, 'sh', ...command]);
 
 /** The shell that starts a program reports a missing one with this exit code. On Windows, it is what stands in for Python that does. */
 async function orMissing(command: string[], running: Promise<Finished>): Promise<Finished> {
@@ -247,11 +251,11 @@ async function orMissing(command: string[], running: Promise<Finished>): Promise
 }
 
 /** Runs a program the way solutions run. */
-export const execute = (command: string[], options: ExecOptions) => orMissing(command, exec(withBigStack(command), options));
+export const execute = (command: string[], options: ExecOptions) => orMissing(command, exec(withLimits(command), options));
 
 /** The same for a program that gets its input piece by piece, from what `onStart` connects it to. */
 export const converse = (command: string[], options: Omit<ExecOptions, 'input'>, onStart: (child: ChildProcess) => void) =>
-  orMissing(command, run(withBigStack(command), options, 'pipe', onStart));
+  orMissing(command, run(withLimits(command), options, 'pipe', onStart));
 
 /** How Windows says that a program died. */
 const DEATHS: Record<number, string> = {

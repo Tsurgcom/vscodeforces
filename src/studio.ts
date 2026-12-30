@@ -1,4 +1,4 @@
-import { mkdir, readFile, readdir, stat, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, readdir, stat } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join } from 'node:path';
 import * as vscode from 'vscode';
 import { Accounts } from './accounts';
@@ -16,7 +16,8 @@ import { type Program, check, interact } from './judging';
 import type { Merged } from './includes';
 import { TestDebugger } from './debug';
 import { canDebug } from './debuggers';
-import { type Language, isInstalled, languageForFile, resolveLanguages, toolOf } from './languages';
+import { create } from './files';
+import { type Language, fillTemplate, isInstalled, languageForFile, resolveLanguages, toolOf } from './languages';
 import { Library } from './library';
 import type { PageLoad, ProblemsMessage, ProblemsState, SolveMessage, SolveState, StatementContext, StatementMessage, ContestMessage, ContestState } from './messages';
 import {
@@ -43,7 +44,7 @@ import { ReviewList } from './review';
 import { describeProblem } from './rounds';
 import { bringBack } from './protocol';
 import { CompileError, build, runAll, runTest } from './runner';
-import { settings } from './settings';
+import { changeSetting, settings } from './settings';
 import { resized, within } from './values';
 import { testVerdict } from './verdict';
 import { RoundStarter } from './starter';
@@ -221,7 +222,7 @@ export class Studio implements vscode.Disposable {
     this.editors = new Editors(context.workspaceState, {
       isSolution: file => this.isSolution(file),
       onEditor: () => this.onEditor(vscode.window.activeTextEditor),
-      onDragged: side => void this.guard(() => settings().update('questionSide', side, vscode.ConfigurationTarget.Global)),
+      onDragged: side => void this.guard(() => changeSetting('questionSide', side)),
       onProblemsClosed: () => this.onProblemsClosed(),
     });
     this.statement = new Statements(
@@ -256,7 +257,8 @@ export class Studio implements vscode.Disposable {
   async start() {
     const storage = this.context.globalStorageUri.fsPath;
     this.cache = await Store.open(join(storage, 'read'));
-    await this.openStore();
+    // Without the folder, there is still a way to choose another.
+    await this.guard(() => this.openStore());
     const command = (name: string, action: (...args: any[]) => unknown) =>
       vscode.commands.registerCommand(`codeforces.${name}`, (...args) => this.guard(async () => action(...args)));
     const contestTimer = setInterval(() => {
@@ -395,6 +397,11 @@ export class Studio implements vscode.Disposable {
     this.notesWatcher?.dispose();
     this.statement.dispose();
     for (const disposable of this.disposables) disposable.dispose();
+  }
+
+  /** Resolves when notes and tests are in their files. */
+  async finish() {
+    await Promise.all([this.store?.idle(), this.cache?.idle()]);
   }
 
   /** Runs a user action and shows its error, if any, instead of losing it. */
@@ -669,9 +676,7 @@ export class Studio implements vscode.Disposable {
   }
 
   private async resizeText(larger: boolean) {
-    // A size that a project sets for itself would hide one in the user settings.
-    const inProject = settings().inspect('textSize')?.workspaceValue !== undefined;
-    await settings().update('textSize', resized(this.textSize, larger), inProject ? vscode.ConfigurationTarget.Workspace : vscode.ConfigurationTarget.Global);
+    await changeSetting('textSize', resized(this.textSize, larger));
   }
 
   /** Repaints everything that shows the active problem. */
@@ -718,9 +723,9 @@ export class Studio implements vscode.Disposable {
       case 'notes': {
         // Sent after a pause, when another problem may already be on show.
         const target = this.store?.get(message.id);
-        if (file && (!target || (await this.store!.findQuestion(target))?.path !== file)) return writeNotes(file, problem, message.text);
+        if (file && (!target || (await this.store!.findQuestion(target))?.path !== file)) return writeNotes(file, problem, message.text, message.base);
         if (!target) return;
-        await this.store!.saveNotes(target, message.text);
+        await this.store!.saveNotes(target, message.text, message.base);
         this.statement.update();
         return this.problemsView.update();
       }
@@ -1069,16 +1074,16 @@ export class Studio implements vscode.Disposable {
       // A solution that was deleted comes back in the language it had.
       const known = problem.source && this.languageOf(problem.source);
       const { key, language } = known || (await this.language());
+      const { text, cursor: position } = fillTemplate(await this.template(key, language));
       if (!problem.source) {
         const named = { ...problem, contestName: this.contests.nameOf(problem.contestId) ?? problem.contestName };
         await store.start(problem, await store.newSource(settings().get('filePattern', ''), named, language.extension, this.nameOf));
       }
       const path = store.sourcePath(problem)!;
-      const template = await this.template(key, language);
       await mkdir(dirname(path), { recursive: true });
       try {
-        await writeFile(path, template.replace('${cursor}', ''), { flag: 'wx' });
-        cursor = template.indexOf('${cursor}');
+        await create(path, text);
+        cursor = position;
       } catch (error) {
         // There is a solution already. Never write over it.
         if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
@@ -1240,7 +1245,7 @@ export class Studio implements vscode.Disposable {
     items.sort((a, b) => Number(Boolean(a.missing)) - Number(Boolean(b.missing)) || a.label.localeCompare(b.label));
     const choice = await vscode.window.showQuickPick(items, { title: 'Which language do you solve in?', placeHolder: 'You can change this at any time' });
     if (!choice) throw new vscode.CancellationError();
-    await settings().update('language', choice.key, vscode.ConfigurationTarget.Global);
+    await changeSetting('language', choice.key);
     return choice.key;
   }
 
@@ -1442,9 +1447,9 @@ export class Studio implements vscode.Disposable {
     if (!path) {
       const { key, language } = this.languageOf(source) ?? (await this.language());
       path = helperPath(source, role, language.extension);
-      const template = role === 'brute' ? await this.template(key, language) : helperTemplate(role, language.extension);
-      cursor = template.indexOf('${cursor}');
-      await writeFile(path, template.replace('${cursor}', ''), { flag: 'wx' });
+      const template = fillTemplate(role === 'brute' ? await this.template(key, language) : helperTemplate(role, language.extension));
+      cursor = template.cursor;
+      await create(path, template.text);
       await this.syncHelpers();
     }
     const document = await vscode.workspace.openTextDocument(path);

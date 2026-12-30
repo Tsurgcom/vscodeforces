@@ -182,7 +182,7 @@ const isText = (value: unknown) => typeof value === 'string';
 const isList = (value: unknown) => Array.isArray(value) && value.every(isText);
 const FIELDS: Record<keyof Language, (value: unknown) => boolean> = {
   name: isText,
-  extension: isText,
+  extension: value => typeof value === 'string' && /[^.\s]/.test(value),
   compile: isList,
   run: isList,
   submitAs: isList,
@@ -196,13 +196,14 @@ export function resolveLanguages(overrides: Record<string, Partial<Language>>): 
   for (const [key, override] of Object.entries(overrides)) {
     const base = result[key] ?? { name: key, extension: `.${key}`, run: [], submitAs: [], template: '${cursor}' };
     const usable = Object.entries(override ?? {}).filter(([field, value]) => FIELDS[field as keyof Language]?.(value));
-    result[key] = { ...base, ...Object.fromEntries(usable) };
+    const language = { ...base, ...Object.fromEntries(usable) };
+    result[key] = { ...language, extension: `.${language.extension.trim().replace(/^\.+/, '')}` };
   }
   return result;
 }
 
 /** The program a language needs before anything else can happen. */
-export const toolOf = (language: Language): string | undefined => (language.compile ?? language.run)[0];
+export const toolOf = (language: Language): string | undefined => (language.compile?.length ? language.compile : language.run)[0];
 
 /** Whether a program can be started by its name alone. */
 export async function isInstalled(program: string): Promise<boolean> {
@@ -215,3 +216,10 @@ export const languageForFile = (languages: Record<string, Language>, file: strin
   [...Object.values(languages), ...(languages[preferred] ? [languages[preferred]] : [])].findLast(language =>
     file.endsWith(language.extension),
   );
+
+/** The text of a new file, and where the cursor goes in it, or -1. */
+export function fillTemplate(template: string): { text: string; cursor: number } {
+  // Some editors on Windows begin every file with this mark. VS Code does not count it.
+  const clean = template.replace(/^\ufeff/, '');
+  return { text: clean.replaceAll('${cursor}', ''), cursor: clean.indexOf('${cursor}') };
+}

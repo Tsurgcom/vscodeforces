@@ -4,6 +4,7 @@ import type { Api, ApiSubmission, ApiUser, CatalogProblem } from './api';
 import type { CatalogData, CatalogRow, CatalogState, ProgressStatus } from './messages';
 import { type ProblemRef, parseProblemRef } from './model';
 import { type ProblemRecord, type Progress, addSubmissions, emptyProgress } from './progress';
+import { isRecent } from './values';
 
 const CATALOG_AGE = 12 * 3600_000;
 const PROGRESS_AGE = 10 * 60_000;
@@ -107,8 +108,9 @@ export class Catalog {
   /** Reads the saved problem list, without going online. Resolves to the time it was fetched. */
   restore(): Promise<number> {
     this.restored ??= readJson<{ at: number; problems: CatalogProblem[] }>(this.file).then(saved => {
-      if (saved && !this.byId.size) this.setProblems(saved.problems);
-      return saved?.at ?? 0;
+      if (!Array.isArray(saved?.problems)) return 0;
+      if (!this.byId.size) this.setProblems(saved.problems);
+      return saved.at;
     });
     return this.restored;
   }
@@ -116,7 +118,7 @@ export class Catalog {
   async load(force = false) {
     await this.track(async () => {
       const fetchedAt = await this.restore();
-      if (!force && Date.now() - fetchedAt < CATALOG_AGE) return;
+      if (!force && isRecent(fetchedAt, CATALOG_AGE)) return;
       const problems = await this.api.problemset();
       this.setProblems(problems);
       const at = Date.now();
@@ -131,7 +133,7 @@ export class Catalog {
     const handle = this.handle();
     // Which problem a submission belongs to is only known once there is a problemset.
     if (!handle || !this.byId.size) return this.events.onChange();
-    if (!force && same(this.current.handle, handle) && Date.now() - this.syncedAt < PROGRESS_AGE) return;
+    if (!force && same(this.current.handle, handle) && isRecent(this.syncedAt, PROGRESS_AGE)) return;
     await this.track(async () => {
       const file = this.progressFile(handle);
       if (!same(this.current.handle, handle)) {

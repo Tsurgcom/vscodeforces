@@ -14,3 +14,6 @@ const TEXT_SIZES = [80, 90, 100, 112, 125, 140, 160, 180, 200];
 /** The next larger or smaller size. */
 export const resized = (size: number, larger: boolean) =>
   (larger ? TEXT_SIZES.find(other => other > size) : TEXT_SIZES.findLast(other => other < size)) ?? size;
+
+/** Whether something happened less than `age` ago. The clock may have been wrong then, and later than now is no answer. */
+export const isRecent = (at: number, age: number, now = Date.now()) => now >= at && now - at < age;

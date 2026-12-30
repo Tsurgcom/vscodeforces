@@ -58,14 +58,15 @@ export class ApiError extends Error {}
 
 export class Api {
   private tail: Promise<unknown> = Promise.resolve();
-  private last = 0;
+  private last = -Infinity;
 
   private call<T>(method: string, params: Record<string, string | number> = {}): Promise<T> {
     // Only the starts are spaced out, so that a slow answer does not hold up a submission.
     const turn = this.tail.then(async () => {
-      const wait = this.last + SPACING - Date.now();
+      // Not the time of day, which can be set back by hours.
+      const wait = this.last + SPACING - performance.now();
       if (wait > 0) await new Promise(resolve => setTimeout(resolve, wait));
-      this.last = Date.now();
+      this.last = performance.now();
     });
     this.tail = turn;
     return turn.then(() => this.request<T>(method, params));
@@ -176,7 +177,8 @@ const MINUTE = 60_000;
 /** Whether a contest list is out of date: old, or a round in it has started or ended since. */
 export function isStale(contests: ApiContest[], fetchedAt: number, now: number): boolean {
   const age = now - fetchedAt;
-  if (age > 30 * MINUTE) return true;
+  // Before it was fetched: the clock was wrong then.
+  if (age > 30 * MINUTE || age < 0) return true;
   if (age < MINUTE) return false;
   return contests.some(({ phase, startTimeSeconds: start = 0, durationSeconds }) => {
     if (phase === 'FINISHED') return false;

@@ -7,3 +7,9 @@ export function settings(): vscode.WorkspaceConfiguration {
   const get = (name: string, standard?: unknown) => sane(configuration.get(name, standard), configuration.inspect(name)?.defaultValue ?? standard);
   return { ...configuration, get: get as vscode.WorkspaceConfiguration['get'] };
 }
+
+/** Changes a setting where it counts. One that a project has for itself would hide another in the user settings. */
+export function changeSetting(name: string, value: unknown) {
+  const inProject = settings().inspect(name)?.workspaceValue !== undefined;
+  return settings().update(name, value, inProject ? vscode.ConfigurationTarget.Workspace : vscode.ConfigurationTarget.Global);
+}

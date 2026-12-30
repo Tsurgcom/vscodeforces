@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { builtinLanguages, resolveLanguages } from '../src/languages';
-import { resized, sane, within } from '../src/values';
+import { builtinLanguages, fillTemplate, languageForFile, resolveLanguages, toolOf } from '../src/languages';
+import { isRecent, resized, sane, within } from '../src/values';
 
 test('a setting of the wrong type counts as not set', () => {
   assert.equal(sane(false, true), false);
@@ -38,4 +38,27 @@ test('broken languages do not take the others down', () => {
   assert.deepEqual(languages.cpp, { ...builtinLanguages.cpp, submitAs: ['GNU'] });
   assert.deepEqual(languages.c, builtinLanguages.c);
   assert.deepEqual(languages.ruby.run, ['ruby', '${file}']);
+});
+
+test('an extension without its dot, or none at all', () => {
+  const languages = resolveLanguages({ cpp: { extension: 'cc' }, c: { extension: ' ' }, d: { extension: '' }, zig: { extension: '.' } });
+  assert.deepEqual(['cpp', 'c', 'd', 'zig'].map(key => languages[key].extension), ['.cc', '.c', '.d', '.zig']);
+  assert.equal(languageForFile(languages, 'notes.txt'), undefined);
+});
+
+test('an empty list of compile arguments means that nothing is compiled', () => {
+  const { cpp } = resolveLanguages({ cpp: { compile: [], run: ['tcc', '-run', '${file}'] } });
+  assert.equal(toolOf(cpp), 'tcc');
+});
+
+test('templates', () => {
+  assert.deepEqual(fillTemplate('a\r\n${cursor}b'), { text: 'a\r\nb', cursor: 3 });
+  assert.deepEqual(fillTemplate('\ufeffa${cursor}b${cursor}'), { text: 'ab', cursor: 1 });
+  assert.deepEqual(fillTemplate('$& $1'), { text: '$& $1', cursor: -1 });
+});
+
+test('what was noted while the clock was wrong counts as old', () => {
+  assert.equal(isRecent(100, 10, 105), true);
+  assert.equal(isRecent(100, 10, 111), false);
+  assert.equal(isRecent(100, 10, 50), false);
 });

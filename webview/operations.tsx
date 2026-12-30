@@ -41,12 +41,12 @@ export const CheckBox = ({ name, checked, onCheck }: { name: string; checked: bo
 
 export const Count = ({ count, onClear }: { count: number; onClear: () => void }) => (
   <div class="count">
-    <span role="status">{count.toLocaleString('en')} selected</span>
     <IconButton icon="close" label="Clear selection" onClick={onClear} />
+    <span role="status">{count.toLocaleString('en')} selected</span>
   </div>
 );
 
-/** Buttons of one size in one frame. */
+/** Buttons of one size in a row. */
 export const Toolbar = ({ label, children }: { label: string; children: ComponentChildren }) => (
   <div class="toolbar" role="toolbar" aria-label={label}>
     {children}

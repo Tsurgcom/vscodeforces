@@ -4,7 +4,7 @@ import type { ContestMessage, ContestRow, ContestState, PickedProblems } from '.
 import { CheckBox, Count, ProblemTools, useChoosing } from './operations';
 import { isPlain, isRemoval, offerMenu, openMenu, press, type } from './picking';
 import { type Selection, follow, move, rowsOf, startWith, targets } from './selection';
-import { Button, Fact, Icon, PageLink, Rating, Star, Title, vscode } from './shared';
+import { Button, Icon, PageLink, Rating, Star, Title, vscode } from './shared';
 import './contest.css';
 
 const send = (message: ContestMessage) => vscode.postMessage(message);
@@ -45,7 +45,8 @@ function Row({ problem, isSelected, isChecked, isCurrent, onPress, onCheck }: Ro
   );
 }
 
-function Problems({ problems }: { problems: ContestRow[] }) {
+function Problems({ problems, isComplete }: { problems: ContestRow[]; isComplete: boolean }) {
+  const solved = problems.filter(({ status }) => status === 'solved').length;
   const ids = problems.map(({ id }) => id).join();
   const rows = useMemo(() => rowsOf(problems.map(({ id }) => id)), [ids]);
   const [before, setList] = useState<Selection>(() => startWith(rows));
@@ -95,6 +96,7 @@ function Problems({ problems }: { problems: ContestRow[] }) {
   return (
     <>
       <div class="line">
+        <span class="solved-count">{isComplete && `${solved} of ${problems.length} solved`}</span>
         {isChoosing && <Count count={selected.size} onClear={clear} />}
         <ProblemTools picked={picked} isAll={!isChoosing} send={send} onMenu={button => openMenu(table.current!, picked, button)} />
       </div>
@@ -138,7 +140,6 @@ function Problems({ problems }: { problems: ContestRow[] }) {
 }
 
 function Contest({ id, name, time, problems, complete, page }: ContestState) {
-  const solved = problems.filter(({ status }) => status === 'solved').length;
   const submittable = problems.filter(({ started, status }) => started && status !== 'solved').map(({ id }) => id);
   return (
     <>
@@ -147,20 +148,13 @@ function Contest({ id, name, time, problems, complete, page }: ContestState) {
           <Title text={name}>
             <PageLink onClick={() => send({ type: 'browse-contest' })} />
           </Title>
-          <dl class="details">
-            {time && <Fact name={time.name}>{time.value}</Fact>}
-            {complete && problems.length > 0 && (
-              <Fact name="Solved">
-                {solved} of {problems.length}
-              </Fact>
-            )}
-          </dl>
+          {time && <p class="facts">{time}</p>}
         </div>
-          <Button disabled={!submittable.length} title={submittable.length ? undefined : 'Nothing to submit'} onClick={() => send({ type: 'submit', ids: submittable })}>
-            Submit All
-          </Button>
+        <Button disabled={!submittable.length} title={submittable.length ? undefined : 'Nothing to submit'} onClick={() => send({ type: 'submit', ids: submittable })}>
+          Submit All
+        </Button>
       </header>
-      {problems.length > 0 && <Problems key={id} problems={problems} />}
+      {problems.length > 0 && <Problems key={id} problems={problems} isComplete={complete} />}
       {page?.phase === 'loading' && !problems.length && <p class="facts" role="status">Loading from Codeforces…</p>}
       {page?.phase === 'failed' && (
         <div class="failed">

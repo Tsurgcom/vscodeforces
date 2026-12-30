@@ -1129,7 +1129,7 @@ export class Studio implements vscode.Disposable {
       id,
       complete: record !== undefined,
       name: record?.name ?? this.contests.nameOf(id) ?? known.find(problem => problem.contestName)?.contestName ?? `Contest ${id}`,
-      time: record?.over && start ? { name: 'Date', value: dateOf(start) } : this.contests.timeOf(id),
+      time: record?.over && start ? dateOf(start) : this.contests.timeOf(id),
       page: this.recordLoads.get(id),
       problems: problems.map(({ index, name, rating, solvedCount }) => {
         const ref = { contestId: id, index, name };

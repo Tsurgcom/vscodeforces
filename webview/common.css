@@ -107,7 +107,8 @@ button, input, textarea, select { font: inherit; color: inherit; }
 .toolbar { display: flex; flex: none; }
 .toolbar .icon-button { width: 28px; height: 24px; color: var(--muted); }
 .toolbar .icon-button:hover:enabled { color: var(--vscode-icon-foreground); }
-.count { display: flex; align-items: center; gap: 4px; min-width: 0; white-space: nowrap; }
+/* The cross itself is in line with what is above, and not the room around it. */
+.count { display: flex; align-items: center; gap: 2px; margin-left: -4px; min-width: 0; white-space: nowrap; }
 .count span { overflow: hidden; text-overflow: ellipsis; }
 /* These are in the menu as well. */
 @media (max-width: 320px) { .toolbar .icon-button:is(:has(.codicon-link-external), :has(.codicon-cloud-download)) { display: none; } }

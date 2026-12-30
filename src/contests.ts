@@ -98,9 +98,9 @@ export class ContestTree implements vscode.TreeDataProvider<Node> {
   }
 
   /** When a contest was, or how long it still goes on. */
-  timeOf(contestId: number): { name: string; value: string } | undefined {
+  timeOf(contestId: number): string | undefined {
     const contest = this.known(contestId);
-    return contest && timeFact(contest);
+    return contest && timeText(contest);
   }
 
   private problemsOf(contest: ApiContest): Promise<RoundProblem[]> {
@@ -251,15 +251,13 @@ export function isOver(contest: ApiContest | undefined, now = Date.now()): boole
 
 export const contestIdOf = (node: unknown): number | undefined => (node as { contest?: ApiContest })?.contest?.id;
 
-/** The same with a name, for a list of facts. */
-function timeFact(contest: ApiContest): { name: string; value: string } {
+/** The same where it stands on its own. */
+function timeText(contest: ApiContest): string {
   const start = contest.startTimeSeconds ?? 0;
   const now = Date.now() / 1000;
-  const left = start + contest.durationSeconds - now;
-  if (start > now) return { name: 'Starts', value: describeTime(contest) };
-  if (left > 0) return { name: 'Time left', value: duration(left) };
-  if (contest.phase !== 'FINISHED') return { name: 'Status', value: 'System testing' };
-  return { name: 'Date', value: dateOf(start) };
+  if (start > now) return `Starts ${describeTime(contest)}`;
+  if (start + contest.durationSeconds > now) return describeTime(contest);
+  return contest.phase === 'FINISHED' ? dateOf(start) : 'System testing';
 }
 
 export const dateOf = (seconds: number) => new Date(seconds * 1000).toLocaleDateString(undefined, { dateStyle: 'medium' });

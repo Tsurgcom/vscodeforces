@@ -72,6 +72,7 @@ export class Studio implements vscode.Disposable {
   private active?: Problem;
   /** Another problem has become the active one since the start. */
   private switched = false;
+  private started = false;
   private run: RunState = { phase: 'idle' };
   private runner?: AbortController;
   /** Tests changed since the run began, whose results no longer say anything. */
@@ -226,7 +227,7 @@ export class Studio implements vscode.Disposable {
       state: id => this.contestState(id),
       load: id => void this.guard(() => this.loadRecord(id)),
       onMessage: (message, id) => void this.guard(() => this.onContest(message, id)),
-      hasProblems: () => this.editors.hasProblems(),
+      hasSolutions: () => this.editors.hasSolutions(),
     });
     this.tracker = new SubmissionTracker(this.api, (...update) => this.onSubmission(...update));
     this.solveView = new SidebarView(extensionUri, 'solve', () => this.solveState(), m => void this.guard(() => this.onSolve(m)));
@@ -370,6 +371,7 @@ export class Studio implements vscode.Disposable {
     void this.guard(() => this.starter.check());
     this.showAccount();
     this.onEditor(vscode.window.activeTextEditor);
+    this.started = true;
   }
 
   dispose() {
@@ -517,7 +519,9 @@ export class Studio implements vscode.Disposable {
       void this.noteMerging();
     }
     if (problem.id !== this.active?.id) {
+      const isFirst = this.started && !this.active;
       this.activate(problem);
+      if (isFirst) this.followTabs(problem);
       void this.guard(() => this.complete(problem));
     }
     // Only when it is opened. A question that was closed since then stays closed.
@@ -563,8 +567,9 @@ export class Studio implements vscode.Disposable {
       await this.editors.arrange(async () => {
         const column = await this.editors.changeSide();
         if (!column) return;
-        const moved = [await this.statement.gather(column), await this.contestPages.gather(column)];
+        const moved = [await this.statement.gather(column), this.contestPages.gather(column)];
         if (moved.includes(true) && this.active) this.statement.uncover(this.active);
+        await this.statement.repin();
       });
     }
     if (affects('questionTabs') || (affects('pinQuestion') && isSingle())) {
@@ -629,13 +634,13 @@ export class Studio implements vscode.Disposable {
   }
 
   /** Changes the tabs that go along with the active problem. */
-  private followTabs(problem: Problem, before: Problem) {
+  private followTabs(problem: Problem, before?: Problem) {
     this.switched = true;
-    if (problem.contestId !== before.contestId) {
+    if (problem.contestId !== before?.contestId) {
       this.contestPages.follow(problem.contestId);
       if (this.contestPages.isStale(problem.contestId)) void this.guard(() => this.wakeContests([problem.contestId]));
     }
-    if (this.statement.isStale) void this.guard(() => this.showQuestion(problem));
+    if (this.statement.isStale(problem)) void this.guard(() => this.showQuestion(problem));
   }
 
   private showAccount() {
@@ -822,9 +827,9 @@ export class Studio implements vscode.Disposable {
       // Its place is beside the code, and not over it.
       activate();
       await this.editors.arrange(async () => {
-        await this.editors.withdraw(panel);
+        await this.editors.withdraw(uri, panel);
         if (this.active?.id !== problem.id) return;
-        if (!isKnown) this.statement.keepNotes(problem, { path: uri.fsPath, notes });
+        if (!isKnown) this.statement.keepNotes(problem, { path: uri.fsPath, notes: notes ?? '' });
         await this.statement.show(this.active, true);
         await this.revealSolution(problem);
       });
@@ -873,7 +878,7 @@ export class Studio implements vscode.Disposable {
     await this.recoverAll(dirname(uri.fsPath));
     if (!isFileOpen(uri)) return this.contestPages.open(id, panel);
     await this.editors.arrange(async () => {
-      await this.editors.withdraw(panel);
+      await this.editors.withdraw(uri, panel);
       await this.contestPages.show(id, create => this.editors.addContest(create));
     });
   }

@@ -1,5 +1,5 @@
 import * as vscode from 'vscode';
-import { type Editors, STATEMENT_PANEL, allTabs, isPage, isQuestion, until } from './editors';
+import { type Editors, STATEMENT_PANEL, allTabs, isPage, isQuestion, titlesOutside, until } from './editors';
 import type { StatementContext, StatementMessage, StatementState } from './messages';
 import type { Problem } from './model';
 import { settings } from './settings';
@@ -82,7 +82,7 @@ class StatementView {
 
   /** Brings the page to the front of its group. */
   reveal(focus = false) {
-    if (focus || !this.panel.visible) this.panel.reveal(this.panel.viewColumn, !focus);
+    if (focus || !this.panel.visible) this.panel.reveal(undefined, !focus);
   }
 }
 
@@ -117,15 +117,15 @@ export class Statements {
     return this.tabs.size > 0 || this.sleeping().length > 0;
   }
 
-  /** Whether the tab still shows what it did before a restart. */
-  get isStale() {
-    return isSingle() && !this.tabs.size && this.sleeping().length > 0;
+  /** Whether the tab still has another problem from before a restart, behind the contest where nobody sees it. */
+  isStale(problem: Problem) {
+    return isSingle() && !this.tabs.size && this.sleeping().some(({ isActive, label }) => !isActive && label !== titleOf(problem));
   }
 
   private sleeping() {
     const tabs = this.asleep ? allTabs().filter(tab => isQuestion(tab) && isPage(tab)) : [];
     for (const { panel } of this.tabs) {
-      const index = tabs.findIndex(({ label, group }) => label === panel.title && group.viewColumn === panel.viewColumn);
+      const index = tabs.findIndex(({ label }) => label === panel.title);
       if (index >= 0) tabs.splice(index, 1);
     }
     return tabs;
@@ -136,7 +136,10 @@ export class Statements {
     await this.editors.separate();
     const open = this.find(problem);
     if (open) {
-      if (beforehand(open.panel.viewColumn!)) open.panel.reveal(open.panel.viewColumn, true);
+      if (beforehand((await this.editors.questions()) ?? vscode.ViewColumn.Active)) {
+        this.uncover(problem);
+        if (!focus) await this.editors.refocus(() => open.panel.visible);
+      }
       open.reveal(focus);
       return open.load(problem);
     }
@@ -144,8 +147,7 @@ export class Statements {
     let view: StatementView | undefined;
     const pinned = await this.editors.addQuestion(viewColumn => {
       beforehand(viewColumn);
-      const options = { enableFindWidget: true, retainContextWhenHidden: true };
-      view = this.add(problem, vscode.window.createWebviewPanel(STATEMENT_PANEL, titleOf(problem), { viewColumn, preserveFocus: true }, options));
+      view = this.create(problem, viewColumn);
     }, isPinned());
     if (old.length) await vscode.window.tabGroups.close(old, true);
     if (!view) return;
@@ -158,9 +160,17 @@ export class Statements {
     return [...this.tabs].find(view => isSingle() || view.problem?.id === id);
   }
 
+  private create(problem: Problem, viewColumn: vscode.ViewColumn) {
+    // A tab that can be searched and keeps its page takes the keyboard whenever another one covers it.
+    // With a tab for each problem, that would be every time the user goes to another solution.
+    const options = { enableFindWidget: isSingle(), retainContextWhenHidden: true };
+    return this.add(problem, vscode.window.createWebviewPanel(STATEMENT_PANEL, titleOf(problem), { viewColumn, preserveFocus: true }, options));
+  }
+
   private add(problem: Problem, panel: vscode.WebviewPanel) {
     panel.iconPath = vscode.Uri.joinPath(this.host.extensionUri, 'media', 'tab.svg');
-    const view = new StatementView(this.host, panel, id => this.loose.get(id));
+    // Once there is a solution, the notes are with it.
+    const view: StatementView = new StatementView(this.host, panel, id => (view.problem?.id === id && view.problem.source ? undefined : this.loose.get(id)));
     view.problem = problem;
     this.tabs.add(view);
     panel.onDidDispose(() => this.tabs.delete(view));
@@ -195,8 +205,13 @@ export class Statements {
 
   /** Brings a question to the front, whatever is over it at the moment. */
   uncover(problem: Problem) {
-    const panel = this.find(problem)?.panel;
-    panel?.reveal(panel.viewColumn, true);
+    this.find(problem)?.panel.reveal(undefined, true);
+  }
+
+  /** Pins the question again after a drag, which takes the pin off. */
+  async repin() {
+    const { activeTab } = vscode.window.tabGroups.activeTabGroup;
+    if (isPinned() && activeTab && isQuestion(activeTab) && !activeTab.isPinned) await vscode.commands.executeCommand('workbench.action.pinEditor');
   }
 
   /** Closes all questions, but not those that belong to a file. */
@@ -214,17 +229,14 @@ export class Statements {
     this.loose.set(id, file);
   }
 
-  /** Brings the questions together in one group. Returns whether any moved. */
+  /** Brings the questions together in one group, with new tabs because moved ones would lose their pin. Returns whether there were others. */
   async gather(column: number): Promise<boolean> {
-    let moved = false;
-    const anchor = [...this.tabs].find(({ panel }) => panel.viewColumn === column)?.panel;
-    for (const { panel } of anchor ? this.tabs : []) {
-      if (panel.viewColumn === anchor!.viewColumn) continue;
-      moved = true;
-      panel.reveal(anchor!.viewColumn, true);
-      await until(() => panel.viewColumn === anchor!.viewColumn);
-    }
-    return moved;
+    const titles = titlesOutside(column, isQuestion);
+    const strays = [...this.tabs].filter(({ panel, problem }) => problem && titles.includes(panel.title));
+    const loads = strays.map(({ problem }) => this.create(problem!, column).load(problem!));
+    for (const { panel } of strays) panel.dispose();
+    await Promise.all(loads);
+    return strays.length > 0;
   }
 
   update() {

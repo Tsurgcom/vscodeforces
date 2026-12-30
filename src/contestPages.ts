@@ -1,5 +1,5 @@
 import * as vscode from 'vscode';
-import { CONTEST_EDITOR, allGroups, allTabs, isContest, isPage, until } from './editors';
+import { CONTEST_EDITOR, allGroups, allTabs, isContest, isPage, titlesOutside, until } from './editors';
 import type { ContestMessage, ContestState } from './messages';
 import { settings } from './settings';
 import { isSingle } from './statement';
@@ -15,7 +15,7 @@ interface Host {
   /** Someone is looking at a contest. */
   load(contestId: number): void;
   onMessage(message: ContestMessage, contestId: number): void;
-  hasProblems(): boolean;
+  hasSolutions(): boolean;
 }
 
 interface Page {
@@ -47,7 +47,7 @@ export class ContestPages {
     if (!this.asleep.size) return [];
     const tabs = allTabs().filter(tab => isContest(tab) && isPage(tab));
     for (const panel of this.pages.keys()) {
-      const index = tabs.findIndex(({ label, group }) => label === panel.title && group.viewColumn === panel.viewColumn);
+      const index = tabs.findIndex(({ label }) => label === panel.title);
       if (index >= 0) tabs.splice(index, 1);
     }
     return tabs;
@@ -133,12 +133,13 @@ export class ContestPages {
     const open = this.find(contestId);
     if (!open) return;
     this.retarget(open, contestId);
-    open[0].reveal(open[0].viewColumn);
+    open[0].reveal();
   }
 
   private create(contestId: number, viewColumn: vscode.ViewColumn) {
-    // It must not depend on being looked at to know after a restart which contest it shows.
-    const options = { enableFindWidget: true, retainContextWhenHidden: true };
+    // It must not depend on being looked at to know after a restart which contest it shows. With the find
+    // widget as well, VS Code would move the keyboard into it whenever it gets covered.
+    const options = { retainContextWhenHidden: true };
     this.open(contestId, vscode.window.createWebviewPanel(CONTEST_EDITOR, this.titleOf(contestId), { viewColumn, preserveFocus: true }, options));
   }
 
@@ -148,7 +149,7 @@ export class ContestPages {
     const open = this.find(contestId);
     if (!open) return this.open(contestId, panel);
     panel.dispose();
-    open[0].reveal(open[0].viewColumn, true);
+    open[0].reveal(undefined, true);
   }
 
   /** Fills a tab with a contest. */
@@ -163,7 +164,7 @@ export class ContestPages {
       if (this.closing) return;
       // Closed along with everything else, it is welcome again next time.
       const { contestId } = page;
-      setTimeout(() => this.host.hasProblems() && this.dismissed.add(contestId), 300);
+      setTimeout(() => this.host.hasSolutions() && this.dismissed.add(contestId), 100);
     });
     panel.onDidChangeViewState(() => panel.visible && page.ready && this.host.load(page.contestId));
     panel.webview.onDidReceiveMessage((message: ContestMessage) => {
@@ -186,7 +187,9 @@ export class ContestPages {
   /** Closes all contests. */
   async close() {
     const old = this.sleeping();
+    const count = allTabs().length - this.pages.size;
     this.dispose([...this.pages.keys()]);
+    await until(() => allTabs().length <= count);
     this.asleep.clear();
     this.remember();
     if (old.length) await vscode.window.tabGroups.close(old, true);
@@ -202,22 +205,21 @@ export class ContestPages {
   unpin() {
     this.wake();
     for (const { tabs, viewColumn } of allGroups()) {
-      if (!tabs.some(tab => isContest(tab) && tab.isPinned)) continue;
-      const pages = [...this.pages].filter(([panel]) => panel.viewColumn === viewColumn);
-      for (const [, { contestId }] of pages) this.create(contestId, viewColumn);
-      this.dispose(pages.map(([panel]) => panel));
+      const contests = tabs.filter(isContest);
+      if (contests.some(({ isPinned }) => isPinned)) this.renew(contests.map(({ label }) => label), viewColumn);
     }
   }
 
-  /** Moves the contests to the group of the questions, behind them. Returns whether any moved. */
-  async gather(viewColumn: number): Promise<boolean> {
-    let moved = false;
-    for (const panel of this.pages.keys()) {
-      if (panel.viewColumn === viewColumn) continue;
-      moved = true;
-      panel.reveal(viewColumn, true);
-      await until(() => panel.viewColumn === viewColumn);
-    }
-    return moved;
+  /** Moves the contests to the group of the questions. Returns whether any were elsewhere. */
+  gather(column: number): boolean {
+    return this.renew(titlesOutside(column, isContest), column);
+  }
+
+  /** Replaces pages by new ones in a certain group. */
+  private renew(titles: string[], viewColumn: vscode.ViewColumn): boolean {
+    const old = [...this.pages].filter(([panel]) => titles.includes(panel.title));
+    for (const [, { contestId }] of old) this.create(contestId, viewColumn);
+    this.dispose(old.map(([panel]) => panel));
+    return old.length > 0;
   }
 }

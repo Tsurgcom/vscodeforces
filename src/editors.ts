@@ -13,8 +13,8 @@ const COLUMNS = ['First', 'Second', 'Third', 'Fourth', 'Fifth', 'Sixth', 'Sevent
 const run = <T = unknown>(command: string, ...args: unknown[]) => vscode.commands.executeCommand<T>(command, ...args);
 const pause = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));
 /** VS Code tells what it did a moment after it was asked to. */
-export async function until(done: () => boolean) {
-  for (const end = Date.now() + 1_000; !done() && Date.now() < end; ) await pause(5);
+export async function until(done: () => boolean, ms = 1_000) {
+  for (const end = Date.now() + ms; !done() && Date.now() < end; ) await pause(5);
 }
 
 const viewType = ({ input }: vscode.Tab) =>
@@ -31,6 +31,9 @@ const activeFile = () => vscode.window.activeTextEditor?.document.uri.fsPath;
 /** All groups by column, which is not the order VS Code has them in. */
 export const allGroups = () => [...vscode.window.tabGroups.all].sort((a, b) => a.viewColumn - b.viewColumn);
 export const allTabs = () => allGroups().flatMap(({ tabs }) => tabs);
+/** Titles of our pages outside of a group. The `viewColumn` of a page is of no use here: it stays the same when groups before it go. */
+export const titlesOutside = (column: number, isOurs: (tab: vscode.Tab) => boolean) =>
+  allGroups().flatMap(({ tabs, viewColumn }) => (viewColumn === column ? [] : tabs.filter(tab => isOurs(tab) && isPage(tab)).map(({ label }) => label)));
 
 export const questionSide = (): Side => (settings().get('questionSide') === 'right' ? 'right' : 'left');
 
@@ -96,6 +99,8 @@ export class Editors implements vscode.Disposable {
     if (this.preview && opened.some(({ input }) => input instanceof vscode.TabInputCustom)) this.preview.replaced = Date.now() - this.preview.at < 100;
     if (opened.length || closed.length) this.remember(this.files());
     if (closed.some(tab => this.isProblem(tab)) && !this.hasProblems()) this.onEmptied();
+    // The last group stays when it is empty. If it was locked for our sake, code would open beside it.
+    if (closed.some(isPage) && !allTabs().length) void this.arrange(async () => allTabs().length || run('workbench.action.unlockEditorGroup'));
     this.look();
     if (!this.busy && news.includes(activeFile() ?? '')) this.host.onEditor();
   }
@@ -114,6 +119,10 @@ export class Editors implements vscode.Disposable {
   hasProblems(except?: vscode.Uri) {
     const isOther = ({ input }: vscode.Tab) => !(input instanceof vscode.TabInputCustom) || input.uri.toString() !== except?.toString();
     return allTabs().some(tab => this.isProblem(tab) && isOther(tab));
+  }
+
+  hasSolutions() {
+    return allTabs().some(tab => !isQuestion(tab) && this.isProblem(tab));
   }
 
   /** The next problem may be on its way already. */
@@ -180,7 +189,7 @@ export class Editors implements vscode.Disposable {
       const column = codeColumn(groups, document.uri.fsPath);
       const editor = await vscode.window.showTextDocument(document, { ...options, viewColumn: column ?? groups.length + 1 });
       const question = questionColumn(groups);
-      if (!column && question) await this.moveBeside(question, opposite(questionSide()), true);
+      if (!column && question) await this.moveBeside(groups.length + 1, question, opposite(questionSide()), true);
       return editor;
     });
   }
@@ -197,16 +206,19 @@ export class Editors implements vscode.Disposable {
 
   // What follows is for use inside `arrange`.
 
-  /** Moves the active group to a side of another one. */
-  private async moveBeside(column: number, side: Side, isNew = false) {
+  /** Moves a group to a side of another one, and returns its new column. It is the active group from then on. */
+  private async moveBeside(moving: number, other: number, side: Side, isNew = false): Promise<number> {
     // Every step gets it past one group.
     for (let steps = 2 * vscode.window.tabGroups.all.length; steps > 0; steps--) {
-      const from = vscode.window.tabGroups.activeTabGroup.viewColumn;
-      const step = nextMove(await this.layout(), from, column, side, isNew);
-      if (!step) return;
+      const step = nextMove(await this.layout(), moving, other, side, isNew);
+      await this.activate(moving);
+      if (!step || vscode.window.tabGroups.activeTabGroup.viewColumn !== moving) break;
       await run(`workbench.action.moveActiveEditorGroup${step === 'left' ? 'Left' : 'Right'}`);
-      column = columnAfter(column, from, vscode.window.tabGroups.activeTabGroup.viewColumn);
+      const now = vscode.window.tabGroups.activeTabGroup.viewColumn;
+      other = columnAfter(other, moving, now);
+      moving = now;
     }
+    return moving;
   }
 
   /**
@@ -224,10 +236,30 @@ export class Editors implements vscode.Disposable {
     } else if (COLUMNS[column - 1]) await run(`workbench.action.focus${COLUMNS[column - 1]}EditorGroup`);
   }
 
-  /** Takes a solution out of the group of the question, where VS Code opens it if that is the only group. */
+  /** Returns the keyboard after a question had it for being covered: to the list of files if one of them is only previewed, or else to the code. */
+  async refocus(isUncovered: () => boolean) {
+    const group = allGroups().find(({ activeTab }) => activeTab && !isQuestion(activeTab) && this.isProblem(activeTab));
+    const column = (group ?? vscode.window.tabGroups.activeTabGroup).viewColumn;
+    await pause(20);
+    await until(isUncovered);
+    // VS Code only looks now and then whether a page has the keyboard, and then makes its group the active one.
+    for (const wait of [0, 60, 60, 180]) {
+      await until(() => vscode.window.tabGroups.activeTabGroup.viewColumn !== column, wait);
+      await this.activate(column);
+      const { activeTab } = vscode.window.tabGroups.activeTabGroup;
+      await run(activeTab?.isPreview ? 'workbench.files.action.focusFilesExplorer' : 'workbench.action.focusActiveEditorGroup');
+    }
+  }
+
+  /** Gets the active solution to its side of the question. VS Code opens it with or to the right of a question that is on its own. */
   async separate() {
-    const { tabs, activeTab } = vscode.window.tabGroups.activeTabGroup;
-    if (!activeTab || !this.host.isSolution(fileOf(activeTab) ?? '') || !tabs.some(isQuestion)) return;
+    const { tabs, activeTab, viewColumn } = vscode.window.tabGroups.activeTabGroup;
+    if (!activeTab || !this.host.isSolution(fileOf(activeTab) ?? '')) return;
+    if (!tabs.some(isQuestion)) {
+      const question = questionColumn(await this.groups());
+      if (question && tabs.length === 1) await this.moveBeside(viewColumn, question, opposite(questionSide()));
+      return;
+    }
     await run('moveActiveEditor', { to: opposite(questionSide()), by: 'group' });
     await until(() => !vscode.window.tabGroups.activeTabGroup.tabs.some(isQuestion));
   }
@@ -243,9 +275,14 @@ export class Editors implements vscode.Disposable {
     const code = codeColumn(groups);
     const isEmpty = code !== undefined && !groups[code - 1].tabs;
     const column = questionColumn(groups) ?? (isEmpty ? code : undefined);
+    let count = 0;
+    const add = (column: vscode.ViewColumn) => {
+      count = allTabs().length;
+      create(column);
+    };
     const isShown = () => {
       const { activeTab } = vscode.window.tabGroups.activeTabGroup;
-      return activeTab !== undefined && isPage(activeTab);
+      return allTabs().length > count && activeTab !== undefined && isPage(activeTab);
     };
     const settle = async () => {
       await until(isShown);
@@ -255,28 +292,26 @@ export class Editors implements vscode.Disposable {
       return true;
     };
     if (column === stay) {
-      create(column);
+      add(column);
       return settle();
     }
     if (column && !pin) {
-      create(column);
+      add(column);
       return true;
     }
     const files = [...(code ? allGroups()[code - 1].tabs : []), ...allTabs()].map(({ input }) => input);
     const input = files.find(input => input instanceof vscode.TabInputText && input.uri.scheme === 'file') as vscode.TabInputText | undefined;
     if (!input) {
-      create(column ?? groups.length + 1);
-      await until(() => allTabs().length > groups.reduce((sum, { tabs }) => sum + tabs, 0));
+      add(column ?? groups.length + 1);
+      await until(() => allTabs().length > count);
       if (column || !code) return false;
       // The new group can't be moved, but the one with the code can.
-      await this.activate(code);
-      await this.moveBeside(groups.length + 1, opposite(questionSide()));
+      await this.moveBeside(code, groups.length + 1, opposite(questionSide()));
       return false;
     }
     await run('vscode.open', input.uri, { viewColumn: column ?? groups.length + 1, preserveFocus: true });
-    if (!column) await this.moveBeside(code!, questionSide(), true);
-    const { viewColumn } = vscode.window.tabGroups.activeTabGroup;
-    create(viewColumn);
+    const viewColumn = column ?? (await this.moveBeside(groups.length + 1, code!, questionSide(), true));
+    add(viewColumn);
     const settled = await settle();
     const extra = vscode.window.tabGroups.activeTabGroup.tabs.filter(tab => fileOf(tab) === input.uri.fsPath);
     await vscode.window.tabGroups.close(extra, true);
@@ -296,6 +331,11 @@ export class Editors implements vscode.Disposable {
     if (locks?.[`mainThreadWebview-${STATEMENT_PANEL}`] !== false) await run('workbench.action.lockEditorGroup');
   }
 
+  /** The group of the questions. */
+  async questions() {
+    return questionColumn(await this.groups());
+  }
+
   /** Moves the questions to the side they belong on. Returns the column that all of them go to. */
   async changeSide(): Promise<number | undefined> {
     const groups = await this.groups();
@@ -307,16 +347,14 @@ export class Editors implements vscode.Disposable {
     const stay = groups.findIndex(({ active }) => active) + 1;
     // The code can be made active without a trace, and the question only if it is that already.
     const [moving, other, side] = stay === question ? [question, code, questionSide()] : [code, question, opposite(questionSide())];
-    await this.activate(moving);
-    await this.moveBeside(other, side);
-    const now = vscode.window.tabGroups.activeTabGroup.viewColumn;
+    const now = await this.moveBeside(moving, other, side);
     if (stay !== moving) await this.activate(columnAfter(stay, moving, now));
     return columnAfter(question, moving, now);
   }
 
   /** Closes the tab that VS Code opened for a file, and brings back the preview that had to go for it. */
-  async withdraw(panel: vscode.WebviewPanel) {
-    const { viewColumn } = panel;
+  async withdraw(uri: vscode.Uri, panel: vscode.WebviewPanel) {
+    const viewColumn = allGroups().find(({ activeTab }) => (activeTab?.input as vscode.TabInputCustom | undefined)?.uri?.toString() === uri.toString())?.viewColumn;
     const { preview } = this;
     const count = allTabs().length;
     panel.dispose();
@@ -324,5 +362,8 @@ export class Editors implements vscode.Disposable {
     if (!viewColumn || !preview?.replaced) return;
     preview.replaced = false;
     await vscode.window.showTextDocument(preview.uri, { viewColumn: Math.min(viewColumn, allGroups().length + 1), preserveFocus: true, preview: true });
+    // It was open all along, as far as the user can tell.
+    await until(() => this.open.has(preview.uri.fsPath));
+    this.opened.delete(preview.uri.fsPath);
   }
 }

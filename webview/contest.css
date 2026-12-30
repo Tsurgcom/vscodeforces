@@ -6,16 +6,17 @@ h1 { flex: 1 1 16em; margin: 0; font-size: 1.75em; font-weight: 600; line-height
 .facts { margin-top: 6px; color: var(--muted); }
 
 table { width: 100%; margin-top: 18px; border-collapse: collapse; }
-tr { cursor: pointer; }
-tr:hover { background: var(--vscode-list-hoverBackground); }
+/* The current row shows where the keyboard is. */
+.list:focus { outline: none; }
+tr { cursor: pointer; user-select: none; }
+tr:hover:not(.selected) { background: var(--vscode-list-hoverBackground); }
 td { height: 28px; padding: 0 8px; border-top: 1px solid var(--line); white-space: nowrap; }
 tr:last-child td { border-bottom: 1px solid var(--line); }
 .state { width: 1px; padding-right: 0; color: var(--muted); }
 .state .codicon { display: block; }
 .state.solved { color: var(--good); }
 .state.tried { color: var(--warn); }
-.name { width: 100%; max-width: 0; }
-.open { display: block; overflow: hidden; width: 100%; padding: 2px 0; border: 0; background: none; text-align: left; text-overflow: ellipsis; cursor: pointer; }
+.name { overflow: hidden; width: 100%; max-width: 0; text-overflow: ellipsis; }
 .progress { color: var(--muted); }
 .number { text-align: right; font-variant-numeric: tabular-nums; }
 .failed { display: grid; gap: 12px; justify-items: start; margin-top: 18px; color: var(--muted); }

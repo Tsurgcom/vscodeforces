@@ -74,13 +74,27 @@ export type ProblemsState = CatalogState & LibraryState & { type: 'state' };
 export type ProblemsMessage =
   | { type: 'ready' }
   | { type: 'open'; id: string }
-  | { type: 'save'; id: string }
-  | { type: 'dismiss'; id: string }
-  | { type: 'remove'; id: string }
+  | { type: 'save'; ids: string[] }
+  | { type: 'dismiss'; ids: string[] }
+  | { type: 'remove'; ids: string[] }
   | { type: 'pick-level' }
   | { type: 'shuffle' }
   /** The tags that the list is filtered by. */
   | { type: 'tags'; tags: string[] };
+
+/** What the context menu of problems is about. The rest decides which actions there are. */
+export interface PickedProblems {
+  problems: string[];
+  several: boolean;
+  /** Some have no solution yet. */
+  startable: boolean;
+  /** Some have one. */
+  removable: boolean;
+  /** All are saved. */
+  saved: boolean;
+  /** All are there because of something that can be dismissed. */
+  dismissable: boolean;
+}
 
 /** Adds a tag to the filters of the list, or takes it out. */
 export interface FilterChange {
@@ -137,6 +151,7 @@ export interface ContestRow {
   tries: number;
   /** There is a solution file. */
   started: boolean;
+  saved: boolean;
 }
 
 export interface ContestState {
@@ -153,5 +168,6 @@ export interface ContestState {
 export type ContestMessage =
   | { type: 'ready' }
   | { type: 'open'; id: string }
+  | { type: 'remove'; ids: string[] }
   | { type: 'browse' }
   | { type: 'reload' };

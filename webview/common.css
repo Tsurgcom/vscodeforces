@@ -122,6 +122,13 @@ select {
 }
 .link:hover { text-decoration: underline; }
 
+/* Rows that can be selected, in the colours of VS Code's own lists. */
+.selected { outline: 1px solid var(--vscode-contrastActiveBorder, transparent); outline-offset: -1px; background: var(--vscode-list-inactiveSelectionBackground); color: var(--vscode-list-inactiveSelectionForeground); }
+.list:focus .selected { background: var(--vscode-list-activeSelectionBackground); color: var(--vscode-list-activeSelectionForeground); }
+.list:focus .selected :is(.rating, .state, .solved, .tried, .progress) { color: inherit; }
+/* While a context menu is open, the row that it is about. */
+:is(.list:focus, .vscode-context-menu-visible .list) .current { outline: 1px solid var(--vscode-list-focusOutline, var(--vscode-focusBorder)); outline-offset: -1px; }
+
 @media (prefers-reduced-motion: reduce) {
   * { animation: none !important; transition: none !important; }
 }

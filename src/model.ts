@@ -42,7 +42,23 @@ export interface ImportedProblem {
   tests: { input: string; expected: string }[];
 }
 
-export type Outcome = 'passed' | 'wrong' | 'timeout' | 'crashed' | 'too-much-output' | 'finished' | 'stopped';
+export type Outcome =
+  | 'passed'
+  | 'wrong'
+  | 'timeout'
+  | 'crashed'
+  | 'too-much-output'
+  | 'finished'
+  | 'stopped'
+  // The user's own checker or judge went wrong, which says nothing about the solution.
+  | 'checker-failed'
+  | 'judge-failed';
+
+/** What one side of an interactive test said before the other one spoke. */
+export interface Exchange {
+  from: 'solution' | 'judge';
+  text: string;
+}
 
 export interface TestResult {
   outcome: Outcome;
@@ -53,13 +69,30 @@ export interface TestResult {
   exit?: string;
   /** The answer is a real number, compared with a tolerance. */
   real?: boolean;
+  /** Set when the user's own program decided, and not a comparison with the expected output. */
+  by?: 'checker' | 'judge';
+  /** What that program said. */
+  message?: string;
+  /** How the test went, in our words. */
+  note?: string;
+  transcript?: Exchange[];
 }
 
 export type RunState =
   | { phase: 'idle' }
   | { phase: 'compiling' }
   | { phase: 'compile-error'; output: string }
-  | { phase: 'running' | 'done'; results: Record<string, TestResult>; pending: string[]; warnings?: string };
+  | { phase: 'helper-error'; title: string; output: string; input?: string }
+  | {
+      phase: 'running' | 'done';
+      results: Record<string, TestResult>;
+      pending: string[];
+      warnings?: string;
+      stress?: { passed: number; found?: { seed: number; test: string } };
+    };
+
+/** Whether the solution failed, as far as the test can tell. */
+export const isRejected = ({ outcome }: TestResult) => ['wrong', 'timeout', 'crashed', 'too-much-output'].includes(outcome);
 
 export interface SubmissionState {
   problemId: string;

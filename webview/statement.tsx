@@ -121,14 +121,17 @@ function showResult(sample: Sample, result: TestResult | undefined) {
   const expected = state!.problem.tests.find(test => sameInput(test.input, sample.input))?.expected ?? '';
   const output = result.stdout.slice(0, 20_000);
   const pre = element('pre');
-  if (!output.trim()) pre.append(result.stderr.trim().slice(0, 4000) || '(nothing printed)');
+  // What the checker or judge objects to need not be where the output differs.
+  pre.style.whiteSpace = result.by ? 'pre-wrap' : '';
+  if (result.by) pre.append([result.note, result.message].filter(Boolean).join('\n').slice(0, 4000) || result.stderr.trim().slice(0, 4000) || output);
+  else if (!output.trim()) pre.append(result.stderr.trim().slice(0, 4000) || '(nothing printed)');
   else {
     for (const line of markOutput(expected, output, result.real)) {
       pre.append(element('div', 'line', ...line.map(piece => (piece.wrong ? element('mark', '', piece.text) : piece.text)), '\u200b'));
     }
   }
-  const label = result.exit ? `Your output (${result.exit})` : 'Your output';
-  sample.element.append(element('div', 'pane yours', element('div', 'pane-label', label, copyButton(result.stdout, copy)), pre));
+  const label = result.by ? (result.by === 'judge' ? 'Judge' : 'Checker') : result.exit ? `Your output (${result.exit})` : 'Your output';
+  sample.element.append(element('div', 'pane yours', element('div', 'pane-label', label, ...(result.by ? [] : [copyButton(result.stdout, copy)])), pre));
 }
 
 const sameInput = (a: string, b: string) => a.trim().replace(/\s+/g, ' ') === b.trim().replace(/\s+/g, ' ');

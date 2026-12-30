@@ -1,14 +1,12 @@
 import { mkdir, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises';
 import { dirname, isAbsolute, join, relative, sep } from 'node:path';
+import { type Role, parseHelper, stem } from './helpers';
 import { type ImportedProblem, type Problem, type ProblemRef, type TestCase, problemId, slugify } from './model';
 
 export const FOLDER = '.codeforces';
 
 let counter = 0;
 export const newTestId = () => `${Date.now().toString(36)}${(counter++).toString(36)}`;
-
-/** `2301/C.cpp` and `2301/C.md` belong to the same problem. */
-const stem = (path: string) => path.replace(/\.[^./\\]*$/, '');
 
 /**
  * Problems, tests and statements, kept in `.codeforces/` so they travel with
@@ -78,8 +76,16 @@ export class Store {
 
   /** A file name no other problem uses. Patterns such as `${index}` give many problems the same one. */
   freeSource(source: string, id: string): string {
-    const taken = (path: string) =>
-      this.all().some(other => other.id !== id && other.source && stem(other.source).toLowerCase() === stem(path).toLowerCase());
+    // `C.gen.cpp` is spoken for as well when another problem has `C.cpp`, and the other way round.
+    const names = (path: string) => [stem(path).toLowerCase(), parseHelper(path)?.stem.toLowerCase()];
+    const taken = (path: string) => {
+      const [own, helped] = names(path);
+      return this.all().some(other => {
+        if (other.id === id || !other.source) return false;
+        const [theirs, theirHelped] = names(other.source);
+        return theirs === own || theirs === helped || theirHelped === own;
+      });
+    };
     return taken(source) ? source.replace(/(\.[^./]*)$/, `-${id}$1`) : source;
   }
 
@@ -108,10 +114,19 @@ export class Store {
     return this.all().filter(problem => problem.contestId === contestId);
   }
 
-  /** The problem a file belongs to: its solution in any language, or its notes. */
+  /** The problem a file belongs to: its solution in any language, its notes, or a helper such as a generator. */
   findByFile(file: string): Problem | undefined {
     const path = this.relative(file);
-    return path === undefined ? undefined : this.all().find(problem => problem.source && stem(problem.source) === stem(path));
+    if (path === undefined) return undefined;
+    const named = (name: string | undefined) => this.all().find(problem => problem.source && stem(problem.source) === name);
+    return named(stem(path)) ?? named(parseHelper(path)?.stem);
+  }
+
+  /** What a file does for its problem, unless it is the solution itself or its notes. */
+  roleOf(file: string): Role | undefined {
+    const path = this.relative(file);
+    const source = path && this.findByFile(file)?.source;
+    return source && stem(source) !== stem(path) ? parseHelper(path)?.role : undefined;
   }
 
   /** The path inside the folder with forward slashes, or nothing for files elsewhere. */

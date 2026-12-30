@@ -63,7 +63,8 @@ main()
   rust: {
     name: 'Rust',
     extension: '.rs',
-    compile: ['rustc', '--edition', '2021', '-O', '-o', '${out}', '${file}'],
+    // Named, because it would refuse the name of a file such as C.gen.rs.
+    compile: ['rustc', '--crate-name', 'main', '--edition', '2021', '-O', '-o', '${out}', '${file}'],
     run: ['${out}'],
     submitAs: ['Rust.*2021', 'Rust'],
     template: `use std::io::{self, Read};

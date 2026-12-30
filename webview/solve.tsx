@@ -2,7 +2,7 @@ import { render } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { markOutput, tokens } from '../src/checker';
 import type { PageLoad, SolveMessage, SolveState } from '../src/messages';
-import type { SubmissionState, TestCase, TestResult } from '../src/model';
+import type { Exchange, SubmissionState, TestCase, TestResult } from '../src/model';
 import { Button, Icon, IconButton, OUTCOMES, Rating, isFailure, seconds, vscode } from './shared';
 import './solve.css';
 
@@ -69,10 +69,17 @@ function App({ state }: { state: SolveState }) {
       )}
       {state.submission && <Submission submission={state.submission} />}
       {state.page && <Page page={state.page} />}
-      {problem.interactive && (
+      {problem.interactive && !state.judged && (
         <div class="notice">
           <Icon name="info" />
-          <p>Interactive problem. Local tests send all input at once, so a correct solution can fail.</p>
+          <p>
+            Interactive problem. Without a judge, tests send all input at once, so a correct solution can fail.{' '}
+            {problem.source && (
+              <button class="link" onClick={() => command('createJudge')}>
+                Create judge
+              </button>
+            )}
+          </p>
         </div>
       )}
       {run.phase === 'compile-error' && (
@@ -81,6 +88,17 @@ function App({ state }: { state: SolveState }) {
           <pre class="wrap" style={{ marginTop: '6px' }}>
             {run.output}
           </pre>
+        </section>
+      )}
+      {run.phase === 'helper-error' && (
+        <section class="compiler error">
+          <strong>{run.title}</strong>
+          {run.output && (
+            <pre class="wrap" style={{ marginTop: '6px' }}>
+              {run.output.slice(0, LONG_OUTPUT)}
+            </pre>
+          )}
+          {run.input && <Block label="Input" text={run.input} />}
         </section>
       )}
       {(problem.source || problem.tests.length > 0) && <Tests state={state} tests={problem.tests} />}
@@ -186,8 +204,15 @@ function Tests({ state, tests }: { state: SolveState; tests: TestCase[] }) {
   const judged = passed + failed;
   const summary = () => {
     if (run.phase === 'compiling') return 'Compiling…';
+    if ('stress' in run && run.stress) {
+      const { passed, found } = run.stress;
+      if (found && results[found.test]) return `Random test ${found.seed} failed`;
+      if (!found) return `${passed.toLocaleString('en')} random test${passed === 1 ? '' : 's'} passed${run.phase === 'running' ? '…' : ''}`;
+    }
     if (run.phase === 'running') return `Running ${tests.length - run.pending.length + (run.pending.length ? 1 : 0)} of ${tests.length}…`;
     if (finished.some(test => results[test.id].outcome === 'stopped')) return 'Stopped';
+    const broken = finished.find(test => ['checker-failed', 'judge-failed'].includes(results[test.id].outcome));
+    if (broken) return OUTCOMES[results[broken.id].outcome];
     if (judged === 1 && tests.length === 1) return passed ? 'Passed' : 'Failed';
     if (judged) return passed === tests.length ? `All ${passed} passed` : `${passed} of ${judged} passed${judged < tests.length ? `, ${tests.length - judged} not run` : ''}`;
     if (finished.length) return 'Finished';
@@ -223,6 +248,7 @@ function Tests({ state, tests }: { state: SolveState; tests: TestCase[] }) {
           result={results[test.id]}
           pending={run.phase === 'running' && run.pending.includes(test.id)}
           limit={state.problem?.timeLimitMs}
+          found={run.phase === 'done' && run.stress?.found?.test === test.id}
         />
       ))}
     </section>
@@ -236,12 +262,14 @@ interface TestProps {
   result?: TestResult;
   pending: boolean;
   limit?: number;
+  /** A stress test has just ended with it. */
+  found: boolean;
 }
 
 /** What makes one result differ from the next. Every update brings new copies of the same ones. */
 const signature = (result?: TestResult) => result && JSON.stringify([result.outcome, result.ms, result.stdout.length, result.exit]);
 
-function Test({ problem, test, name, result, pending, limit }: TestProps) {
+function Test({ problem, test, name, result, pending, limit, found }: TestProps) {
   const failed = isFailure(result);
   const latest = signature(result);
   const remembered = folds()[test.id];
@@ -264,6 +292,10 @@ function Test({ problem, test, name, result, pending, limit }: TestProps) {
     element.current!.scrollIntoView({ block: 'nearest' });
     element.current!.querySelector('textarea')?.focus();
   }, []);
+
+  useEffect(() => {
+    if (found) element.current!.scrollIntoView({ block: 'nearest' });
+  }, [found]);
 
   const icon = pending ? 'loading' : !result ? 'circle-large-outline' : failed ? 'error' : result.outcome === 'passed' ? 'pass-filled' : 'circle-large-filled';
   return (
@@ -340,12 +372,15 @@ function TestBody({ problem, test, result }: { problem: string; test: TestCase; 
 function Output({ test, result }: { test: TestCase; result: TestResult }) {
   const clipped = result.stdout.length > LONG_OUTPUT;
   const text = clipped ? result.stdout.slice(0, LONG_OUTPUT) : result.stdout;
+  const talked = Boolean(result.transcript?.length);
   return (
     <>
-      <div class="field">
+      {(result.note || result.message) && <Block label={result.by === 'judge' ? 'Judge' : 'Checker'} note={result.note} text={result.message} />}
+      {talked && <Transcript entries={result.transcript!} exit={result.exit} />}
+      {!talked && <div class="field">
         <div class="field-label">
           <span>Your output{result.exit ? ` (${result.exit})` : ''}</span>
-          {result.outcome === 'wrong' && (
+          {result.outcome === 'wrong' && !result.by && (
             <>
               <IconButton icon="check" label="Accept this output as the expected one" onClick={() => send({ type: 'accept-output', id: test.id })} />
               <IconButton icon="diff" label="Compare side by side" onClick={() => send({ type: 'diff', id: test.id })} />
@@ -355,7 +390,7 @@ function Output({ test, result }: { test: TestCase; result: TestResult }) {
         <pre>
           {!text.trim()
             ? '(nothing printed)'
-            : result.outcome === 'wrong'
+            : result.outcome === 'wrong' && !result.by
               ? markOutput(test.expected, text, result.real).map((line, i) => (
                   <>
                     {i > 0 && '\n'}
@@ -365,8 +400,8 @@ function Output({ test, result }: { test: TestCase; result: TestResult }) {
               : text.trimEnd()}
           {clipped && '\n…'}
         </pre>
-        {result.outcome === 'wrong' && !clipped && <Missing count={tokens(test.expected).length - tokens(text).length} />}
-      </div>
+        {result.outcome === 'wrong' && !result.by && !clipped && <Missing count={tokens(test.expected).length - tokens(text).length} />}
+      </div>}
       {result.stderr.trim() && (
         <div class="field">
           <div class="field-label">
@@ -376,6 +411,42 @@ function Output({ test, result }: { test: TestCase; result: TestResult }) {
         </div>
       )}
     </>
+  );
+}
+
+const Block = ({ label, note, text }: { label: string; note?: string; text?: string }) => (
+  <div class="field">
+    <div class="field-label">
+      <span>{label}</span>
+    </div>
+    {note && <p class="note">{note}</p>}
+    {text && <pre class="wrap">{text.slice(0, LONG_OUTPUT).trimEnd()}</pre>}
+  </div>
+);
+
+/** Who said what in an interactive test. */
+function Transcript({ entries, exit }: { entries: Exchange[]; exit?: string }) {
+  const lines = entries.flatMap(({ from, text }) =>
+    text
+      .replace(/\n$/, '')
+      .split('\n')
+      .map((line, i) => ({ line, speaker: i ? '' : from === 'judge' ? 'Judge' : 'You' })),
+  );
+  return (
+    <div class="field">
+      <div class="field-label">
+        <span>Exchange{exit ? ` (${exit})` : ''}</span>
+      </div>
+      <pre class="transcript">
+        {lines.slice(0, 2000).map(({ line, speaker }) => (
+          <div>
+            <span>{speaker}</span>
+            {line}
+          </div>
+        ))}
+        {lines.length > 2000 && '…'}
+      </pre>
+    </div>
   );
 }
 

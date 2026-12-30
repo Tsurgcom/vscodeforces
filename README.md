@@ -6,6 +6,8 @@ Browse, solve, test and submit Codeforces problems without leaving VS Code.
 - **Suggestions** come from your own history: the next problem from each round you took part in, topics you have solved less than usual at your rating, and something harder. Hover one to see why it is there. They change daily; the icons beside the heading set the rating or pick others.
 - **Statements** open next to your code and follow the file you are editing. All limits are gathered at the top; hover a variable to see its own, or a footnote mark to read the note. Hover a sample line to see which output belongs to it. After a run, verdicts and wrong output appear right in the samples.
 - **Tests**: samples arrive on their own. Add your own, run everything with `Ctrl+Alt+T`, and see exactly which values differ.
+- **Stress Test**, in the `…` menu of the Solve view, runs random tests until your solution fails one, and adds that one to your tests. You write two small programs beside your solution: a generator, `C.gen.py`, and a slow solution that is sure to be right, `C.brute.py`.
+- **Checkers and judges**: for problems with several right answers, **Create Checker** makes the program that decides. For interactive ones, **Create Judge** makes the program your solution talks to, and each test shows who said what.
 - **Contests**: live and upcoming rounds with countdowns. Load a whole round at once and switch between its problems with one press.
 - **Submit** with `Ctrl+Alt+S`. It happens in the background, and the verdict appears beside your tests. If your tests fail, you are asked first.
 - **Notes** are Markdown files next to your solutions: `2301/C.md` beside `2301/C.cpp`. Edit them in the Solve view or as files.
@@ -68,9 +70,12 @@ Ruby, for example:
 
 ## Good to know
 
-- Output is compared token by token: spacing is ignored, `YES`/`NO` may be in any case, and decimals may differ by 1e-6. If a problem accepts several answers, a correct one can show as wrong.
+- Output is compared token by token: spacing is ignored, `YES`/`NO` may be in any case, and decimals may differ by 1e-6. If a problem accepts several answers, a correct one can show as wrong until you write a checker.
 - Times are measured on your machine, which is not the Codeforces judge. Memory is not measured.
-- Interactive problems open and submit normally, but tests feed the whole input at once.
+- Without a judge, tests of interactive problems feed the whole input at once.
+- Generators, slow solutions, checkers and judges are named after the solution (`C.gen`, `C.brute`, `C.checker`, `C.judge`) and may be in any configured language.
+- A generator gets the number of the test, from 1 up, as its argument. Use it as the random seed, so a failing test can be made again.
+- Checkers and judges work as with testlib. The arguments are the paths of the input, the output and the answer; exit code 0 accepts, 1 or 2 rejects, 3 means that it failed itself. For `testlib.h`, put the header beside your solution. The number a judge hides goes in the input of the test.
 - Tests and statements live in `.codeforces/` in your solutions folder. Statements belong to Codeforces and the authors, so think before publishing that folder.
 
 ## Privacy and security

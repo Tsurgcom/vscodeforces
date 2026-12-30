@@ -181,6 +181,41 @@
         "command": "codeforces.changeFolder",
         "title": "Change Solutions Folder…",
         "category": "Codeforces"
+      },
+      {
+        "command": "codeforces.stressTest",
+        "title": "Stress Test",
+        "category": "Codeforces"
+      },
+      {
+        "command": "codeforces.createChecker",
+        "title": "Create Checker",
+        "category": "Codeforces"
+      },
+      {
+        "command": "codeforces.openChecker",
+        "title": "Open Checker",
+        "category": "Codeforces"
+      },
+      {
+        "command": "codeforces.createJudge",
+        "title": "Create Judge",
+        "category": "Codeforces"
+      },
+      {
+        "command": "codeforces.openJudge",
+        "title": "Open Judge",
+        "category": "Codeforces"
+      },
+      {
+        "command": "codeforces.openGenerator",
+        "title": "Open Generator",
+        "category": "Codeforces"
+      },
+      {
+        "command": "codeforces.openBrute",
+        "title": "Open Slow Solution",
+        "category": "Codeforces"
       }
     ],
     "menus": {
@@ -239,6 +274,41 @@
           "command": "codeforces.changeFolder",
           "when": "view == codeforces.problems",
           "group": "2_setup@2"
+        },
+        {
+          "command": "codeforces.stressTest",
+          "when": "view == codeforces.solve && codeforces.started",
+          "group": "1_test@1"
+        },
+        {
+          "command": "codeforces.createChecker",
+          "when": "view == codeforces.solve && codeforces.started && !codeforces.interactive && !codeforces.hasJudge && !codeforces.hasChecker",
+          "group": "1_test@2"
+        },
+        {
+          "command": "codeforces.openChecker",
+          "when": "view == codeforces.solve && codeforces.started && !codeforces.hasJudge && codeforces.hasChecker",
+          "group": "1_test@3"
+        },
+        {
+          "command": "codeforces.createJudge",
+          "when": "view == codeforces.solve && codeforces.started && codeforces.interactive && !codeforces.hasJudge",
+          "group": "1_test@4"
+        },
+        {
+          "command": "codeforces.openJudge",
+          "when": "view == codeforces.solve && codeforces.started && codeforces.hasJudge",
+          "group": "1_test@5"
+        },
+        {
+          "command": "codeforces.openGenerator",
+          "when": "view == codeforces.solve && codeforces.started && codeforces.hasGen",
+          "group": "1_test@6"
+        },
+        {
+          "command": "codeforces.openBrute",
+          "when": "view == codeforces.solve && codeforces.started && codeforces.hasBrute",
+          "group": "1_test@7"
         }
       ],
       "view/item/context": [
@@ -346,6 +416,34 @@
         {
           "command": "codeforces.importRound",
           "when": "false"
+        },
+        {
+          "command": "codeforces.stressTest",
+          "when": "codeforces.started"
+        },
+        {
+          "command": "codeforces.createChecker",
+          "when": "codeforces.started && !codeforces.interactive && !codeforces.hasJudge && !codeforces.hasChecker"
+        },
+        {
+          "command": "codeforces.openChecker",
+          "when": "codeforces.started && !codeforces.hasJudge && codeforces.hasChecker"
+        },
+        {
+          "command": "codeforces.createJudge",
+          "when": "codeforces.started && codeforces.interactive && !codeforces.hasJudge"
+        },
+        {
+          "command": "codeforces.openJudge",
+          "when": "codeforces.started && codeforces.hasJudge"
+        },
+        {
+          "command": "codeforces.openGenerator",
+          "when": "codeforces.started && codeforces.hasGen"
+        },
+        {
+          "command": "codeforces.openBrute",
+          "when": "codeforces.started && codeforces.hasBrute"
         }
       ]
     },

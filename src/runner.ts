@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process';
+import { type ChildProcess, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdir, mkdtemp, open, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { availableParallelism, tmpdir } from 'node:os';
@@ -13,7 +13,7 @@ const COMPILE_TIMEOUT = 60_000;
 /** Two parallel runs at most, so tests do not slow each other into a false time limit. */
 const PARALLEL = availableParallelism() >= 4 ? 2 : 1;
 
-interface Finished {
+export interface Finished {
   code: number | null;
   signal: string | null;
   stdout: string;
@@ -48,7 +48,7 @@ export async function exec(command: string[], options: ExecOptions): Promise<Fin
   }
 }
 
-function run(command: string[], options: ExecOptions, stdin: number): Promise<Finished> {
+function run(command: string[], options: ExecOptions, stdin: number | 'pipe', onStart?: (child: ChildProcess) => void): Promise<Finished> {
   return new Promise((resolve, reject) => {
     const posix = process.platform !== 'win32';
     const started = performance.now();
@@ -92,6 +92,7 @@ function run(command: string[], options: ExecOptions, stdin: number): Promise<Fi
     if (options.signal?.aborted) abort();
     child.stdout!.on('data', collect(out));
     child.stderr!.on('data', collect(err));
+    onStart?.(child);
     child.on('error', (error: NodeJS.ErrnoException) => {
       cleanup();
       reject(error.code === 'ENOENT' ? notInstalled(command[0]) : error);
@@ -206,6 +207,23 @@ const withBigStack = (command: string[]) =>
     ? command
     : ['/bin/sh', '-c', 'ulimit -s 262144 2>/dev/null || ulimit -s "$(ulimit -H -s)" 2>/dev/null; exec "$@"', 'sh', ...command];
 
+/** The shell that starts a program reports a missing one with this exit code. */
+async function orMissing(command: string[], running: Promise<Finished>): Promise<Finished> {
+  const result = await running;
+  if (result.code === 127 && !(await isInstalled(command[0]))) throw notInstalled(command[0]);
+  return result;
+}
+
+/** Runs a program the way solutions run. */
+export const execute = (command: string[], options: ExecOptions) => orMissing(command, exec(withBigStack(command), options));
+
+/** The same for a program that gets its input piece by piece, from what `onStart` connects it to. */
+export const converse = (command: string[], options: Omit<ExecOptions, 'input'>, onStart: (child: ChildProcess) => void) =>
+  orMissing(command, run(withBigStack(command), options, 'pipe', onStart));
+
+/** Slow solutions may run past the limit: "1.3 s of 1 s" says more than "too slow". */
+export const killAfter = (timeLimitMs: number) => timeLimitMs * 2 + 500;
+
 export async function runTest(
   command: string[],
   test: Pick<TestCase, 'input' | 'expected'>,
@@ -213,11 +231,9 @@ export async function runTest(
   timeLimitMs: number,
   signal?: AbortSignal,
   real = false,
+  check?: (output: string) => Promise<Partial<TestResult> & Pick<TestResult, 'outcome'>>,
 ): Promise<TestResult> {
-  // Let slow solutions run past the limit: "1.3 s of 1 s" says more than "too slow".
-  const result = await exec(withBigStack(command), { cwd, input: test.input, timeoutMs: timeLimitMs * 2 + 500, signal });
-  // The shell that starts it reports a missing program this way.
-  if (result.code === 127 && !(await isInstalled(command[0]))) throw notInstalled(command[0]);
+  const result = await execute(command, { cwd, input: test.input, timeoutMs: killAfter(timeLimitMs), signal });
   const base = { ms: result.ms, stdout: result.stdout, stderr: result.stderr };
   if (result.ended === 'aborted') return { ...base, outcome: 'stopped' };
   if (result.ended === 'overflow') return { ...base, outcome: 'too-much-output' };
@@ -226,6 +242,7 @@ export async function runTest(
     return { ...base, outcome: 'crashed', exit: result.signal ?? `exit code ${result.code}` };
   }
   if (result.ms > timeLimitMs) return { ...base, outcome: 'timeout' };
+  if (check) return { ...base, ...(await check(result.stdout)) };
   if (!test.expected.trim()) return { ...base, outcome: 'finished' };
   return { ...base, real, outcome: sameOutput(test.expected, result.stdout, real) ? 'passed' : 'wrong' };
 }

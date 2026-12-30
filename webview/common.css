@@ -131,11 +131,11 @@ button, input, textarea, select { font: inherit; color: inherit; }
 .title { width: fit-content; margin: 0; font-size: 1.75em; font-weight: 600; line-height: 1.25; text-wrap: balance; overflow-wrap: anywhere; }
 .title-end { white-space: nowrap; }
 .title-tools { margin-left: 0.15em; }
-.title .icon-button { width: 1.15em; height: 1.25em; font-size: inherit; vertical-align: top; }
-.title .star-button .codicon { font-size: 1em; }
+.title .icon-button { width: 1em; height: 1.25em; font-size: inherit; vertical-align: top; }
+.title .star-button .codicon { font-size: 0.85em; }
 .title .page-link { opacity: 0.7; }
 .title .page-link:hover { background: none; opacity: 1; }
-.title .page-link .codicon { font-size: 0.8em; }
+.title .page-link .codicon { font-size: 0.68em; }
 @media (hover: hover) {
   .title:not(:hover) .icon-button:not([aria-pressed='true'], :focus-visible) { opacity: 0; }
 }

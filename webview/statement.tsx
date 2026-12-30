@@ -45,7 +45,7 @@ function Bar({ state }: { state: StatementState }) {
   );
 }
 
-function Heading({ state, limits }: { state: StatementState; limits: Article['limits'] }) {
+function Heading({ state, limits, files }: { state: StatementState; limits: Article['limits']; files: Article['files'] }) {
   const { problem, status } = state;
   return (
     <>
@@ -66,6 +66,8 @@ function Heading({ state, limits }: { state: StatementState; limits: Article['li
         )}
         {problem.timeLimitMs && <Row name="Time limit">{inSeconds(problem.timeLimitMs)}</Row>}
         {problem.memoryLimitMb && <Row name="Memory limit">{problem.memoryLimitMb} MB</Row>}
+        {files.input && <Row name="Input file">{files.input}</Row>}
+        {files.output && <Row name="Output file">{files.output}</Row>}
         {limits.length > 0 && (
           <Row name="Input limits">
             {limits.map(limit => (
@@ -159,7 +161,7 @@ function update(next: StatementState) {
     }
   }
   const [heading, body, footer] = page.children;
-  render(<Heading state={next} limits={article?.limits ?? []} />, heading);
+  render(<Heading state={next} limits={article?.limits ?? []} files={article?.files ?? {}} />, heading);
   if (!article) render(<Missing page={next.page} />, body);
   render(
     <>

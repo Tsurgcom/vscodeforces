@@ -1,6 +1,11 @@
 import { type Api, type ApiSubmission, describeVerdict } from './api';
 import type { Problem, SubmissionState } from './model';
 
+/** Nobody waits longer than this for the API before submitting. */
+const BASELINE_MS = 10_000;
+/** Longer than any round of asking takes, so the computer was asleep. */
+const ASLEEP_MS = 5 * 60_000;
+
 /** Follows submissions from before Submit is pressed to their final verdict, one for each problem. */
 export class SubmissionTracker {
   private readonly following = new Map<string, AbortController>();
@@ -16,7 +21,8 @@ export class SubmissionTracker {
 
   /** Id of the newest submission so far; anything above it is the new one. */
   async baseline(handle: string): Promise<number> {
-    return (await this.api.submissions(handle, 1))[0]?.id ?? 0;
+    const late = new Promise<never>((_, reject) => setTimeout(() => reject(new Error('Codeforces took too long to answer.')), BASELINE_MS).unref());
+    return (await Promise.race([this.api.submissions(handle, 1), late]))[0]?.id ?? 0;
   }
 
   /** Whether something newer than the baseline has been submitted for a problem. */
@@ -40,7 +46,14 @@ export class SubmissionTracker {
         : { problemId: problem.id, phase: 'waiting', text: 'Press Submit on the Codeforces page', detail },
     );
 
-    while (!signal.aborted && Date.now() < deadline) {
+    let last = started;
+    const isLate = () => {
+      const now = Date.now();
+      if (now - last > ASLEEP_MS) deadline += now - last;
+      last = now;
+      return now >= deadline;
+    };
+    while (!signal.aborted && !isLate()) {
       // Ask less often when nothing has been sent for a while.
       const idle = !seen && Date.now() - started > 100 * this.pollMs;
       await new Promise(resolve => setTimeout(resolve, idle ? 5 * this.pollMs : this.pollMs));

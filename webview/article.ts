@@ -15,6 +15,8 @@ export interface Article {
   body: HTMLElement;
   limits: Limit[];
   samples: Sample[];
+  /** Files to read and write, for problems that do not use the standard streams. */
+  files: { input?: string; output?: string };
 }
 
 export function element<K extends keyof HTMLElementTagNameMap>(tag: K, className = '', ...children: (Node | string)[]) {
@@ -203,9 +205,15 @@ export function limitElement({ tex, total }: Limit): HTMLElement {
   return node;
 }
 
+function fileOf(body: HTMLElement, side: 'input' | 'output'): string | undefined {
+  const name = body.querySelector(`.header .${side}-file`)?.lastChild?.textContent?.trim();
+  return name && !/^(standard\s|стандартный\s|std(in|out)$)/i.test(name) ? name : undefined;
+}
+
 export function buildArticle(html: string, copy: (text: string) => void): Article {
   const body = element('div', 'text');
   body.innerHTML = DOMPurify.sanitize(html, { FORBID_TAGS: ['style', 'form', 'input', 'button', 'iframe'] });
+  const files = { input: fileOf(body, 'input'), output: fileOf(body, 'output') };
   body.querySelector('.header')?.remove();
   const samples = rebuildSamples(body, copy);
   renderMath(body);
@@ -213,5 +221,5 @@ export function buildArticle(html: string, copy: (text: string) => void): Articl
   gluePunctuation(body);
   linkFootnotes(body);
   linkVariables(body, limits);
-  return { body, limits, samples };
+  return { body, limits, samples, files };
 }

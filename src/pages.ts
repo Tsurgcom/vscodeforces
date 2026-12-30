@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import * as vscode from 'vscode';
 import { UNREACHABLE } from './api';
-import { type Account, arrive, HOME, PageError, type PageForm, type PageState, isFormAt, leave, send, SETTLE_MS, signInUrl } from './session';
+import { type Account, arrive, HOME, PageError, type PageForm, type PageState, isFormAt, leave, orFailure, send, SETTLE_MS, signInUrl } from './session';
 import { readFailedTest } from './failed';
 import type { JudgedTest } from './protocol';
 import { type Tab, TabClosed, TabError, Tabs } from './tab';
@@ -62,6 +62,7 @@ export class Pages implements vscode.Disposable {
       let shown = false;
       while (Date.now() < deadline) {
         const state = await page.state();
+        if (state?.cut) throw new PageError('The page did not load completely. Try again.');
         if (state?.problems.length) return { ...state, shown };
         if (state?.ready) {
           readySince ??= Date.now();
@@ -192,7 +193,7 @@ export class Pages implements vscode.Disposable {
             checkedAccount = true;
             await page.go(signInUrl(url));
           } else {
-            throw new PageError('Codeforces shows no submit form for this problem.');
+            throw new PageError(orFailure(state, 'Codeforces shows no submit form for this problem.'));
           }
         }
       } else {
@@ -211,10 +212,11 @@ export class Pages implements vscode.Disposable {
 }
 
 /** Why a page has no problem to show. */
-export function explain({ path, signedOut }: PageState): string {
+export function explain(state: PageState): string {
+  const { path, signedOut } = state;
   if (path.startsWith('/enter')) return 'You need to sign in to Codeforces to see this.';
   const reason = 'Codeforces showed no problem here. It may not exist, or the round may not have started.';
-  return signedOut ? `${reason} Some problems also need you to sign in.` : reason;
+  return orFailure(state, signedOut ? `${reason} Some problems also need you to sign in.` : reason);
 }
 
 /** Turns trouble with the tab into words for the user. */

@@ -163,3 +163,27 @@ test('removing an account signs it out, and nobody else', async () => {
   stuck.run = async <T>() => true as T;
   assert.equal(await leave(stuck, 'me', 1), false);
 });
+
+test('says so when Codeforces is down', async () => {
+  const site = new Site('me', 'right', '/');
+  site.path = '/';
+  site.go = async () => {};
+  const { state } = site;
+  site.state = async () => ({ ...(await state.call(site)), handle: undefined, signedOut: false, failure: 502 });
+  await assert.rejects(go(site, account('right').me), /Codeforces answered with an error \(502\)/);
+});
+
+test('an error page after sending says nothing, and that at once', async () => {
+  const site = new Site('me');
+  const { state, run } = site;
+  let failure: number | undefined;
+  site.state = async () => ({ ...(await state.call(site)), ...(failure && { failure, hasForm: false }) });
+  site.run = async <T>(expression: string) => {
+    if (expression.includes('press')) failure = 502;
+    return run.call(site, expression) as Promise<T>;
+  };
+  site.after = 'form';
+  const started = Date.now();
+  assert.equal(await send(site, form, 1), undefined);
+  assert.ok(Date.now() - started < 5000);
+});

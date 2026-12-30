@@ -25,6 +25,8 @@ export function read(): PageState {
     ready,
     loaded: here && readyState === 'complete',
     offline,
+    failure: ready ? failure() : undefined,
+    cut: ready && isCut(),
     checking,
     path: location.pathname,
     handle: ready ? signedInHandle() : undefined,
@@ -37,6 +39,17 @@ export function read(): PageState {
     unproven: ready && [...document.querySelectorAll<HTMLInputElement>('form [name="cf-turnstile-response"]')].some(field => !field.value),
     submissionId: ready ? newestSubmission() : undefined,
   };
+}
+
+function failure(): number | undefined {
+  const status = (performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined)?.responseStatus ?? 0;
+  return status >= 400 ? status : undefined;
+}
+
+/** Whether the page ends inside a problem. A whole one has more to show below. */
+function isCut(): boolean {
+  const last = [...document.querySelectorAll('.problemindexholder')].at(-1);
+  return last !== undefined && last.contains([...document.querySelectorAll('*')].at(-1)!);
 }
 
 function problems(): ImportedProblem[] {
@@ -127,7 +140,12 @@ function formError(): string | undefined {
 }
 
 function newestSubmission(): number | undefined {
-  const row = document.querySelector('tr[data-submission-id]');
+  const me = signedInHandle()?.toLowerCase();
+  // The list may hold submissions of others, if Codeforces leads somewhere unexpected.
+  const row = [...document.querySelectorAll('tr[data-submission-id]')].find(row => {
+    const authors = [...row.querySelectorAll('a[href*="/profile/"]')].map(link => link.getAttribute('href')!.split('/profile/')[1].toLowerCase());
+    return !authors.length || !me || authors.includes(me);
+  });
   return row ? Number(row.getAttribute('data-submission-id')) || undefined : undefined;
 }
 

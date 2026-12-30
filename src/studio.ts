@@ -3,7 +3,7 @@ import { basename, dirname, isAbsolute, join } from 'node:path';
 import * as vscode from 'vscode';
 import { Accounts } from './accounts';
 import { Api, type ApiContest, type RoundProblem, type ApiSubmission, failedTest } from './api';
-import { merge } from './bundle';
+import { filesOf, merge } from './bundle';
 import { Catalog } from './catalog';
 import { ContestPages } from './contestPages';
 import { ContestTree, contestIdOf, duration, isOver } from './contests';
@@ -59,6 +59,18 @@ const DEFAULT_TIME_LIMIT = 2000;
 const OUTPUT_SCHEME = 'codeforces-output';
 /** Someone who has done nothing in VS Code for this long is not in the middle of something. */
 const IDLE_MS = 10 * 60_000;
+
+/** Submissions without a verdict yet, so that a restart does not lose it. */
+const JUDGING = 'codeforces.judging';
+/** After this long, a verdict is no news. */
+const NEWS_MS = 3600_000;
+
+interface Judging {
+  handle: string;
+  /** The submission is newer than this one. */
+  baseline: number;
+  at: number;
+}
 
 const setContext = (key: string, value: unknown) =>
   void vscode.commands.executeCommand('setContext', `codeforces.${key}`, value);
@@ -372,6 +384,7 @@ export class Studio implements vscode.Disposable {
     void this.guard(() => this.starter.check());
     this.showAccount();
     this.onEditor(vscode.window.activeTextEditor);
+    this.followAgain();
     this.started = true;
   }
 
@@ -1249,7 +1262,9 @@ export class Studio implements vscode.Disposable {
     const file = problem && store?.sourcePath(problem);
     if (!problem || !file) throw new Error('Open a problem first.');
     await this.saveOpen(file);
-    return { problem, file, language: this.languageFor(file) };
+    const language = this.languageFor(file);
+    await this.saveIncluded(file, language);
+    return { problem, file, language };
   }
 
   /** Saves a file that is about to run, if it has changes. */
@@ -1262,6 +1277,18 @@ export class Studio implements vscode.Disposable {
       if (unsaved && !(await unsaved.save())) throw new Error(`Couldn't save ${basename(file)}.`);
     } finally {
       this.saving = undefined;
+    }
+  }
+
+  /** The user's own headers and modules run and get submitted as well. A saved one may turn out to need more of them. */
+  private async saveIncluded(file: string, language: Language) {
+    const saved = new Set<string>();
+    for (;;) {
+      const unsaved = vscode.workspace.textDocuments.filter(({ isDirty, uri }) => isDirty && uri.scheme === 'file').map(({ uri }) => uri.fsPath);
+      const next = unsaved.length && (await filesOf(file, language)).find(path => !saved.has(path) && unsaved.includes(vscode.Uri.file(path).fsPath));
+      if (!next) return;
+      saved.add(next);
+      await this.saveOpen(next);
     }
   }
 
@@ -1296,9 +1323,13 @@ export class Studio implements vscode.Disposable {
     // Results of the other tests only stay if they are about the same code.
     const isSame = code !== '' && this.tested?.id === problem.id && this.tested.code === code && this.judgedBy === helpers.stamp;
     const kept = only && isSame && this.run.phase === 'done' ? this.run.results : {};
-    this.tested = { id: problem.id, code };
+    const tested = (this.tested = { id: problem.id, code });
     this.judgedBy = helpers.stamp;
     const real = asksForReals((await store.statement(problem.id)) ?? '');
+    /** If it was saved meanwhile, there is no telling which code the results are about. */
+    const checkCode = async () => {
+      if ((await this.outgoingCode(file, language)) !== code) tested.code = '';
+    };
     const update = (run: RunState) => {
       if (this.runner !== runner || this.active?.id !== problem.id) return;
       this.run = run;
@@ -1308,6 +1339,7 @@ export class Studio implements vscode.Disposable {
     update({ phase: 'compiling' });
     try {
       const { command, warnings } = await build(language, file, this.buildRoot, runner.signal);
+      await checkCode();
       const solve = await this.solver(problem, command, file, helpers, real, runner.signal);
       if (runner.signal.aborted) return update({ phase: 'idle' });
       const results: Record<string, TestResult> = { ...kept };
@@ -1328,7 +1360,10 @@ export class Studio implements vscode.Disposable {
         pending.delete(test.id);
         publish('running');
       });
+      // A script is read again for every test.
+      if (!language.compile?.length) await checkCode();
       publish('done');
+      void this.noteChanges();
     } catch (error) {
       if (runner.signal.aborted) return update({ phase: 'idle' });
       if (error instanceof CompileError) return update({ phase: 'compile-error', output: error.message });
@@ -1762,21 +1797,28 @@ export class Studio implements vscode.Disposable {
   private async canStandAlone({ id }: Problem, file: string, language: Language, merged: Merged): Promise<boolean> {
     if (this.sending.has(id)) return false;
     this.sending.add(id);
-    const before = this.submissions.get(id);
-    let checking = false;
+    let restore: (() => void) | undefined;
     try {
       return await this.outgoing.check(file, language, merged, () => {
-        checking = true;
-        this.onSubmission({ problemId: id, phase: 'judging', text: 'Checking the code' });
+        restore = this.showMeanwhile({ problemId: id, phase: 'judging', text: 'Checking the code' });
       });
     } finally {
       this.sending.delete(id);
-      if (checking) {
-        if (before) this.submissions.set(id, before);
-        else this.submissions.delete(id);
-        this.refresh();
-      }
+      restore?.();
     }
+  }
+
+  /** Shows how it is going with a problem, until that is taken back. News about an earlier submission stays. */
+  private showMeanwhile(state: SubmissionState): () => void {
+    const { problemId } = state;
+    const before = this.submissions.get(problemId);
+    this.onSubmission(state);
+    return () => {
+      if (this.submissions.get(problemId) !== state) return;
+      if (before) this.submissions.set(problemId, before);
+      else this.submissions.delete(problemId);
+      this.refresh();
+    };
   }
 
   private async submit() {
@@ -1862,20 +1904,26 @@ export class Studio implements vscode.Disposable {
   }
 
   /** Submits without showing Codeforces. False if it takes the form after all. */
-  private async submitDirectly(problem: Problem, url: string, form: PageForm): Promise<boolean> {
+  private async submitDirectly(problem: Problem, url: string, values: PageForm): Promise<boolean> {
     const { id } = problem;
     if (this.sending.has(id)) return true;
     this.sending.add(id);
+    let restore: (() => void) | undefined;
     try {
       const handle = this.accounts.handle || (this.accounts.optedOut ? undefined : await this.accounts.askToAdd());
       if (!handle) return false;
-      void this.forms.get(id)?.close?.();
-      this.forms.delete(id);
-      this.tracker.stop(id);
-      this.onSubmission({ problemId: id, phase: 'judging', text: 'Submitting', detail: `as ${handle}` });
+      const form = this.forms.get(id);
+      if (form) {
+        void form.close?.();
+        this.forms.delete(id);
+        this.submissions.delete(id);
+        this.tracker.stop(id);
+      }
+      // An earlier submission is followed until this one is sent: Codeforces may refuse this one.
+      restore = this.showMeanwhile({ problemId: id, phase: 'judging', text: 'Submitting', detail: `as ${handle}` });
       const { account, keep } = this.credentials(handle);
       let baseline: number | undefined;
-      const sent = await this.pages.submitDirectly(url, form, account, async () => {
+      const sent = await this.pages.submitDirectly(url, values, account, async () => {
         await keep();
         // The API may be down in a busy round. That is no reason not to submit.
         baseline = await this.tracker.baseline(handle).catch(() => undefined);
@@ -1888,17 +1936,37 @@ export class Studio implements vscode.Disposable {
         if (!found) throw new NeedsPerson('Codeforces did not confirm the submission. Check your submissions before you press Submit.');
       }
       if (before === undefined) this.onSubmission({ problemId: id, phase: 'gave-up', text: 'Submitted. See Codeforces for the verdict.' });
-      else void this.tracker.follow(problem, handle, before, true);
+      else {
+        this.noteJudging(id, { handle, baseline: before, at: Date.now() });
+        void this.tracker.follow(problem, handle, before, true);
+      }
       return true;
     } catch (error) {
-      this.submissions.delete(id);
-      this.refresh();
+      restore?.();
       if (error instanceof PageClosed) return true;
       if (!(error instanceof NeedsPerson)) throw error;
       if (error.message) void vscode.window.showInformationMessage(plain(error.message));
       return false;
     } finally {
       this.sending.delete(id);
+    }
+  }
+
+  private get judging() {
+    return this.context.workspaceState.get<Record<string, Judging>>(JUDGING, {});
+  }
+
+  private noteJudging(id: string, judging?: Judging) {
+    const { [id]: known, ...others } = this.judging;
+    if (known || judging) void this.context.workspaceState.update(JUDGING, judging ? { ...others, [id]: judging } : others);
+  }
+
+  /** Picks up the submissions that were still being judged when VS Code closed. */
+  private followAgain() {
+    for (const [id, { handle, baseline, at }] of Object.entries(this.judging)) {
+      const problem = this.find(id);
+      if (problem && Date.now() - at < NEWS_MS) void this.tracker.follow(problem, handle, baseline, true);
+      else this.noteJudging(id);
     }
   }
 
@@ -1975,7 +2043,12 @@ export class Studio implements vscode.Disposable {
       this.forms.delete(state.problemId);
     }
     this.refresh();
-    if (!submission || state.phase === 'judging') return;
+    if (state.phase === 'judging') {
+      if (submission && handle && !this.judging[state.problemId]) this.noteJudging(state.problemId, { handle, baseline: submission.id - 1, at: Date.now() });
+      return;
+    }
+    if (state.phase !== 'waiting') this.noteJudging(state.problemId);
+    if (!submission) return;
     if (handle && this.accounts.isActive(handle)) this.catalog.add(submission);
     this.contests.repaint();
     const name = `${state.problemId} ${submission.problem.name}`;

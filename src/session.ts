@@ -7,6 +7,10 @@ export interface PageState {
   loaded: boolean;
   /** Not from Codeforces: its script shows this page of its own when there is no connection. */
   offline?: boolean;
+  /** HTTP status of the page, if that says something went wrong. */
+  failure?: number;
+  /** The connection was lost in the middle of a problem. */
+  cut?: boolean;
   /** Codeforces is still deciding whether a person is looking. */
   checking: boolean;
   path: string;
@@ -44,6 +48,9 @@ export interface Account {
 
 /** Something worth telling the user, in words meant for them. */
 export class PageError extends Error {}
+
+/** What to say about a page that is not the one that was asked for. */
+export const orFailure = ({ failure }: PageState, otherwise: string) => (failure ? `Codeforces answered with an error (${failure}).` : otherwise);
 
 /** This cannot go on in the background. Without a message, that was the user's own choice. */
 export class NeedsPerson extends PageError {}
@@ -156,7 +163,7 @@ export async function arrive(visit: Visit, url: string, account: Account, form: 
       wentBack = true;
       await visit.go(url);
     } else {
-      throw new PageError(form ? 'Codeforces shows no submit form for this problem.' : 'Codeforces did not sign you in.');
+      throw new PageError(orFailure(state, form ? 'Codeforces shows no submit form for this problem.' : 'Codeforces did not sign you in.'));
     }
   }
   throw new PageError('Codeforces took too long to answer.');
@@ -208,6 +215,7 @@ export async function send(visit: Visit, form: PageForm, pollMs = 150): Promise<
     if (!state?.ready) continue;
     if (state.error) throw new PageError(`Codeforces did not take it: ${state.error}`);
     if (state.sent) continue;
+    if (state.failure) return undefined;
     if (/\/(my|status)\/?$/.test(state.path)) return { id: state.submissionId };
     if (state.hasForm) throw new NeedsPerson('Codeforces wants you to look at the form. Check it and press Submit.');
   }

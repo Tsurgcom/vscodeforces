@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
+import { mock, test } from 'node:test';
 import type { ApiSubmission } from '../src/api';
 import type { Problem, SubmissionState } from '../src/model';
 import { SubmissionTracker } from '../src/submissions';
@@ -58,4 +58,39 @@ test('a submission that was sent does not ask to press Submit', async () => {
   assert.equal(await tracker.find(problem, 'me', 101), undefined);
   await tracker.follow(problem, 'me', 100, true);
   assert.deepEqual(states.map(state => `${state.phase}: ${state.text}`), ['judging: Submitted', 'accepted: Accepted']);
+});
+
+test('a laptop that was closed meanwhile does not lose the verdict', async () => {
+  const states: SubmissionState[] = [];
+  const { now } = Date;
+  let slept = 0;
+  let asked = 0;
+  const submissions = async () => {
+    asked++;
+    if (asked === 1) return [submission(101, 'TESTING')];
+    if (asked === 2) slept = 3600_000;
+    // The network takes a moment to come back.
+    if (asked < 5) throw new Error('offline');
+    return [submission(101, 'OK')];
+  };
+  Date.now = () => now() + slept;
+  try {
+    const tracker = new SubmissionTracker({ submissions }, state => states.push(state), 5, 1000, 1000);
+    await tracker.follow(problem, 'me', 100, true);
+  } finally {
+    Date.now = now;
+  }
+  assert.equal(states.at(-1)?.phase, 'accepted');
+});
+
+test('an API that hangs does not hold up a submission', async () => {
+  mock.timers.enable({ apis: ['setTimeout'] });
+  try {
+    const tracker = new SubmissionTracker({ submissions: () => new Promise(() => {}) }, () => {});
+    const baseline = tracker.baseline('me').catch(() => 'none');
+    mock.timers.tick(10_000);
+    assert.equal(await Promise.race([baseline, new Promise(resolve => setImmediate(resolve, 'hangs'))]), 'none');
+  } finally {
+    mock.timers.reset();
+  }
 });

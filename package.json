@@ -566,6 +566,7 @@
       {
         "command": "codeforces.submit",
         "key": "ctrl+alt+s",
+        "win": "ctrl+alt+enter",
         "when": "codeforces.hasProblem"
       }
     ],

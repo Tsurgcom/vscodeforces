@@ -10,7 +10,7 @@ Find [Codeforces](https://codeforces.com) problems, test your solutions and subm
 - See what you have solved in a contest, and load its problems as it starts
 - Debug a test, stress test, or write a checker or judge
 
-On a Mac, `Alt` is the Option key.
+On Windows, submit with `Ctrl+Alt+Enter`: `Ctrl+Alt+S` types a letter on some keyboards. On a Mac, `Alt` is the Option key.
 
 ## Install
 

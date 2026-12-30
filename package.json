@@ -318,6 +318,36 @@
         "command": "codeforces.problems.remove",
         "title": "Remove from Folder",
         "category": "Codeforces"
+      },
+      {
+        "command": "codeforces.runTest",
+        "title": "Run Test",
+        "category": "Codeforces"
+      },
+      {
+        "command": "codeforces.runSelectedTests",
+        "title": "Run Selected Tests",
+        "category": "Codeforces"
+      },
+      {
+        "command": "codeforces.debugTest",
+        "title": "Debug Test",
+        "category": "Codeforces"
+      },
+      {
+        "command": "codeforces.renameTest",
+        "title": "Rename…",
+        "category": "Codeforces"
+      },
+      {
+        "command": "codeforces.deleteTests",
+        "title": "Delete",
+        "category": "Codeforces"
+      },
+      {
+        "command": "codeforces.selectAllTests",
+        "title": "Select All Tests",
+        "category": "Codeforces"
       }
     ],
     "menus": {
@@ -360,12 +390,12 @@
         {
           "command": "codeforces.save",
           "when": "view == codeforces.solve && !codeforces.saved",
-          "group": "1_view@5"
+          "group": "navigation@0"
         },
         {
           "command": "codeforces.unsave",
           "when": "view == codeforces.solve && codeforces.saved",
-          "group": "1_view@5"
+          "group": "navigation@0"
         },
         {
           "command": "codeforces.openEditorial",
@@ -484,16 +514,6 @@
           "group": "navigation@2"
         },
         {
-          "command": "codeforces.save",
-          "when": "(activeWebviewPanelId == 'codeforces.statement' || activeCustomEditorId == 'codeforces.question') && !codeforces.saved",
-          "group": "navigation@1"
-        },
-        {
-          "command": "codeforces.unsave",
-          "when": "(activeWebviewPanelId == 'codeforces.statement' || activeCustomEditorId == 'codeforces.question') && codeforces.saved",
-          "group": "navigation@1"
-        },
-        {
           "command": "codeforces.openEditorial",
           "when": "(activeWebviewPanelId == 'codeforces.statement' || activeCustomEditorId == 'codeforces.question') && codeforces.roundOver",
           "group": "1_open@1"
@@ -512,53 +532,6 @@
           "command": "codeforces.smallerText",
           "when": "(activeWebviewPanelId == 'codeforces.statement' || activeCustomEditorId == 'codeforces.question')",
           "group": "2_text@2"
-        }
-      ],
-      "webview/context": [
-        {
-          "command": "codeforces.problems.open",
-          "when": "webviewSection == 'problems' && !several",
-          "group": "1_open@1"
-        },
-        {
-          "command": "codeforces.problems.start",
-          "when": "webviewSection == 'problems' && startable",
-          "group": "1_open@2"
-        },
-        {
-          "command": "codeforces.problems.browse",
-          "when": "webviewSection == 'problems'",
-          "group": "1_open@3"
-        },
-        {
-          "command": "codeforces.problems.load",
-          "when": "webviewSection == 'problems'",
-          "group": "2_list@1"
-        },
-        {
-          "command": "codeforces.problems.save",
-          "when": "webviewSection == 'problems' && !saved",
-          "group": "2_list@2"
-        },
-        {
-          "command": "codeforces.problems.unsave",
-          "when": "webviewSection == 'problems' && saved",
-          "group": "2_list@2"
-        },
-        {
-          "command": "codeforces.problems.dismiss",
-          "when": "webviewSection == 'problems' && dismissable",
-          "group": "2_list@3"
-        },
-        {
-          "command": "codeforces.problems.copyLink",
-          "when": "webviewSection == 'problems'",
-          "group": "3_copy@1"
-        },
-        {
-          "command": "codeforces.problems.remove",
-          "when": "webviewSection == 'problems' && removable",
-          "group": "4_remove@1"
         }
       ],
       "commandPalette": [
@@ -713,6 +686,102 @@
         {
           "command": "codeforces.showContest",
           "when": "codeforces.hasProblem"
+        },
+        {
+          "command": "codeforces.runTest",
+          "when": "false"
+        },
+        {
+          "command": "codeforces.runSelectedTests",
+          "when": "false"
+        },
+        {
+          "command": "codeforces.debugTest",
+          "when": "false"
+        },
+        {
+          "command": "codeforces.renameTest",
+          "when": "false"
+        },
+        {
+          "command": "codeforces.deleteTests",
+          "when": "false"
+        },
+        {
+          "command": "codeforces.selectAllTests",
+          "when": "false"
+        }
+      ],
+      "webview/context": [
+        {
+          "command": "codeforces.problems.open",
+          "when": "webviewSection == 'problems' && !several",
+          "group": "1_open@1"
+        },
+        {
+          "command": "codeforces.problems.start",
+          "when": "webviewSection == 'problems' && startable",
+          "group": "1_open@2"
+        },
+        {
+          "command": "codeforces.problems.browse",
+          "when": "webviewSection == 'problems'",
+          "group": "1_open@3"
+        },
+        {
+          "command": "codeforces.problems.load",
+          "when": "webviewSection == 'problems'",
+          "group": "2_list@1"
+        },
+        {
+          "command": "codeforces.problems.save",
+          "when": "webviewSection == 'problems' && !saved",
+          "group": "2_list@2"
+        },
+        {
+          "command": "codeforces.problems.unsave",
+          "when": "webviewSection == 'problems' && saved",
+          "group": "2_list@2"
+        },
+        {
+          "command": "codeforces.problems.dismiss",
+          "when": "webviewSection == 'problems' && dismissable",
+          "group": "2_list@3"
+        },
+        {
+          "command": "codeforces.problems.copyLink",
+          "when": "webviewSection == 'problems'",
+          "group": "3_copy@1"
+        },
+        {
+          "command": "codeforces.problems.remove",
+          "when": "webviewSection == 'problems' && removable",
+          "group": "4_remove@1"
+        },
+        {
+          "command": "codeforces.runTest",
+          "when": "webviewId == 'codeforces.solve' && webviewSection == 'test' && codeforces.started && !several",
+          "group": "1_run@1"
+        },
+        {
+          "command": "codeforces.runSelectedTests",
+          "when": "webviewId == 'codeforces.solve' && webviewSection == 'test' && codeforces.started && several",
+          "group": "1_run@1"
+        },
+        {
+          "command": "codeforces.debugTest",
+          "when": "webviewId == 'codeforces.solve' && webviewSection == 'test' && canDebug",
+          "group": "1_run@2"
+        },
+        {
+          "command": "codeforces.renameTest",
+          "when": "webviewId == 'codeforces.solve' && webviewSection == 'test' && canRename",
+          "group": "2_edit@1"
+        },
+        {
+          "command": "codeforces.deleteTests",
+          "when": "webviewId == 'codeforces.solve' && webviewSection == 'test' && canDelete",
+          "group": "2_edit@2"
         }
       ]
     },
@@ -740,6 +809,23 @@
         "key": "ctrl+alt+s",
         "win": "ctrl+alt+enter",
         "when": "codeforces.hasProblem && editorTextFocus"
+      },
+      {
+        "command": "codeforces.renameTest",
+        "key": "f2",
+        "when": "codeforces.testFocused"
+      },
+      {
+        "command": "codeforces.deleteTests",
+        "key": "delete",
+        "mac": "cmd+backspace",
+        "when": "codeforces.testFocused"
+      },
+      {
+        "command": "codeforces.selectAllTests",
+        "key": "ctrl+a",
+        "mac": "cmd+a",
+        "when": "codeforces.testFocused"
       }
     ],
     "configuration": [

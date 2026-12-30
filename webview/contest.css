@@ -18,6 +18,12 @@ tr:last-child td { border-bottom: 1px solid var(--line); }
 .state.tried { color: var(--warn); }
 .name { overflow: hidden; width: 100%; max-width: 0; text-overflow: ellipsis; }
 .progress { color: var(--muted); }
+.star { width: 1px; padding: 0; }
+.star .icon-button { display: grid; color: inherit; }
+/* Out of sight, but still reachable with Tab from the current row. */
+.star:not(.saved) .icon-button { opacity: 0; }
+tr:not(.current, :hover) .star:not(.saved) .icon-button { visibility: hidden; }
+tr:hover .icon-button, .star:focus-within .icon-button, .list:focus .current .icon-button { opacity: 1; }
 .number { text-align: right; font-variant-numeric: tabular-nums; }
 .failed { display: grid; gap: 12px; justify-items: start; margin-top: 18px; color: var(--muted); }
 

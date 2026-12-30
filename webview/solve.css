@@ -30,6 +30,21 @@
 .compiler summary { cursor: pointer; }
 .compiler.error > strong { color: var(--bad-text); }
 
+.compiler .advice { margin-top: 6px; }
+.compiler .button { margin-top: 8px; }
+
+.stress { padding: 6px var(--gap) var(--gap); border-top: 1px solid var(--line); }
+.stress-head { display: flex; align-items: center; margin-right: -6px; }
+.stress-head strong { flex: 1; font-weight: 600; }
+.stress ul { margin: 8px 0 0; padding: 0; list-style: none; }
+.stress li { display: flex; gap: 6px; margin-top: 6px; }
+.stress li > .codicon { flex: none; margin-top: 1px; }
+.stress .ready > .codicon { color: var(--good); }
+.stress li > div { min-width: 0; overflow-wrap: anywhere; }
+.stress .meta { color: var(--muted); font-size: 0.92em; }
+.stress .todo { color: var(--vscode-foreground); }
+.stress .button { margin-top: var(--gap); }
+
 .tests-head {
   display: flex;
   align-items: center;
@@ -38,7 +53,7 @@
   border-top: 1px solid var(--line);
   color: var(--muted);
 }
-.tests-head span { flex: 1; }
+.tests-head span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .tests-head .all-passed { color: var(--good-text); }
 .tests-head .some-failed { color: var(--bad-text); }
 
@@ -47,27 +62,50 @@
   align-items: center;
   height: 22px;
   padding: 0 6px 0 2px;
+  cursor: pointer;
+  user-select: none;
 }
 .test-title:hover { background: var(--vscode-list-hoverBackground); }
-.test-toggle {
+.test-title[aria-selected='true'] {
+  background: var(--vscode-list-inactiveSelectionBackground);
+  color: var(--vscode-list-inactiveSelectionForeground, inherit);
+  outline: 1px dotted var(--vscode-contrastActiveBorder, transparent);
+  outline-offset: -1px;
+}
+.active .test-title[aria-selected='true'] {
+  background: var(--vscode-list-activeSelectionBackground);
+  color: var(--vscode-list-activeSelectionForeground);
+}
+.active .test-title[aria-selected='true'] :is(.outcome, .codicon) { color: inherit; }
+.test-title:focus-visible { outline: 1px solid var(--vscode-list-focusOutline, var(--vscode-focusBorder)); outline-offset: -1px; }
+.test-label {
   display: flex;
   flex: 1;
   align-items: center;
   gap: 4px;
   height: 100%;
   min-width: 0;
-  padding: 0;
-  border: 0;
-  background: none;
-  text-align: left;
-  cursor: pointer;
 }
-.test-name { flex: none; }
-.test-toggle .outcome { flex: 0 1 auto; min-width: 0; margin-left: auto; padding-right: 6px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.test-label > .codicon { flex: none; }
+.test-name { flex: 0 1 auto; min-width: 0; white-space: pre; overflow: hidden; text-overflow: ellipsis; }
+.name-input {
+  flex: 1;
+  min-width: 0;
+  height: 20px;
+  padding: 0 3px;
+  border: 1px solid var(--vscode-input-border, transparent);
+  border-radius: 2px;
+  background: var(--vscode-input-background);
+  color: var(--vscode-input-foreground);
+}
+.name-input:focus { outline: 1px solid var(--vscode-focusBorder); outline-offset: -1px; }
+.test-label .outcome { flex: none; max-width: 60%; margin-left: auto; padding-right: 6px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* Leaves room for the name. */
+@media (max-width: 220px) { .test-label .outcome { max-width: 45%; } }
 .passed .codicon-pass-filled { color: var(--good); }
 .failed .codicon-error { color: var(--bad); }
 .failed .outcome { color: var(--bad-text); }
-.stale .test-toggle :is(.codicon, .outcome) { color: var(--muted); }
+.stale .test-label :is(.codicon, .outcome) { color: var(--muted); }
 .test-tools { display: none; }
 .test-title:hover .test-tools, .test-title:focus-within .test-tools { display: flex; }
 

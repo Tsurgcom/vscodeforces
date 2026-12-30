@@ -7,7 +7,7 @@ import { after, before, test } from 'node:test';
 import { type Target, canDebug, debugCompile, debuggersFor, pickDebugger, withOverride } from '../src/debuggers';
 import { javaClasses } from '../src/java';
 import { type Language, builtinLanguages, isInstalled } from '../src/languages';
-import { testNames } from '../src/model';
+import { type TestCase, renameTest, testNames } from '../src/model';
 import { build } from '../src/runner';
 
 const helpers = resolve('media/debug');
@@ -59,6 +59,22 @@ test('the debugger is one the user has', async () => {
 test('tests are called what the Solve view calls them', () => {
   const tests = [true, false, true, false].map((sample, i) => ({ id: String(i), input: '', expected: '', sample }));
   assert.deepEqual([...testNames(tests).values()], ['Sample 1', 'My test 1', 'Sample 2', 'My test 2']);
+});
+
+test('a test with a name leaves the others theirs', () => {
+  const tests: TestCase[] = [true, false, false, false].map((sample, i) => ({ id: String(i), input: '', expected: '', sample, ...(i === 3 && { judgeTest: 7 }) }));
+  const names = () => [...testNames(tests).values()];
+  assert.equal(renameTest(tests, '1', '  all\nequal '), true);
+  assert.equal(renameTest(tests, '3', 'big'), true);
+  assert.deepEqual(names(), ['Sample 1', 'all equal', 'My test 2', 'big']);
+  assert.equal(renameTest(tests, '1', 'My test 1'), true, 'the usual name is no name of its own');
+  assert.equal('name' in tests[1], false);
+  assert.equal(renameTest(tests, '1', ''), false);
+  assert.equal(renameTest(tests, '3', ' '), true);
+  assert.equal(renameTest(tests, '0', 'x'), false, 'samples keep their names');
+  Object.assign(tests[0], { name: 'x' });
+  Object.assign(tests[1], { name: { not: 'text' } });
+  assert.deepEqual(names(), ['Sample 1', 'My test 1', 'My test 2', 'Codeforces test 7']);
 });
 
 test('the helpers give a solution its input', async () => {

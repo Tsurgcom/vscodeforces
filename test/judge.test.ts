@@ -6,11 +6,12 @@ import { after, before, test } from 'node:test';
 import { helperTemplate } from '../src/helper-templates';
 import { HelperError, findHelpers, helperPath, parseHelper } from '../src/helpers';
 import { type Program, check, interact } from '../src/judging';
-import { builtinLanguages, isInstalled, toolOf } from '../src/languages';
+import { builtinLanguages, fillTemplate, isInstalled, toolOf } from '../src/languages';
 import type { TestCase } from '../src/model';
 import { build, execute, runTest } from '../src/runner';
+import { type Shape, misfit } from '../src/shape';
 import { Store } from '../src/store';
-import { type StressOptions, stress } from '../src/stress';
+import { type StressOptions, checkBrute, stress } from '../src/stress';
 
 let folder: string;
 before(async () => void (folder = await mkdtemp(join(tmpdir(), 'judge-'))));
@@ -190,7 +191,7 @@ test('floods end', async () => {
 // Stress tests
 
 const GEN = 'import sys; print(sys.argv[1])';
-const stressing = async (over: { gen?: string; brute?: string; solve?: StressOptions['solve']; signal?: AbortSignal; workers?: number }) => {
+const stressing = async (over: { gen?: string; brute?: string; solve?: StressOptions['solve']; signal?: AbortSignal; workers?: number; complain?: StressOptions['complain'] }) => {
   const counts: number[] = [];
   const find = await stress({
     generator: await program('s.gen.py', over.gen ?? GEN),
@@ -200,6 +201,7 @@ const stressing = async (over: { gen?: string; brute?: string; solve?: StressOpt
     signal: over.signal ?? new AbortController().signal,
     onCount: count => counts.push(count),
     workers: over.workers ?? 4,
+    complain: over.complain,
   });
   return { find, counts };
 };
@@ -251,6 +253,27 @@ test('a failing helper is named, and is not a find', async () => {
   await fails({ solve }, /^The checker failed on random test 1$/, /c\.py crashed\.\n\nwhy/);
 });
 
+test('a test that the problem does not allow is no find', async () => {
+  const complain = (input: string) => (Number(input) === 4 ? 'n is 4.' : undefined);
+  const error = await stressing({ complain }).then(() => undefined, error => error);
+  assert.deepEqual([error.message, error.advice, error.input], ['s.gen.py prints a test that this problem does not allow', 'n is 4.', '4\n']);
+});
+
+test('the slow solution has to get the samples right', async () => {
+  const samples = [{ name: 'Sample 1', input: '2\n', expected: '4\n' }, { name: 'Sample 2', input: '3\n', expected: '6\n' }];
+  const { signal } = new AbortController();
+  const tried = async (source: string, checker?: string) =>
+    checkBrute(await program('b.brute.py', source), samples, { cwd: folder, signal, checker: checker === undefined ? undefined : await program('b.checker.py', checker) }).then(() => undefined, (error: HelperError) => error);
+  assert.equal(await tried('print(int(input()) * 2)'), undefined);
+  assert.equal((await tried('pass'))!.message, 'b.brute.py printed nothing on Sample 1');
+  assert.match((await tried('x = [][0]'))!.message, /^b\.brute\.py crashed \(exit code 1\) on Sample 1$/);
+  const wrong = (await tried('print(int(input()) ** 2)'))!;
+  assert.equal(wrong.message, 'b.brute.py gets Sample 2 wrong');
+  assert.match(wrong.output, /It printed:\n9\n\nExpected:\n6$/);
+  assert.equal(wrong.wantsChecker, true);
+  assert.equal(await tried('print(int(input()) ** 2)', 'pass'), undefined, 'a checker may accept other answers');
+});
+
 test('a stress test runs until it is stopped', async () => {
   const stop = new AbortController();
   let solved = 0;
@@ -267,16 +290,36 @@ test('a stress test runs until it is stopped', async () => {
 
 // Templates
 
+/** With all there is: limits by later numbers, numbers below zero, a repeated line, and words. */
+const FULL: Shape = {
+  steps: [
+    { kind: 'line', variables: [{ name: 't', low: 1, high: 100 }] },
+    {
+      kind: 'repeat',
+      count: 't',
+      tests: true,
+      steps: [
+        { kind: 'line', variables: [{ name: 'k', low: 2, high: 'n' }, { name: 'n', low: 2, high: 100000 }, { name: 'q', low: 1, high: 3 }] },
+        { kind: 'array', name: 'a', count: 'n', low: -1000000000, high: 1000000000 },
+        { kind: 'text', name: 's', low: 1, high: 'n', letters: 'a-z' },
+        { kind: 'text', name: 'u', low: 1, high: 100, letters: '01' },
+        { kind: 'text', name: 'v', low: 3, high: 100, letters: 'A-Z' },
+        { kind: 'repeat', count: 'q', tests: false, steps: [{ kind: 'line', variables: [{ name: 'l', low: 1, high: 'r' }, { name: 'r', low: 1, high: 'n' }] }] },
+      ],
+    },
+  ],
+  rules: ['It is guaranteed that \\u is not C:\\'],
+};
 const GUESS: Pick<TestCase, 'input' | 'expected'> = sample('42 1\n');
 for (const [key, language] of Object.entries(builtinLanguages)) {
   test(`the ${language.name} templates work`, async context => {
     if (!(await isInstalled(toolOf(language)!))) return context.skip(`${toolOf(language)} is not installed`);
-    const make = async (role: 'gen' | 'checker' | 'judge') => {
-      const file = join(folder, helperPath(`${key}.x`, role, language.extension));
-      await writeFile(file, helperTemplate(role, language.extension));
+    const make = async (role: 'gen' | 'checker' | 'judge', shape?: Shape) => {
+      const file = join(folder, helperPath(`${key}${shape ? '-full' : ''}.x`, role, language.extension));
+      await writeFile(file, fillTemplate(helperTemplate(role, language.extension, { shape })).text);
       return { file, command: (await build(language, file, join(folder, 'build'))).command };
     };
-    const [gen, checker, judge] = await Promise.all([make('gen'), make('checker'), make('judge')]);
+    const [gen, full, checker, judge] = await Promise.all([make('gen'), make('gen', FULL), make('checker'), make('judge')]);
     const generate = async (seed: number) => (await execute([...gen.command, String(seed)], { cwd: folder, timeoutMs: 10_000 })).stdout;
     const tests = await Promise.all([1, 2, 3, 4, 5, 6, 6].map(generate));
     for (const [i, text] of tests.entries()) {
@@ -285,6 +328,19 @@ for (const [key, language] of Object.entries(builtinLanguages)) {
     }
     assert.equal(tests[5], tests[6], 'the same seed, the same test');
     assert.ok(new Set(tests).size > 3);
+    const fitted = await Promise.all([1, 2, 3, 9, 30, 30].map(async seed => (await execute([...full.command, String(seed)], { cwd: folder, timeoutMs: 10_000 })).stdout));
+    for (const text of fitted) assert.equal(misfit(FULL.steps, text, true), undefined, text);
+    assert.equal(fitted[4], fitted[5]);
+    assert.notEqual(fitted[3], fitted[4]);
+
+    // Someone may start them by hand.
+    const alone = async ({ command }: Program) => execute(command, { cwd: folder, timeoutMs: 10_000 });
+    for (const generator of [gen, full]) assert.deepEqual([(await alone(generator)).code, (await alone(generator)).stderr], [0, '']);
+    for (const helper of [checker, judge]) {
+      const { code, stderr } = await alone(helper);
+      assert.equal(code, 1);
+      assert.match(stderr, /^Your tests start this with [^\n]+\.\r?\n$/);
+    }
 
     assert.equal((await check(checker, sample('', '1 2\n3'), '1 2 3\n', folder)).outcome, 'passed');
     for (const output of ['1 2', '1 2 4', '1 2 3 4', '']) assert.equal((await check(checker, sample('', '1 2\n3'), output, folder)).outcome, 'wrong', output);

@@ -3,18 +3,18 @@ import { useEffect, useMemo, useState } from 'preact/hooks';
 import type { ContestMessage, ContestRow, ContestState, PickedProblems } from '../src/messages';
 import { isPlain, isRemoval, offerMenu, press, type } from './picking';
 import { type Selection, follow, move, rowsOf, startWith, targets } from './selection';
-import { Button, Icon, Rating, vscode } from './shared';
+import { Button, Icon, IconButton, Rating, vscode } from './shared';
 import './contest.css';
 
 const send = (message: ContestMessage) => vscode.postMessage(message);
 
-function Row({ problem, class: name, isSelected, onPress }: { problem: ContestRow; class: string; isSelected: boolean; onPress: (event: MouseEvent) => void }) {
-  const { id, index, rating, solvedCount, status, tries, started } = problem;
+function Row({ problem, isSelected, isCurrent, onPress }: { problem: ContestRow; isSelected: boolean; isCurrent: boolean; onPress: (event: MouseEvent) => void }) {
+  const { id, index, rating, solvedCount, status, tries, started, saved } = problem;
   const wrong = tries > 0 && `${tries} wrong ${tries === 1 ? 'try' : 'tries'}`;
   const progress = status !== 'solved' && (wrong || (started && 'Started'));
   const label = status === 'solved' ? 'Solved' : status === 'tried' ? 'Tried' : started ? 'Started' : 'Not started';
   return (
-    <tr id={`row-${id}`} data-id={id} class={name} role="row" aria-selected={isSelected} onMouseDown={onPress} onClick={e => isPlain(e) && send({ type: 'open', id })}>
+    <tr id={`row-${id}`} data-id={id} class={`${isSelected ? 'selected' : ''}${isCurrent ? ' current' : ''}`} role="row" aria-selected={isSelected} onMouseDown={onPress} onClick={e => isPlain(e) && send({ type: 'open', id })}>
       <td class={`state ${status ?? ''}`} role="gridcell">
         <span role="img" aria-label={label} title={label}>
           <Icon name={status === 'solved' ? 'pass-filled' : status === 'tried' || started ? 'circle-large-filled' : 'circle-large'} />
@@ -24,6 +24,10 @@ function Row({ problem, class: name, isSelected, onPress }: { problem: ContestRo
         {index}. {problem.name}
       </td>
       <td class="progress" role="gridcell">{progress}</td>
+      {/* A button for this row alone, which must not also open or select it. */}
+      <td class={`star${saved ? ' saved' : ''}`} role="gridcell" onMouseDown={e => e.stopPropagation()} onClick={e => e.stopPropagation()}>
+        <IconButton icon={saved ? 'star-full' : 'star-empty'} label={saved ? 'Remove from Saved' : 'Save'} pressed={saved} onClick={() => send({ type: 'save', ids: [id] })} />
+      </td>
       <td class="number" role="gridcell">{rating ? <Rating value={rating} /> : solvedCount !== undefined && <span title={`Solved by ${solvedCount.toLocaleString('en')}`}>×{solvedCount.toLocaleString('en')}</span>}</td>
     </tr>
   );
@@ -53,10 +57,13 @@ function Problems({ problems }: { problems: ContestRow[] }) {
     };
   };
   const onKeyDown = (event: KeyboardEvent) => {
+    // The star handles its own keys.
+    if (event.target !== event.currentTarget) return;
     const next = type(list, event, 10);
-    const picked = isRemoval(event) ? pick() : undefined;
+    const picked = event.key === 's' || isRemoval(event) ? pick() : undefined;
     if (next) setList(next);
     else if (event.key === 'Enter' && current !== undefined) send({ type: 'open', id: current });
+    else if (picked && !isRemoval(event)) send({ type: 'save', ids: picked.problems });
     else if (picked?.removable) send({ type: 'remove', ids: picked.problems });
     else return;
     event.preventDefault();
@@ -70,7 +77,7 @@ function Problems({ problems }: { problems: ContestRow[] }) {
       aria-multiselectable="true"
       aria-activedescendant={current && `row-${current}`}
       onKeyDown={onKeyDown}
-      onFocus={() => current === undefined && setList(move(list, 1))}
+      onFocus={e => e.target === e.currentTarget && current === undefined && setList(move(list, 1))}
       onContextMenu={e =>
         offerMenu(
           e,
@@ -80,19 +87,15 @@ function Problems({ problems }: { problems: ContestRow[] }) {
       }
     >
       <tbody role="rowgroup">
-        {problems.map(problem => {
-          const { id } = problem;
-          const isSelected = list.selected.has(id);
-          return (
-            <Row
-              key={id}
-              problem={problem}
-              class={`${isSelected ? 'selected' : ''}${id === current ? ' current' : ''}`}
-              isSelected={isSelected}
-              onPress={e => setList(press(list, id, e))}
-            />
-          );
-        })}
+        {problems.map(problem => (
+          <Row
+            key={problem.id}
+            problem={problem}
+            isSelected={list.selected.has(problem.id)}
+            isCurrent={problem.id === current}
+            onPress={e => setList(press(list, problem.id, e))}
+          />
+        ))}
       </tbody>
     </table>
   );

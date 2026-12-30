@@ -1,8 +1,9 @@
 import { render } from 'preact';
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { markOutput, tokens } from '../src/checker';
-import type { PageLoad, SolveMessage, SolveState } from '../src/messages';
+import type { PageLoad, SolveMessage, SolveRequest, SolveState, StressPart } from '../src/messages';
 import { type Exchange, type SubmissionState, type TestCase, type TestResult, problemHeading, testNames } from '../src/model';
+import { type Selection, follow, move, rowsOf, select, selectAll, selectOne, startWith, targets } from './selection';
 import { Button, Icon, IconButton, OUTCOMES, Rating, inSeconds, isFailure, seconds, vscode } from './shared';
 import './solve.css';
 
@@ -89,14 +90,26 @@ function App({ state }: { state: SolveState }) {
       {run.phase === 'helper-error' && (
         <section class="compiler error">
           <strong>{run.title}</strong>
+          {run.advice && <p class="advice">{run.advice}</p>}
           {run.output && (
             <pre class="wrap" style={{ marginTop: '6px' }}>
               {run.output.slice(0, LONG_OUTPUT)}
             </pre>
           )}
+          {run.wantsChecker && (
+            <p class="advice">
+              If other answers are right as well,{' '}
+              <button class="link" onClick={() => command('createChecker')}>
+                create a checker
+              </button>
+              .
+            </p>
+          )}
           {run.input && <Block label="Input" text={run.input} />}
+          {run.file && <Button onClick={() => send({ type: 'open-helper', role: run.file!.role })}>Open {run.file.name}</Button>}
         </section>
       )}
+      {state.stress && <StressSetup parts={state.stress} />}
       {(problem.source || problem.tests.length > 0) && <Tests state={state} tests={problem.tests} />}
       {(run.phase === 'running' || run.phase === 'done') && run.warnings && (
         <details class="compiler">
@@ -145,23 +158,71 @@ const Page = ({ page }: { page: PageLoad }) => (
   </div>
 );
 
+const STRESS_PARTS: Record<string, string> = {
+  gen: 'Makes the random tests.',
+  brute: 'Solves them slowly, but surely right.',
+  judge: 'Talks to your solution and decides.',
+};
+
+/** What is still to do before a stress test can run. */
+const StressSetup = ({ parts }: { parts: StressPart[] }) => (
+  <section class="stress" aria-label="Stress test">
+    <div class="stress-head">
+      <strong>Stress test</strong>
+      <IconButton icon="close" label="Close" onClick={() => send({ type: 'close-stress' })} />
+    </div>
+    <p>
+      {parts.some(({ role }) => role === 'judge')
+        ? 'Your solution gets random tests until it fails one with your judge.'
+        : 'Your solution and a slow one get random tests until their answers differ.'}
+    </p>
+    <ul>
+      {parts.map(({ role, file, state }) => (
+        <li key={role} class={state}>
+          <Icon name={state === 'ready' ? 'pass-filled' : 'circle-large-outline'} />
+          <div>
+            <button class="link" onClick={() => send({ type: 'open-helper', role })}>
+              {file}
+            </button>
+            <p class="meta">
+              {STRESS_PARTS[role]}{' '}
+              {state !== 'ready' && <span class="todo">{role === 'brute' ? 'Not written yet.' : 'Still an example. Change it for this problem.'}</span>}
+            </p>
+          </div>
+        </li>
+      ))}
+    </ul>
+    {parts.every(({ state }) => state === 'ready') && <Button onClick={() => command('stressTest')}>Start stress test</Button>}
+  </section>
+);
+
 /** The user asked for a new test, so the next one to appear gets the cursor. */
 let adding = false;
+/** What a menu or a key of VS Code asks the list to do. */
+let onRequest: (request: SolveRequest) => void = () => {};
+
+const rowOf = (id: string) => document.getElementById(`test-${id}`);
 
 function Tests({ state, tests }: { state: SolveState; tests: TestCase[] }) {
   const { run } = state;
+  const { source, id: problem } = state.problem!;
   const results = run.phase === 'running' || run.phase === 'done' ? run.results : {};
+  const pending = ((run.phase === 'running' || run.phase === 'compiling') && run.pending) || [];
   const finished = tests.filter(test => results[test.id]);
   const passed = finished.filter(test => results[test.id].outcome === 'passed').length;
   const failed = finished.filter(test => isFailure(results[test.id])).length;
   const judged = passed + failed;
+  const busy = run.phase === 'compiling' || run.phase === 'running';
   const stale = run.phase === 'done' && run.stale;
+  const names = testNames(tests);
   const summary = () => {
     if (run.phase === 'compiling') return 'Compiling…';
     if ('stress' in run && run.stress) {
-      const { passed, found } = run.stress;
-      if (found && results[found.test]) return `Random test ${found.seed} failed`;
-      if (!found) return `${passed.toLocaleString('en')} random test${passed === 1 ? '' : 's'} passed${run.phase === 'running' ? '…' : ''}`;
+      const { passed, found, changed } = run.stress;
+      const count = `${passed.toLocaleString('en')} random test${passed === 1 ? '' : 's'} passed`;
+      if (found && results[found.test]) return stale ? 'Changed since the stress test' : `Random test ${found.seed} failed: ${names.get(found.test)}`;
+      if (!found && changed) return `${count}, then ${changed} changed`;
+      if (!found) return run.phase === 'running' ? `${count}, looking for one that fails…` : passed ? count : 'Stopped';
     }
     if (run.phase === 'running') return 'Running…';
     if (stale) return 'Changed since the last run';
@@ -174,7 +235,49 @@ function Tests({ state, tests }: { state: SolveState; tests: TestCase[] }) {
     return tests.length === 1 ? '1 test' : `${tests.length} tests`;
   };
   const tone = run.phase !== 'done' || stale ? '' : failed ? 'some-failed' : passed === tests.length && passed > 0 ? 'all-passed' : '';
-  const names = testNames(tests);
+
+  const ids = tests.map(({ id }) => id);
+  const rows = useMemo(() => rowsOf(ids), [ids.join()]);
+  const [kept, setList] = useState(() => startWith(rows));
+  const list = follow(kept, rows);
+  /** Whether the keyboard is on a row, and not in a text of it. */
+  const [active, setActive] = useState(false);
+  const [renaming, setRenaming] = useState<string>();
+  const change = (next: Selection) => {
+    setList(next);
+    if (next.current !== undefined) rowOf(next.current)?.focus();
+  };
+  onRequest = request => {
+    if (request.type === 'select-tests') change(selectAll(list));
+    else if (rowOf(request.id)) setRenaming(request.id);
+  };
+
+  /** Whether the keyboard was on a row until now. */
+  const wasActive = useRef(false);
+  useEffect(() => {
+    if (list === kept) return;
+    setList(list);
+    // The row with the keyboard was deleted.
+    if (wasActive.current && document.activeElement === document.body && list.current !== undefined) rowOf(list.current)?.focus();
+  }, [rows]);
+  // A menu of VS Code takes the keyboard away, and gives it back to the page but not to the row.
+  useEffect(() => {
+    const goBack = () => wasActive.current && document.activeElement === document.body && !renaming && list.current !== undefined && rowOf(list.current)?.focus();
+    window.addEventListener('focus', goBack);
+    return () => window.removeEventListener('focus', goBack);
+  }, [list, renaming]);
+  const about = active && list.current !== undefined ? targets(list, list.current) : [];
+  // Before the next key, which may be the one that deletes them.
+  useLayoutEffect(() => send({ type: 'focus-tests', ids: about }), [about.join()]);
+
+  const onFocus = (target: Element) => {
+    const row = target instanceof HTMLInputElement ? null : target.closest<HTMLElement>('.test-title');
+    setActive(row !== null);
+    wasActive.current = row !== null;
+    const id = row?.dataset.test;
+    // A key may have changed more than that just now.
+    if (id !== undefined) setList(now => (now.current === id ? now : { ...follow(now, rows), current: id }));
+  };
 
   return (
     <section class={stale ? 'stale' : ''}>
@@ -182,6 +285,13 @@ function Tests({ state, tests }: { state: SolveState; tests: TestCase[] }) {
         <span class={tone} role="status">
           {summary()}
         </span>
+        {source &&
+          (busy ? (
+            <IconButton icon="debug-stop" label="Stop" onClick={() => command('stop')} />
+          ) : (
+            <IconButton icon="run-all" label="Run tests" disabled={!tests.length} onClick={() => command('run')} />
+          ))}
+        {source && <IconButton icon="beaker" label="Stress test" disabled={busy} onClick={() => command('stressTest')} />}
         <IconButton
           icon="add"
           label="Add test"
@@ -191,18 +301,30 @@ function Tests({ state, tests }: { state: SolveState; tests: TestCase[] }) {
           }}
         />
       </div>
-      {tests.map(test => (
-        <Test
-          key={test.id}
-          problem={state.problem!.id}
-          test={test}
-          name={names.get(test.id)!}
-          result={results[test.id]}
-          pending={run.phase === 'running' && run.pending.includes(test.id)}
-          found={run.phase === 'done' && run.stress?.found?.test === test.id}
-          debug={state.debug}
-        />
-      ))}
+      <div class={active ? 'tests active' : 'tests'} role="treegrid" aria-label="Tests" aria-multiselectable onFocusIn={e => onFocus(e.target as Element)} onFocusOut={() => setActive(false)}>
+        {tests.map((test, i) => (
+          <Test
+            key={test.id}
+            problem={problem}
+            test={test}
+            name={names.get(test.id)!}
+            result={results[test.id]}
+            pending={pending.includes(test.id)}
+            found={run.phase === 'done' && run.stress?.found?.test === test.id}
+            canRun={Boolean(source)}
+            canDebug={Boolean(source && state.debug)}
+            tests={tests}
+            list={list}
+            isTabStop={list.current === undefined ? i === 0 : list.current === test.id}
+            onChange={change}
+            isRenaming={renaming === test.id}
+            onRenamed={name => {
+              setRenaming(undefined);
+              if (name !== undefined) send({ type: 'rename-test', problem, id: test.id, name });
+            }}
+          />
+        ))}
+      </div>
     </section>
   );
 }
@@ -215,7 +337,16 @@ interface TestProps {
   pending: boolean;
   /** A stress test has just ended with it. */
   found: boolean;
-  debug?: boolean;
+  canRun: boolean;
+  canDebug: boolean;
+  tests: TestCase[];
+  list: Selection;
+  /** The one row that Tab goes to. */
+  isTabStop: boolean;
+  onChange: (list: Selection) => void;
+  isRenaming: boolean;
+  /** Without a name, the old one stays. */
+  onRenamed: (name?: string) => void;
 }
 
 const took = ({ outcome, ms, limitMs = 0 }: TestResult) =>
@@ -224,56 +355,165 @@ const took = ({ outcome, ms, limitMs = 0 }: TestResult) =>
 /** What makes one result differ from the next. Every update brings new copies of the same ones. */
 const signature = (result?: TestResult) => result && JSON.stringify([result.outcome, result.ms, result.stdout.length, result.exit]);
 
-function Test({ problem, test, name, result, pending, found, debug }: TestProps) {
+const isMac = navigator.platform.startsWith('Mac');
+
+function Test({ problem, test, name, result, pending, found, canRun, canDebug, tests, list, isTabStop, onChange, isRenaming, onRenamed }: TestProps) {
+  const { id } = test;
   const failed = isFailure(result);
   const latest = signature(result);
-  const remembered = folds()[test.id];
+  const remembered = folds()[id];
   // Open what needs attention, but never fold away something the user is reading,
   // and never open again what they folded.
   const [open, setOpenNow] = useState(remembered && remembered.result === latest ? remembered.open : failed || (!test.sample && !test.input));
   const lastResult = useRef(latest);
   const setOpen = (next: boolean) => {
-    vscode.setState({ ...vscode.getState(), folds: { ...folds(), [test.id]: { open: next, result: latest } } });
+    vscode.setState({ ...vscode.getState(), folds: { ...folds(), [id]: { open: next, result: latest } } });
     setOpenNow(next);
   };
   useEffect(() => {
     if (latest !== lastResult.current && failed) setOpen(true);
     lastResult.current = latest;
   }, [latest]);
-  const element = useRef<HTMLElement>(null);
+  const element = useRef<HTMLDivElement>(null);
+  const write = () => element.current!.querySelector('textarea')?.focus();
   useEffect(() => {
     if (!adding || test.sample || test.input) return;
     adding = false;
     element.current!.scrollIntoView({ block: 'nearest' });
-    element.current!.querySelector('textarea')?.focus();
+    write();
   }, []);
 
   useEffect(() => {
     if (found) element.current!.scrollIntoView({ block: 'nearest' });
   }, [found]);
 
+  // As in VS Code's own trees, a plain click selects and folds, and one with a key only selects.
+  const click = (e: MouseEvent) => {
+    const how = e.shiftKey ? 'range' : (isMac ? e.metaKey : e.ctrlKey) ? 'toggle' : 'one';
+    onChange(select(list, id, how));
+    if (how === 'one') setOpen(!open);
+  };
+  const press = (e: KeyboardEvent) => {
+    // The buttons of the row have keys of their own.
+    if (e.target !== e.currentTarget) return;
+    // VS Code tells the list to select everything. The page itself would mark all of its text.
+    if (e.key === 'a' && (e.ctrlKey || e.metaKey)) return e.preventDefault();
+    const isToggle = e.shiftKey && (e.ctrlKey || e.metaKey);
+    const actions: Record<string, () => void> = {
+      ArrowDown: () => onChange(move(list, 1, e.shiftKey)),
+      ArrowUp: () => onChange(move(list, -1, e.shiftKey)),
+      Home: () => onChange(move(list, -Infinity, e.shiftKey)),
+      End: () => onChange(move(list, Infinity, e.shiftKey)),
+      ArrowRight: () => (open ? write() : setOpen(true)),
+      ArrowLeft: () => setOpen(false),
+      ' ': () => setOpen(!open),
+      Escape: () => onChange(selectOne(list)),
+      Enter: () => {
+        onChange(select(list, id, isToggle ? 'toggle' : 'one'));
+        if (!isToggle) setOpen(!open);
+      },
+    };
+    if (!actions[e.key]) return;
+    e.preventDefault();
+    actions[e.key]();
+  };
+
+  const about = targets(list, id);
+  const several = about.length > 1;
+  const context = {
+    webviewSection: 'test',
+    preventDefaultContextMenuItems: true,
+    tests: about,
+    several,
+    canDebug: canDebug && !several,
+    canRename: !test.sample && !several,
+    canDelete: tests.some(test => !test.sample && about.includes(test.id)),
+  };
   const icon = pending ? 'loading' : !result ? 'circle-large-outline' : failed ? 'error' : result.outcome === 'passed' ? 'pass-filled' : 'circle-large-filled';
+  const outcome = pending ? 'running' : result && (result.outcome === 'passed' ? `passed in ${seconds(result.ms)}` : OUTCOMES[result.outcome]);
   return (
-    <article ref={element} class={`test ${failed ? 'failed' : result?.outcome === 'passed' ? 'passed' : ''}`}>
-      <div class="test-title">
-        <button class="test-toggle" aria-expanded={open} onClick={() => setOpen(!open)}>
+    <div ref={element} role="rowgroup" class={`test ${failed ? 'failed' : result?.outcome === 'passed' ? 'passed' : ''}`}>
+      <div
+        id={`test-${id}`}
+        class="test-title"
+        role="row"
+        tabIndex={isTabStop ? 0 : -1}
+        aria-level={1}
+        aria-expanded={open}
+        aria-selected={list.selected.has(id)}
+        aria-label={[name, outcome].filter(Boolean).join(', ')}
+        aria-keyshortcuts={test.sample ? undefined : 'F2 Delete'}
+        data-test={id}
+        data-vscode-context={isRenaming ? undefined : JSON.stringify(context)}
+        onClick={click}
+        onKeyDown={press}
+      >
+        <div class="test-label" role="gridcell">
           <Icon name={open ? 'chevron-down' : 'chevron-right'} />
           <Icon name={icon} spin={pending} />
-          <span class="test-name">{name}</span>
-          {result && (
+          {isRenaming ? (
+            <NameInput
+              name={name}
+              usual={testNames(tests, false).get(id)!}
+              onDone={(name, goBack) => {
+                onRenamed(name);
+                if (goBack) rowOf(id)?.focus();
+              }}
+            />
+          ) : (
+            <span class="test-name" title={name}>
+              {name}
+            </span>
+          )}
+          {result && !isRenaming && (
             <span class="outcome" title={took(result)}>
               {result.outcome === 'passed' ? seconds(result.ms) : OUTCOMES[result.outcome]}
             </span>
           )}
-        </button>
-        <div class="test-tools">
-          <IconButton icon="play" label={`Run ${name}`} onClick={() => send({ type: 'run-test', id: test.id })} />
-          {debug && <IconButton icon="debug-alt" label={`Debug ${name}`} onClick={() => send({ type: 'debug-test', id: test.id })} />}
-          <IconButton icon="trash" label={`Delete ${name}`} onClick={() => send({ type: 'delete-test', id: test.id })} />
         </div>
+        {canRun && !isRenaming && (
+          <div class="test-tools" role="gridcell" onClick={e => e.stopPropagation()}>
+            <IconButton icon="play" label={several ? `Run ${about.length} selected tests` : `Run ${name}`} onClick={() => send({ type: 'run-tests', ids: about })} />
+            {canDebug && <IconButton icon="debug-alt" label={`Debug ${name}`} onClick={() => send({ type: 'debug-test', id })} />}
+          </div>
+        )}
       </div>
-      {open && <TestBody problem={problem} test={test} result={result} />}
-    </article>
+      {open && (
+        <div role="row" aria-level={2}>
+          <div role="gridcell" onKeyDown={e => e.key === 'Escape' && rowOf(id)?.focus()}>
+            <TestBody problem={problem} test={test} result={result} />
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function NameInput({ name, usual, onDone }: { name: string; usual: string; onDone: (name: string | undefined, goBack: boolean) => void }) {
+  const input = useRef<HTMLInputElement>(null);
+  const isDone = useRef(false);
+  const done = (save: boolean, goBack: boolean) => {
+    if (isDone.current) return;
+    isDone.current = true;
+    onDone(save ? input.current!.value : undefined, goBack);
+  };
+  useEffect(() => input.current!.select(), []);
+  return (
+    <input
+      ref={input}
+      class="name-input"
+      aria-label="Name of the test. Press Enter to save or Escape to cancel."
+      defaultValue={name}
+      placeholder={usual}
+      maxLength={100}
+      spellcheck={false}
+      onClick={e => e.stopPropagation()}
+      onBlur={() => done(true, false)}
+      onKeyDown={e => {
+        e.stopPropagation();
+        if (e.key === 'Enter' || e.key === 'Escape') done(e.key === 'Enter', true);
+      }}
+    />
   );
 }
 
@@ -412,6 +652,7 @@ const folds = (): Record<string, { open: boolean; result?: string }> => vscode.g
 
 const root = document.getElementById('root')!;
 window.addEventListener('message', event => {
+  if ('type' in event.data) return onRequest(event.data as SolveRequest);
   const state = event.data as SolveState;
   render(<App key={state.problem?.id} state={state} />, root);
 });

@@ -34,6 +34,8 @@
 
 .page { max-width: 780px; margin: 0 auto; padding: 14px clamp(16px, 5vw, 40px) 64px; }
 .heading h1 { margin: 0; font-size: 1.75em; font-weight: 600; line-height: 1.25; text-wrap: balance; }
+.title { display: flex; gap: 8px; }
+.title .icon-button { flex: none; align-self: start; margin-top: 0.35em; }
 .facts { margin: 6px 0 0; color: var(--muted); }
 
 /* The numbers that decide which algorithm is fast enough, those in the text included. */

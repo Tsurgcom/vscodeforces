@@ -46,12 +46,13 @@ function Bar({ state }: { state: StatementState }) {
 }
 
 function Heading({ state, limits, files }: { state: StatementState; limits: Article['limits']; files: Article['files'] }) {
-  const { problem, status } = state;
+  const { problem, status, saved } = state;
   return (
     <>
-      <h1>
-        {problemHeading(problem)}
-      </h1>
+      <div class="title">
+        <h1>{problemHeading(problem)}</h1>
+        <IconButton icon={saved ? 'star-full' : 'star-empty'} label={saved ? 'Remove from Saved' : 'Save'} pressed={saved} onClick={() => send({ type: 'save' })} />
+      </div>
       <p class="facts">
         <button class="link" title="Show all problems of this contest" onClick={() => send({ type: 'contest' })}>
           {problem.contestName ?? `Contest ${problem.contestId}`}

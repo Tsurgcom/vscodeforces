@@ -118,7 +118,7 @@ export class Tabs implements vscode.Disposable {
       await vscode.commands.executeCommand('vscode.open', resource, options);
       const blank = await opened();
       let target: { request: string; url?: string; urlFilter?: string } = { request: 'attach', urlFilter: 'about:blank' };
-      if (before.some(other => other.label === blank.label)) {
+      if (before.some(({ label }) => label === blank.label || label === 'about:blank')) {
         // With another blank tab around, the debugger would ask which one is meant.
         await closeTab(blank);
         tab = undefined;
@@ -137,7 +137,7 @@ export class Tabs implements vscode.Disposable {
           target = { request: 'launch', url: emptyPage() };
         }
       }
-      const started = await vscode.debug.startDebugging(
+      const starting = vscode.debug.startDebugging(
         undefined,
         {
           type: 'editor-browser',
@@ -151,6 +151,8 @@ export class Tabs implements vscode.Disposable {
         },
         QUIET,
       );
+      // It waits for as long as the debugger has a question, and every other page waits with it.
+      const started = await Promise.race([starting, pause(20_000)]);
       const session = started && (await Promise.race([page, pause(10_000)]));
       if (!session || !tab) throw new TabError('VS Code could not connect to its browser tab.');
       const connected = await Tab.connect(tab, session);

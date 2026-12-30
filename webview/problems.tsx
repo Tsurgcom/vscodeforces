@@ -87,12 +87,13 @@ function sections(catalog: CatalogData, state: ProblemsState, closed: SectionId[
           removal: item.local ? 'remove' : group === 'started' ? 'dismiss' : undefined,
         }),
       );
+  const started = mine('started');
   const suggested = state.suggested.flatMap(({ id, reason }): ProblemRow[] => {
-    const row = byId.get(id);
+    const row = started.some(item => item.id === id) ? undefined : byId.get(id);
     return row ? [{ ...fromCatalog(row, state), tooltip: reason, removal: 'dismiss' }] : [];
   });
   const all: [SectionId, string, () => ProblemRow[], number, string?][] = [
-    ['started', 'In Progress', () => mine('started'), mine('started').length],
+    ['started', 'In Progress', () => started, started.length],
     ['suggested', 'Suggested', () => suggested, catalog.rows.length, `rated around ${state.level}`],
     ['saved', 'Saved', () => mine('saved'), mine('saved').length],
     ['solved', 'Solved', () => mine('solved'), mine('solved').length],

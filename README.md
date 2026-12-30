@@ -3,12 +3,12 @@
 Browse, solve, test and submit Codeforces problems without leaving VS Code.
 
 - **Problemset**: one list with what you have in progress, suggestions, saved and solved problems, and everything else. Search by name, number or your own notes, and filter by rating, tag and status. Arrow keys move and fold, `Enter` opens, `S` saves.
-- **Suggestions** come from your own history: the next problem from each round you took part in, topics you have solved less than usual at your rating, and something harder. Hover one to see why it is there. They change daily; the icons beside the heading set the rating or pick others.
+- **Suggestions** come from your own history: the next problem from each round you took part in, topics you have solved less than usual at your rating, something harder, and problems that took you many tries or the editorial, a week or more later. Hover one to see why it is there. They change daily; the icons beside the heading set the rating or pick others.
 - **Statements** open next to your code and follow the file you are editing. All limits are gathered at the top; hover a variable to see its own, or a footnote mark to read the note. Hover a sample line to see which output belongs to it. After a run, verdicts and wrong output appear right in the samples.
 - **Tests**: samples arrive on their own. Add your own, run everything with `Ctrl+Alt+T`, and see exactly which values differ.
 - **Stress Test**, in the `…` menu of the Solve view, runs random tests until your solution fails one, and adds that one to your tests. You write two small programs beside your solution: a generator, `C.gen.py`, and a slow solution that is sure to be right, `C.brute.py`.
 - **Checkers and judges**: for problems with several right answers, **Create Checker** makes the program that decides. For interactive ones, **Create Judge** makes the program your solution talks to, and each test shows who said what.
-- **Contests**: live and upcoming rounds with countdowns. Load a whole round at once and switch between its problems with one press.
+- **Contests**: live and upcoming rounds with countdowns. A running round shows how many have solved each problem and how you are doing. Load a whole round at once and switch between its problems with one press, or have an upcoming one loaded the moment it starts: hover it and press the cloud. VS Code has to be open then.
 - **Submit** with `Ctrl+Alt+S`. It happens in the background, and the verdict appears beside your tests. If your tests fail, you are asked first.
 - **Your own library**: headers you `#include` in C and C++ and modules you `import` in Python are merged into the one file Codeforces takes. Your files stay as they are.
 - **Debug** a single test with the bug icon beside it. The test's input is fed in for you.

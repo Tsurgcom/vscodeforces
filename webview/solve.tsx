@@ -55,11 +55,11 @@ function App({ state }: { state: SolveState }) {
       </header>
       {state.round.length > 1 && (
         <nav class="round" aria-label="Problems in this round">
-          {state.round.map(({ id, index, name, status }) => (
+          {state.round.map(({ id, index, status, tooltip }) => (
             <button
               class={status}
               aria-current={id === problem.id}
-              title={`${index}. ${name}${status ? ` (${status})` : ''}`}
+              title={tooltip}
               onClick={() => id !== problem.id && send({ type: 'open', id })}
             >
               {index}

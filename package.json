@@ -227,6 +227,18 @@
         "title": "Debug Test…",
         "category": "Codeforces",
         "icon": "$(debug-alt)"
+      },
+      {
+        "command": "codeforces.loadAtStart",
+        "title": "Load Problems at Start",
+        "category": "Codeforces",
+        "icon": "$(cloud-download)"
+      },
+      {
+        "command": "codeforces.cancelLoadAtStart",
+        "title": "Don't Load Problems at Start",
+        "category": "Codeforces",
+        "icon": "$(close)"
       }
     ],
     "menus": {
@@ -337,6 +349,16 @@
           "command": "codeforces.contestPage",
           "when": "view == codeforces.contests && viewItem =~ /^contest/",
           "group": "inline@2"
+        },
+        {
+          "command": "codeforces.loadAtStart",
+          "when": "view == codeforces.contests && viewItem == contest.upcoming",
+          "group": "inline@1"
+        },
+        {
+          "command": "codeforces.cancelLoadAtStart",
+          "when": "view == codeforces.contests && viewItem =~ /waiting$/",
+          "group": "inline@1"
         }
       ],
       "editor/title/run": [
@@ -468,6 +490,14 @@
         {
           "command": "codeforces.debug",
           "when": "codeforces.hasProblem"
+        },
+        {
+          "command": "codeforces.loadAtStart",
+          "when": "false"
+        },
+        {
+          "command": "codeforces.cancelLoadAtStart",
+          "when": "false"
         }
       ]
     },

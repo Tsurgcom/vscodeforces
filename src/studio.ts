@@ -2,7 +2,7 @@ import { mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join } from 'node:path';
 import * as vscode from 'vscode';
 import { Accounts } from './accounts';
-import { Api, type ApiSubmission } from './api';
+import { Api, type ApiContest, type ApiSubmission } from './api';
 import { merge } from './bundle';
 import { Catalog } from './catalog';
 import { ContestTree, contestIdOf, duration } from './contests';
@@ -35,7 +35,10 @@ import {
 } from './model';
 import { Outgoing } from './outgoing';
 import { NeedsPerson, PageClosed, PageError, type PageState, Pages, explain } from './pages';
+import { ReviewList } from './review';
+import { describeProblem } from './rounds';
 import { CompileError, build, runAll, runTest } from './runner';
+import { RoundStarter } from './starter';
 import { expandHome, inspectFolder } from './paths';
 import { StatementPanel } from './statement';
 import { Store, newTestId, sourceFor } from './store';
@@ -49,6 +52,8 @@ const TEXT_SIZE = 'statementTextSize';
 const TEXT_SIZES = [0.9, 1, 1.12, 1.25, 1.4, 1.6];
 const DEFAULT_TEXT_SIZE = 1.12;
 const OUTPUT_SCHEME = 'codeforces-output';
+/** Someone who has done nothing in VS Code for this long is not in the middle of something. */
+const IDLE_MS = 10 * 60_000;
 
 const settings = () => vscode.workspace.getConfiguration('codeforces');
 const setContext = (key: string, value: unknown) =>
@@ -93,12 +98,16 @@ export class Studio implements vscode.Disposable {
   /** How loading is going, by problem. */
   private readonly loads = new Map<string, PageLoad>();
   private readonly disposables: vscode.Disposable[] = [];
+  /** When the user last wrote, moved the cursor or opened a problem here. */
+  private lastBusy = 0;
 
   private readonly api = new Api();
   private readonly accounts: Accounts;
   private readonly catalog: Catalog;
   private readonly contests: ContestTree;
   private readonly library: Library;
+  private readonly reviews: ReviewList;
+  private readonly starter: RoundStarter;
   private readonly clock = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 50);
   private readonly statement: StatementPanel;
   private readonly tracker: SubmissionTracker;
@@ -136,20 +145,50 @@ export class Studio implements vscode.Disposable {
         onChange: () => {
           this.library.invalidate();
           this.problemsView.update();
+          this.contests.repaint();
           this.refresh();
         },
       },
     );
-    this.contests = new ContestTree(this.api, this.catalog, () => {
-      this.library.invalidate();
-      this.problemsView.update();
+    this.contests = new ContestTree(this.api, this.catalog, {
+      onNames: () => {
+        this.library.invalidate();
+        this.problemsView.update();
+      },
+      onRound: () => {
+        this.refresh();
+        void this.catalog.loadLatest().then(() => this.updateClock());
+      },
+      isMine: id => this.starter.has(id) || id in this.catalog.progress.contests || this.round(id).length > 0,
+      loaded: id => this.round(id),
+      isWaiting: id => this.starter.has(id),
     });
+    this.starter = new RoundStarter(context.globalState, join(globalStorageUri.fsPath, 'rounds'), {
+      find: async (id, soon) => (soon ? this.contests.find(id) : this.contests.known(id)),
+      load: id => this.loadStarted(id),
+      onGaveUp: (name, error) =>
+        void vscode.window.showWarningMessage(`Couldn't load the problems of ${name}. ${error instanceof Error ? error.message : String(error)}`),
+      onChange: () => this.contests.repaint(),
+      isInFront: () => vscode.window.state.focused,
+    });
+    this.reviews = new ReviewList(
+      context.globalState,
+      id => {
+        const problem = this.find(id) ?? this.catalog.get(id);
+        return problem ? this.catalog.idOf(problem) : id;
+      },
+      () => {
+        this.library.invalidate();
+        this.problemsView.update();
+      },
+    );
     this.library = new Library(
       context.globalState,
       this.catalog,
       () => this.store,
       () => this.accounts.active?.rating,
       id => this.contests.nameOf(id),
+      this.reviews,
     );
     this.statement = new StatementPanel(
       extensionUri,
@@ -178,7 +217,9 @@ export class Studio implements vscode.Disposable {
       vscode.commands.registerCommand(`codeforces.${name}`, (...args) => this.guard(async () => action(...args)));
     const contestTimer = setInterval(() => {
       if (contestView.visible) this.contests.repaint();
+      if (this.solveView.visible && this.active && this.contests.running(this.active.contestId)) this.solveView.update();
       void this.contests.update().then(() => this.updateClock());
+      void this.guard(() => this.starter.check());
     }, 30_000);
     const contestView = vscode.window.createTreeView('codeforces.contests', { treeDataProvider: this.contests });
 
@@ -186,6 +227,11 @@ export class Studio implements vscode.Disposable {
       contestView,
       this.clock,
       { dispose: () => clearInterval(contestTimer) },
+      this.starter,
+      vscode.window.onDidChangeTextEditorSelection(({ kind }) => {
+        // Moved by the user, not by a program such as an output channel.
+        if (kind !== undefined) this.lastBusy = Date.now();
+      }),
       vscode.window.registerWebviewViewProvider('codeforces.solve', this.solveView),
       vscode.window.registerWebviewViewProvider('codeforces.problems', this.problemsView, {
         webviewOptions: { retainContextWhenHidden: true },
@@ -248,7 +294,11 @@ export class Studio implements vscode.Disposable {
       this.outgoing,
       command('debug', () => this.debugTest()),
       this.debug,
+      command('loadAtStart', (node: { contest: ApiContest }) => this.starter.add(node.contest)),
+      command('cancelLoadAtStart', (node: { contest: ApiContest }) => this.starter.cancel(node.contest.id)),
     );
+    this.clock.command = 'codeforces.contests.focus';
+    void this.guard(() => this.starter.check());
     this.showAccount();
     this.onEditor(vscode.window.activeTextEditor);
   }
@@ -463,15 +513,17 @@ export class Studio implements vscode.Disposable {
       run: this.run,
       submission: this.active && this.submissions.get(this.active.id),
       judged: Boolean(this.helpers.judge),
-      round: this.active
-        ? this.round(this.active.contestId).map(problem => ({
-            id: problem.id,
-            index: problem.index,
-            name: problem.name,
-            status: this.catalog.status(problem),
-          }))
-        : [],
+      round: this.active ? this.roundState(this.active.contestId) : [],
     };
+  }
+
+  private roundState(contestId: number): SolveState['round'] {
+    const running = this.contests.running(contestId);
+    return (running ?? this.round(contestId)).map(problem => {
+      const ref = { contestId, index: problem.index, name: problem.name };
+      const status = this.catalog.status(ref);
+      return { id: problemId(ref), index: ref.index, status, tooltip: describeProblem(problem, status, this.catalog.tries(ref)).tooltip };
+    });
   }
 
   // Opening and importing
@@ -496,6 +548,7 @@ export class Studio implements vscode.Disposable {
   private async openProblem(ref: ProblemRef) {
     const request = ++this.request;
     const current = () => request === this.request;
+    this.lastBusy = Date.now();
     await this.catalog.restore();
     const id = (this.wanted = problemId(ref));
     let problem = this.find(id) ?? (await this.cache.readProblem(id));
@@ -658,12 +711,29 @@ export class Studio implements vscode.Disposable {
       id = text ? parseContestId(text) : undefined;
     }
     if (!id) return;
-    const url = `${contestUrl(id)}/problems`;
+    const round = id;
     await vscode.window.withProgress({ location: { viewId: 'codeforces.contests' } }, async () => {
-      const page = await this.pages.read(url);
-      const first = (await this.receive(page)).find(problem => problem.contestId === id);
-      if (!first) throw new PageError(explain(page));
-      await this.openProblem(first);
+      await this.openProblem(await this.loadContest(round));
+    });
+  }
+
+  /** Loads every problem of a round and returns the first. */
+  private async loadContest(id: number): Promise<Problem> {
+    const page = await this.pages.read(`${contestUrl(id)}/problems`);
+    const first = (await this.receive(page)).find(problem => problem.contestId === id);
+    if (!first) throw new PageError(explain(page));
+    return first;
+  }
+
+  /** Loads a round the user has been waiting for, and gets out of the way if they are doing something else. */
+  private async loadStarted(id: number) {
+    const first = await vscode.window.withProgress({ location: { viewId: 'codeforces.contests' } }, () => this.loadContest(id));
+    this.contests.repaint();
+    void this.guard(async () => {
+      if (Date.now() - this.lastBusy > IDLE_MS) return this.openProblem(first);
+      const open = `Open Problem ${first.index}`;
+      const message = `${this.contests.nameOf(id) ?? first.contestName ?? `Contest ${id}`} has started.`;
+      if ((await vscode.window.showInformationMessage(message, open)) === open) await this.openProblem(first);
     });
   }
 
@@ -784,6 +854,7 @@ export class Studio implements vscode.Disposable {
     await vscode.commands.executeCommand('codeforces.solve.focus', { preserveFocus: true });
     if (!tests.length) return;
 
+    void this.noteMerging();
     const store = this.storeOf(problem);
     const helpers = await this.readyHelpers(file);
     this.runner?.abort();
@@ -1209,15 +1280,14 @@ export class Studio implements vscode.Disposable {
     return true;
   }
 
-  /** Shows the time left while the active problem belongs to a round that is running. */
+  /** Shows the time left in the round of the active problem, or in another one the user takes part in. */
   private async updateClock() {
     const { active } = this;
-    const contest = active && (await this.contests.find(active.contestId));
+    if (active) await this.contests.find(active.contestId);
     if (active !== this.active) return;
-    const start = contest?.startTimeSeconds ?? 0;
-    const left = contest ? start + contest.durationSeconds - Date.now() / 1000 : 0;
-    if (!contest || left <= 0 || start > Date.now() / 1000) return this.clock.hide();
-    this.clock.text = `$(clock) ${duration(left)} left`;
+    const contest = this.contests.counting(active?.contestId);
+    if (!contest) return this.clock.hide();
+    this.clock.text = `$(clock) ${duration((contest.startTimeSeconds ?? 0) + contest.durationSeconds - Date.now() / 1000)} left`;
     this.clock.tooltip = contest.name;
     this.clock.show();
   }

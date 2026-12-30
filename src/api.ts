@@ -19,6 +19,16 @@ export interface ApiContest {
   startTimeSeconds?: number;
 }
 
+export interface RoundProblem extends ApiProblem {
+  /** Participants who solved it in the round. Unknown if Codeforces did not say. */
+  solvedCount?: number;
+}
+
+interface Standings {
+  problems: ApiProblem[];
+  rows: { problemResults: { points: number }[] }[];
+}
+
 export interface ApiSubmission {
   id: number;
   contestId?: number;
@@ -49,14 +59,14 @@ export class Api {
   private last = 0;
 
   private call<T>(method: string, params: Record<string, string | number> = {}): Promise<T> {
-    const next = this.tail.then(async () => {
+    // Only the starts are spaced out, so that a slow answer does not hold up a submission.
+    const turn = this.tail.then(async () => {
       const wait = this.last + SPACING - Date.now();
       if (wait > 0) await new Promise(resolve => setTimeout(resolve, wait));
       this.last = Date.now();
-      return this.request<T>(method, params);
     });
-    this.tail = next.catch(() => {});
-    return next;
+    this.tail = turn;
+    return turn.then(() => this.request<T>(method, params));
   }
 
   private async request<T>(method: string, params: Record<string, string | number>): Promise<T> {
@@ -103,10 +113,14 @@ export class Api {
     return this.call<ApiContest[]>('contest.list', { gym: 'false' });
   }
 
-  async contestProblems(contestId: number) {
-    // Codeforces refuses this call if it asks for fewer rows, so the whole table comes along.
-    const { problems } = await this.call<{ problems: ApiProblem[] }>('contest.standings', { contestId });
-    return problems;
+  /**
+   * The problems of a round that has started, and how many participants have solved each.
+   * Codeforces refuses this call if it asks for fewer rows, so the whole table comes along.
+   * Everyone gets the same copy, which its servers keep for a minute.
+   */
+  async contestProblems(contestId: number): Promise<RoundProblem[]> {
+    const { problems, rows } = await this.call<Standings>('contest.standings', { contestId });
+    return withSolved(problems, rows);
   }
 
   submissions(handle: string, count?: number) {
@@ -119,6 +133,10 @@ export class Api {
 }
 
 export type CatalogProblem = Awaited<ReturnType<Api['problemset']>>[number];
+
+/** Adds up the columns of the standings. */
+export const withSolved = (problems: ApiProblem[], rows: Standings['rows']): RoundProblem[] =>
+  problems.map((problem, i) => ({ ...problem, solvedCount: rows.filter(row => row.problemResults[i]?.points > 0).length }));
 
 const VERDICTS: Record<string, string> = {
   OK: 'Accepted',
@@ -156,6 +174,8 @@ export function isStale(contests: ApiContest[], fetchedAt: number, now: number):
   return contests.some(({ phase, startTimeSeconds: start = 0, durationSeconds }) => {
     if (phase === 'FINISHED') return false;
     const moments = [start * 1000, (start + durationSeconds) * 1000];
+    // Due to start, but not started when we asked: rounds get put off at the last minute.
+    if (phase === 'BEFORE' && moments[0] <= fetchedAt && age > 2 * MINUTE) return true;
     // After the end come system tests, whose own end is not announced.
     return moments.some(moment => moment > fetchedAt && moment <= now) || (moments[1] <= now && age > 5 * MINUTE);
   });

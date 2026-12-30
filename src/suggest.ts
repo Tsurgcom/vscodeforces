@@ -10,7 +10,7 @@ export interface Suggestion {
 export interface Suggestions {
   /** Tried before and never solved. */
   unfinished: (Suggestion & { last: number })[];
-  /** New problems, easiest first. */
+  /** New problems and those to solve again, easiest first. */
   fresh: Suggestion[];
 }
 
@@ -20,6 +20,8 @@ export interface SuggestInput {
   level: number;
   /** Problems to leave out: dismissed ones, and ones already open in the folder. */
   skip: (id: string) => boolean;
+  /** Problems that are due to be solved again. */
+  reviews?: Suggestion[];
   /** Changes the picks. The same seed always gives the same ones. */
   seed: string;
   /** Seconds. */
@@ -61,6 +63,8 @@ export function suggest(input: SuggestInput): Suggestions {
     }
   };
 
+  const { reviews = [] } = input;
+  add(problems.filter(p => reviews.some(({ id }) => id === p.id)), ({ id }) => reviews.find(review => review.id === id)!.reason);
   const leftOver = upsolve(input, free);
   add(leftOver.map(({ problem }) => problem), problem => leftOver.find(item => item.problem === problem)!.reason);
 
@@ -75,7 +79,7 @@ export function suggest(input: SuggestInput): Suggestions {
   add(best(above, 2, input), () => 'Harder than your level');
 
   return {
-    unfinished: unfinished(input),
+    unfinished: unfinished(input).filter(({ id }) => !reviews.some(review => review.id === id)),
     fresh: fresh.sort((a, b) => a.rating - b.rating).map(({ id, reason }) => ({ id, reason })),
   };
 }
@@ -165,7 +169,7 @@ function best(problems: CatalogProblem[], count: number, { seed }: SuggestInput)
 }
 
 /** A number from 0 to 1 that depends only on the text (FNV-1a). */
-function random(text: string): number {
+export function random(text: string): number {
   let hash = 0x811c9dc5;
   for (let i = 0; i < text.length; i++) hash = Math.imul(hash ^ text.charCodeAt(i), 0x01000193);
   hash ^= hash >>> 15;

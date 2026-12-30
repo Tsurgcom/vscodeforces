@@ -315,12 +315,12 @@
         {
           "command": "codeforces.save",
           "when": "view == codeforces.solve && !codeforces.saved",
-          "group": "1_view@5"
+          "group": "navigation@0"
         },
         {
           "command": "codeforces.unsave",
           "when": "view == codeforces.solve && codeforces.saved",
-          "group": "1_view@5"
+          "group": "navigation@0"
         },
         {
           "command": "codeforces.openEditorial",
@@ -437,16 +437,6 @@
           "command": "codeforces.submit",
           "when": "codeforces.solutionActive && !activeWebviewPanelId && !activeCustomEditorId",
           "group": "navigation@2"
-        },
-        {
-          "command": "codeforces.save",
-          "when": "(activeWebviewPanelId == 'codeforces.statement' || activeCustomEditorId == 'codeforces.question') && !codeforces.saved",
-          "group": "navigation@1"
-        },
-        {
-          "command": "codeforces.unsave",
-          "when": "(activeWebviewPanelId == 'codeforces.statement' || activeCustomEditorId == 'codeforces.question') && codeforces.saved",
-          "group": "navigation@1"
         },
         {
           "command": "codeforces.openEditorial",

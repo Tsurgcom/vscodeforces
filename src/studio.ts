@@ -769,6 +769,7 @@ export class Studio implements vscode.Disposable {
       run: problem.id === this.active?.id ? this.run : { phase: 'idle' },
       page: this.loads.get(problem.id),
       status: this.catalog.status(problem),
+      saved: this.library.isSaved(problem.id),
       previous: neighbour(-1),
       next: neighbour(1),
       textSize: this.textSize / 100,
@@ -789,6 +790,8 @@ export class Studio implements vscode.Disposable {
         return this.startSolving(problem);
       case 'contest':
         return this.showContest(problem.contestId);
+      case 'save':
+        return this.toggleSaved(problem.id);
       case 'run':
         await this.syncing;
         // With a tab for each problem, the button may be pressed before its question is known to be in front.

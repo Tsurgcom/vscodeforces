@@ -93,6 +93,7 @@ export interface StatementContext {
   page?: PageLoad;
   run: RunState;
   status?: ProgressStatus;
+  saved: boolean;
   /** Neighbours among the imported problems of the round. */
   previous?: { id: string; name: string };
   next?: { id: string; name: string };
@@ -119,6 +120,7 @@ export type StatementMessage =
   | { type: 'open'; id: string }
   | { type: 'start' }
   | { type: 'contest' }
+  | { type: 'save' }
   /** Runs one test, or all of them. */
   | { type: 'run'; id?: string }
   | FilterChange

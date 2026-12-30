@@ -3,7 +3,8 @@
   --radius: 4px;
   --mono: var(--vscode-editor-font-family, monospace);
   --muted: var(--vscode-descriptionForeground);
-  --line: var(--vscode-widget-border, var(--vscode-panel-border, rgba(128, 128, 128, 0.25)));
+  /* The border colours of some themes are those of the background. */
+  --line: var(--vscode-contrastBorder, color-mix(in srgb, var(--vscode-foreground) 16%, transparent));
   --good: var(--vscode-charts-green, #4cbf56);
   --bad: var(--vscode-testing-iconFailed, #ff5b5b);
   --warn: var(--vscode-editorWarning-foreground, #e0a030);

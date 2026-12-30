@@ -90,17 +90,26 @@
 .popover > :last-child { margin-bottom: 0; }
 .popover-limits { display: grid; gap: 2px; }
 
-/* Panes sit side by side when their lines fit, and stack when they don't. */
-.sample { display: flex; flex-wrap: wrap; margin: 0 0 12px; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+/* All samples share two columns, of the same width if the lines fit in there. If they don't fit at all, the panes are stacked. */
+.sample-tests { display: grid; grid-template-columns: repeat(2, minmax(max-content, 1fr)); }
+.sample-tests > * { grid-column: 1 / -1; min-width: 0; }
+.sample { display: grid; grid-template-columns: subgrid; margin: 0 0 12px; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+/* As a grid, Chromium forgets to make room for a scrollbar here. */
+.sample-tests.stacked, .stacked .sample { display: block; }
 .sample.failed { border-color: var(--bad); }
-.sample-head { display: flex; flex: 0 0 100%; align-items: center; gap: 12px; min-height: 30px; padding: 0 6px 0 12px; border-bottom: 1px solid var(--line); font-size: var(--vscode-font-size, 13px); }
+.sample-head { display: flex; grid-column: 1 / -1; align-items: center; gap: 12px; min-height: 30px; padding: 0 6px 0 12px; border-bottom: 1px solid var(--line); font-size: var(--vscode-font-size, 13px); }
 .sample-head:empty { display: none; }
 .sample-name { flex: none; }
 .verdict { display: flex; flex: 1; align-items: center; gap: 6px; min-width: 0; }
 .verdict.good { color: var(--good-text); }
 .bad { color: var(--bad-text); }
 .samples-tools { display: flex; align-items: center; gap: 12px; font-size: var(--vscode-font-size, 13px); font-weight: normal; }
-.pane { flex: 1 1 max-content; min-width: min(112px, 100%); max-width: 100%; box-shadow: 0 0 0 0.5px var(--line); }
+.pane { min-width: 0; }
+.pane:only-of-type { grid-column: 1 / -1; }
+.pane.output { border-left: 1px solid var(--line); }
+.stacked .pane.output { border-top: 1px solid var(--line); border-left: 0; }
+/* What the user's program prints must not move the columns. */
+.pane.yours { grid-column: 1 / -1; contain: inline-size; border-top: 1px solid var(--line); }
 .pane-label { display: flex; align-items: center; justify-content: space-between; min-height: 30px; padding: 0 6px 0 12px; color: var(--muted); font-size: var(--vscode-font-size, 13px); }
 .sample pre { max-height: 420px; margin: 0; padding: 2px 12px 12px; overflow: auto; font: calc(var(--vscode-editor-font-size, 13px) * var(--text-size) / 1.12) / 1.55 var(--mono); white-space: pre; }
 /* All lines are as wide as the longest one, or else as the pane. */

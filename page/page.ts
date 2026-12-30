@@ -16,12 +16,15 @@ export function read(): PageState {
   const { body, readyState, title } = document;
   const checking =
     '_cf_chl_opt' in window || /^Just a moment/i.test(title) || /browser is being checked/i.test(body?.innerText.slice(0, 300) ?? '');
+  // What the service worker of Codeforces answers with, at any address, while it can't be reached.
+  const offline = /^\s*Oops! Probably Codeforces can't be reached/i.test(body?.innerText.slice(0, 300) ?? '');
   // Signing in can pass through other sites, which are none of our business.
   const here = /(^|\.)codeforces\.com$/.test(location.hostname);
   const ready = here && readyState !== 'loading' && !checking;
   return {
     ready,
     loaded: here && readyState === 'complete',
+    offline,
     checking,
     path: location.pathname,
     handle: ready ? signedInHandle() : undefined,

@@ -82,6 +82,11 @@
         "icon": "$(go-to-file)"
       },
       {
+        "command": "codeforces.start",
+        "title": "Start Solving",
+        "category": "Codeforces"
+      },
+      {
         "command": "codeforces.run",
         "title": "Run Tests",
         "category": "Codeforces",
@@ -450,8 +455,12 @@
       ],
       "commandPalette": [
         {
+          "command": "codeforces.start",
+          "when": "codeforces.hasProblem && !codeforces.started"
+        },
+        {
           "command": "codeforces.run",
-          "when": "codeforces.hasProblem"
+          "when": "codeforces.started"
         },
         {
           "command": "codeforces.stop",
@@ -459,7 +468,7 @@
         },
         {
           "command": "codeforces.submit",
-          "when": "codeforces.hasProblem"
+          "when": "codeforces.started"
         },
         {
           "command": "codeforces.showStatement",
@@ -535,6 +544,18 @@
         },
         {
           "command": "codeforces.debug",
+          "when": "codeforces.started"
+        },
+        {
+          "command": "codeforces.signIn",
+          "when": "codeforces.hasAccount"
+        },
+        {
+          "command": "codeforces.largerText",
+          "when": "codeforces.hasProblem"
+        },
+        {
+          "command": "codeforces.smallerText",
           "when": "codeforces.hasProblem"
         },
         {

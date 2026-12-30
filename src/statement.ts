@@ -1,6 +1,6 @@
 import * as vscode from 'vscode';
 import type { StatementContext, StatementMessage, StatementState } from './messages';
-import type { Problem } from './model';
+import { type Problem, problemHeading } from './model';
 import type { Store } from './store';
 import { setUpWebview } from './webview';
 
@@ -53,7 +53,7 @@ class StatementView {
   update() {
     const { panel, problem, html } = this;
     if (!problem || !this.ready) return;
-    panel.title = `${problem.index}. ${problem.name}`;
+    panel.title = problemHeading(problem);
     // The file of a problem that has no solution here only has its own notes.
     const notes = problem.source ? (problem.notes ?? '') : this.file?.notes;
     const state: StatementState = { problem, html, notes, ...this.host.context(problem) };
@@ -90,7 +90,7 @@ export class Statements {
     if (this.filesOf(problem).some(({ panel }) => panel.visible && (!problem.source || panel.viewColumn !== vscode.ViewColumn.One))) return this.follow(problem);
     const panel = vscode.window.createWebviewPanel(
       STATEMENT_PANEL,
-      problem.name,
+      problemHeading(problem),
       { viewColumn: vscode.ViewColumn.Beside, preserveFocus: true },
       { enableFindWidget: true, retainContextWhenHidden: true },
     );

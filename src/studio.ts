@@ -31,6 +31,7 @@ import {
   parseContestId,
   plain,
   parseProblemRef,
+  problemHeading,
   problemId,
   problemUrl,
   testNames,
@@ -300,6 +301,7 @@ export class Studio implements vscode.Disposable {
         void this.catalog.loadProgress(true);
       }),
       command('open', (id?: string) => this.openCommand(id)),
+      command('start', () => this.active && this.startSolving(this.active)),
       command('run', () => this.runTests()),
       command('stop', () => this.runner?.abort()),
       command('submit', () => this.submit()),
@@ -553,7 +555,7 @@ export class Studio implements vscode.Disposable {
     const position = round.findIndex(other => other.id === problem.id);
     const neighbour = (step: number) => {
       const other = round[position + step];
-      return other && { id: other.id, name: `${other.index}. ${other.name}` };
+      return other && { id: other.id, name: problemHeading(other) };
     };
     return {
       // Results belong to the active problem, which is not always the one on show.

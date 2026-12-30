@@ -5,6 +5,8 @@ export interface PageState {
   ready: boolean;
   /** Everything on the page has loaded, its scripts included. */
   loaded: boolean;
+  /** Not from Codeforces: its script shows this page of its own when there is no connection. */
+  offline?: boolean;
   /** Codeforces is still deciding whether a person is looking. */
   checking: boolean;
   path: string;

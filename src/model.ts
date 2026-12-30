@@ -154,6 +154,9 @@ export function parseContestId(text: string): number | undefined {
 /** `F. Rank Removal`, or only the letter while the name is unknown. */
 export const problemTitle = ({ id, index, name }: Problem) => (name === id ? index : `${index}. ${name}`);
 
+/** The same for a heading of its own, where a lone letter would say too little. */
+export const problemHeading = (problem: Problem) => (problem.name === problem.id ? problem.id : problemTitle(problem));
+
 /** Makes a title fit for a file or folder on any system. */
 export const fileName = (title: string) => {
   const clean = title.replace(/[<>:"/\\|?*\x00-\x1f]+/g, ' ').replace(/\s+/g, ' ').trim();

@@ -1,5 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import * as vscode from 'vscode';
+import { UNREACHABLE } from './api';
 import { type Account, arrive, HOME, PageError, type PageForm, type PageState, isFormAt, send, SETTLE_MS, signInUrl } from './session';
 import { readFailedTest } from './failed';
 import type { JudgedTest } from './protocol';
@@ -232,7 +233,9 @@ class Page {
   /** What the page shows, or nothing while it moves from one address to the next. */
   async state(): Promise<PageState | undefined> {
     try {
-      return await this.run<PageState>('CodeforcesPage.read()');
+      const state = await this.run<PageState>('CodeforcesPage.read()');
+      if (state.offline) throw new PageError(UNREACHABLE);
+      return state;
     } catch (error) {
       if (error instanceof PageError) throw error;
       return undefined;

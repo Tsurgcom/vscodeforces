@@ -91,3 +91,9 @@
   pointer-events: auto;
 }
 .tools .icon-button { width: 20px; height: 20px; color: inherit; }
+
+/* Names matter most, and numbers in a menu need room next to its arrow. */
+@media (max-width: 230px) {
+  .filters { grid-template-columns: minmax(0, 1fr); }
+  .name + .detail { display: none; }
+}

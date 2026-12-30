@@ -2,7 +2,7 @@ import { render } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { markOutput, tokens } from '../src/checker';
 import type { PageLoad, SolveMessage, SolveState } from '../src/messages';
-import { type Exchange, type SubmissionState, type TestCase, type TestResult, testNames } from '../src/model';
+import { type Exchange, type SubmissionState, type TestCase, type TestResult, problemHeading, testNames } from '../src/model';
 import { Button, Icon, IconButton, OUTCOMES, Rating, inSeconds, isFailure, seconds, vscode } from './shared';
 import './solve.css';
 
@@ -22,11 +22,11 @@ function App({ state }: { state: SolveState }) {
       <header class="head">
         <div class="head-row">
           <h1>
-            {problem.index}. {problem.name}
+            {problemHeading(problem)}
           </h1>
           {problem.rating && <Rating value={problem.rating} />}
         </div>
-        <p class="meta">{problem.contestName ?? problem.id}</p>
+        <p class="meta">{problem.contestName ?? `Contest ${problem.contestId}`}</p>
         <div class="actions">
           {!problem.source ? (
             <Button primary onClick={() => send({ type: 'start' })}>

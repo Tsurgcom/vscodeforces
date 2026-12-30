@@ -12,7 +12,7 @@
   overflow-wrap: anywhere;
 }
 .head .meta { margin-top: 2px; color: var(--muted); font-size: 0.92em; }
-.actions { display: flex; gap: 6px; margin-top: 8px; }
+.actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 
 .notice {
   display: flex;

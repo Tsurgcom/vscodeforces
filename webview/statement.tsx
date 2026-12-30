@@ -1,7 +1,7 @@
 import { type ComponentChildren, render } from 'preact';
 import { markOutput } from '../src/checker';
 import type { PageLoad, StatementMessage, StatementState } from '../src/messages';
-import type { TestResult } from '../src/model';
+import { type TestResult, problemHeading } from '../src/model';
 import { type Article, type Sample, buildArticle, copyButton, element, limitElement } from './article';
 import { Notes } from './notes';
 import { hide } from './popover';
@@ -33,7 +33,7 @@ function Bar({ state }: { state: StatementState }) {
         </nav>
       )}
       <span class="bar-title" aria-hidden="true">
-        {problem.index}. {problem.name}
+        {problemHeading(problem)}
       </span>
       <Button onClick={() => command('openPage')}>Open on Codeforces</Button>
       {!problem.source && (
@@ -50,7 +50,7 @@ function Heading({ state, limits }: { state: StatementState; limits: Article['li
   return (
     <>
       <h1>
-        {problem.index}. {problem.name}
+        {problemHeading(problem)}
       </h1>
       <p class="facts">
         <button class="link" title="Show all problems of this contest" onClick={() => send({ type: 'contest' })}>
@@ -131,7 +131,7 @@ function showResult(sample: Sample, result: TestResult | undefined) {
     }
   }
   const label = result.by ? (result.by === 'judge' ? 'Judge' : 'Checker') : result.exit ? `Your output (${result.exit})` : 'Your output';
-  sample.element.append(element('div', 'pane yours', element('div', 'pane-label', label, ...(result.by ? [] : [copyButton(result.stdout, copy)])), pre));
+  sample.element.append(element('div', 'pane yours', element('div', 'pane-label', label, ...(result.by ? [] : [copyButton(result.stdout, copy, 'Copy your output')])), pre));
 }
 
 const sameInput = (a: string, b: string) => a.trim().replace(/\s+/g, ' ') === b.trim().replace(/\s+/g, ' ');

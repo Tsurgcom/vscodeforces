@@ -52,6 +52,8 @@ export interface ApiUser {
   titlePhoto?: string;
 }
 
+export const UNREACHABLE = "Couldn't reach Codeforces. Check your connection.";
+
 export class ApiError extends Error {}
 
 export class Api {
@@ -78,7 +80,7 @@ export class Api {
       response = await fetch(url, { signal: AbortSignal.timeout(60_000) });
       text = await response.text();
     } catch {
-      throw new ApiError("Couldn't reach Codeforces. Check your connection.");
+      throw new ApiError(UNREACHABLE);
     }
     let body: { status: 'OK'; result: T } | { status: 'FAILED'; comment: string } | undefined;
     try {

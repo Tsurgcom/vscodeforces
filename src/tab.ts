@@ -3,6 +3,7 @@ import { rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import * as vscode from 'vscode';
+import { UNREACHABLE } from './api';
 
 /*
  * Drives one of VS Code's own browser tabs. The tab opens in the background, and
@@ -243,7 +244,7 @@ export class Tab {
   async go(url: string) {
     const { errorText } = await this.send('Page.navigate', { url });
     // Moving on to another address before this one has loaded also ends up here.
-    if (errorText && errorText !== 'net::ERR_ABORTED') throw new TabError('Can’t reach Codeforces. Check your connection.');
+    if (errorText && errorText !== 'net::ERR_ABORTED') throw new TabError(UNREACHABLE);
   }
 
   /** Shows every page from here on in dark colours. */

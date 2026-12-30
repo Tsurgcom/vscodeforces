@@ -89,10 +89,10 @@ function gluePunctuation(container: HTMLElement) {
   }
 }
 
-export function copyButton(text: string, copy: (text: string) => void) {
+export function copyButton(text: string, copy: (text: string) => void, label: string) {
   const button = element('button', 'icon-button', element('i', 'codicon codicon-copy'));
   button.title = 'Copy';
-  button.setAttribute('aria-label', 'Copy');
+  button.setAttribute('aria-label', label);
   button.onclick = () => {
     copy(text);
     button.firstElementChild!.className = 'codicon codicon-check';
@@ -119,7 +119,7 @@ function samplePane(label: string, source: Element, copy: (text: string) => void
     // Leading spaces matter in samples that draw a picture.
     text = pre.textContent = source.textContent!.replace(/\r/g, '').replace(/^\n+|\s+$/g, '');
   }
-  const pane = element('div', 'pane', element('div', 'pane-label', label, copyButton(`${text.replace(/^\n+|\s+$/g, '')}\n`, copy)), pre);
+  const pane = element('div', 'pane', element('div', 'pane-label', label, copyButton(`${text.replace(/^\n+|\s+$/g, '')}\n`, copy, `Copy ${label.toLowerCase()}`)), pre);
   return { pane, text };
 }
 

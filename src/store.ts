@@ -612,6 +612,14 @@ export class Store {
       }
     }
     problem.tests = tests;
+
+    // Moved there and not here.
+    const both = (list: { id: string }[]) => list.map(({ id }) => id).filter(id => left.has(id) && known.has(id));
+    const order = both(before?.tests ?? []).join();
+    if (both(theirs.tests).join() === order || both(tests.filter(test => !test.sample)).join() !== order) return;
+    const place = new Map(theirs.tests.map(({ id }, i) => [id, i]));
+    const placeOf = (test: TestCase) => (test.sample ? -1 : (place.get(test.id) ?? Infinity));
+    problem.tests = [...tests].sort((a, b) => (placeOf(a) === placeOf(b) ? 0 : placeOf(a) - placeOf(b)));
   }
 
   private async write(path: string, text: string) {

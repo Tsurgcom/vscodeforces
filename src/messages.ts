@@ -38,6 +38,8 @@ export type SolveMessage =
   | { type: 'debug-test'; id: string }
   /** An empty name brings the usual one back. */
   | { type: 'rename-test'; problem: string; id: string; name: string }
+  /** In front of another test, or to the end. */
+  | { type: 'move-tests'; problem: string; ids: string[]; before?: string }
   | { type: 'delete-tests'; ids: string[] }
   /** The tests that a key pressed now is about. None while the keyboard is elsewhere. */
   | { type: 'focus-tests'; ids: string[] }

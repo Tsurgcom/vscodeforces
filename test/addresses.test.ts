@@ -5,7 +5,7 @@ import { filterFor, isSamePage } from '../src/addresses';
 test('a tab is looked for by its address, without the place on the page', () => {
   assert.equal(filterFor('https://codeforces.com/contest/4/problem/A'), 'https://codeforces.com/contest/4/problem/A');
   assert.equal(filterFor('https://codeforces.com/blog/entry/77?locale=ru#comment-5'), 'https://codeforces.com/blog/entry/77?locale=ru');
-  assert.equal(filterFor('https://codeforces.com/'), 'https://codeforces.com/');
+  assert.equal(filterFor('https://codeforces.com/'), 'https://codeforces.com/{,}');
 });
 
 test('addresses that VS Code would misread are not looked for', () => {

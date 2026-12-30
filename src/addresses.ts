@@ -5,6 +5,8 @@
 export function filterFor(url: string): string | undefined {
   const { href, hash, pathname, searchParams } = new URL(url);
   const isPlain = /^[\w./-]*$/.test(pathname) && [...searchParams].every(([, value]) => /^[\w.-]+$/.test(value));
+  // A pattern of only a slash matches nothing, so this one adds a choice between nothing and nothing.
+  if (pathname === '/' && !searchParams.size) return `${href.slice(0, href.length - hash.length)}{,}`;
   return isPlain ? href.slice(0, href.length - hash.length) : undefined;
 }
 

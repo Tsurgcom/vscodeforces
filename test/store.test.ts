@@ -3,7 +3,7 @@ import { chmod, mkdir, mkdtemp, readFile, readdir, rename, rm, symlink, writeFil
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
-import { type Outcome, type Problem, type RunState, type TestCase, fileName, renameTest } from '../src/model';
+import { type Outcome, type Problem, type RunState, type TestCase, fileName, moveTests, renameTest } from '../src/model';
 import { Store, contestFileName, questionName, sourceFor, writeNotes } from '../src/store';
 import { testVerdict } from '../src/verdict';
 
@@ -403,6 +403,24 @@ test('names of tests survive what others do', async () => {
   renameTest(problem.tests, 'mine', 'here');
   await store.save(problem);
   assert.deepEqual(await again(), [['here', 'theirs']], 'of two names, the last one saved');
+});
+
+test('the order of tests survives what others do', async () => {
+  const { root, store, problem } = await started('order');
+  problem.tests.push(...['b', 'c'].map(id => ({ id, input: id, expected: '', sample: false })));
+  await store.save(problem);
+  const there = await Store.open(root);
+  const theirs = there.get('2302A')!;
+  const order = async () => (await Store.open(root)).get('2302A')!.tests.map(({ id }) => id).slice(1).join();
+
+  theirs.tests = moveTests(theirs.tests, ['c'], 'mine')!;
+  await there.save(theirs);
+  problem.tests.find(({ id }) => id === 'b')!.input = 'new';
+  await store.save(problem);
+  assert.equal(await order(), 'c,mine,b', 'moved there and edited here');
+  problem.tests = moveTests(problem.tests, ['c'])!;
+  await store.save(problem);
+  assert.equal(await order(), 'mine,b,c', 'moved here');
 });
 
 test('a problem that another window has started is not forgotten by this one', async () => {

@@ -36,7 +36,9 @@ import {
   problemHeading,
   problemId,
   problemUrl,
+  moveTests,
   renameTest,
+  stepTests,
   testNames,
 } from './model';
 import { Outgoing } from './outgoing';
@@ -401,6 +403,7 @@ export class Studio implements vscode.Disposable {
       command('stop', () => this.runner?.abort()),
       command('submit', from => this.inFront(from).then(() => this.submit())),
       command('showStatement', from => this.inFront(from).then(() => this.showStatement())),
+      command('openSite', () => this.showPage(HOME)),
       command('openPage', () => this.active && this.showPage(problemUrl(this.active))),
       command('openEditorial', () => this.active && this.openEditorial(this.active)),
       command('showAccepted', () => this.active && this.showAccepted(this.active)),
@@ -447,6 +450,8 @@ export class Studio implements vscode.Disposable {
       command('runSelectedTests', (row?: TestRow) => this.runTests(this.testsOf(row))),
       command('debugTest', (row?: TestRow) => this.debugTest(this.testsOf(row)[0])),
       command('renameTest', (row?: TestRow) => this.askForName(this.testsOf(row))),
+      command('moveTestsUp', (row?: TestRow) => this.stepTests(this.testsOf(row), -1)),
+      command('moveTestsDown', (row?: TestRow) => this.stepTests(this.testsOf(row), 1)),
       command('deleteTests', (row?: TestRow) => this.deleteTests(this.testsOf(row))),
       command('selectAllTests', () => this.solveView.post({ type: 'select-tests' } satisfies SolveRequest)),
       this.debug,
@@ -2031,6 +2036,10 @@ export class Studio implements vscode.Disposable {
       this.refresh();
       return this.storeOf(target).save(target);
     }
+    if (message.type === 'move-tests') {
+      const target = this.find(message.problem);
+      return target && this.reorder(target, moveTests(target.tests, message.ids, message.before));
+    }
     if (!problem) return;
     const store = this.storeOf(problem);
     switch (message.type) {
@@ -2088,6 +2097,17 @@ export class Studio implements vscode.Disposable {
     // A menu has the keyboard until now.
     await vscode.commands.executeCommand('codeforces.solve.focus');
     this.solveView.post({ type: 'rename-test', id } satisfies SolveRequest);
+  }
+
+  private async reorder(problem: Problem, tests: TestCase[] | undefined) {
+    if (!tests) return;
+    problem.tests = tests;
+    this.refresh();
+    await this.storeOf(problem).save(problem);
+  }
+
+  private stepTests(ids: string[], by: 1 | -1) {
+    return this.active && this.reorder(this.active, stepTests(this.active.tests, ids, by));
   }
 
   /** Deletes tests in one step, which can be undone. Samples belong to the problem and stay. */

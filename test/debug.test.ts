@@ -7,7 +7,7 @@ import { after, before, test } from 'node:test';
 import { type Target, canDebug, debugCompile, debuggersFor, pickDebugger, withOverride } from '../src/debuggers';
 import { javaClasses } from '../src/java';
 import { type Language, builtinLanguages, isInstalled } from '../src/languages';
-import { type TestCase, renameTest, testNames } from '../src/model';
+import { type TestCase, moveTests, renameTest, stepTests, testNames } from '../src/model';
 import { build } from '../src/runner';
 
 const helpers = resolve('media/debug');
@@ -75,6 +75,35 @@ test('a test with a name leaves the others theirs', () => {
   Object.assign(tests[0], { name: 'x' });
   Object.assign(tests[1], { name: { not: 'text' } });
   assert.deepEqual(names(), ['Sample 1', 'My test 1', 'My test 2', 'Codeforces test 7']);
+});
+
+test('tests that move keep what they are called', () => {
+  let tests: TestCase[] = ['s', '1', '2', '3', 'f'].map(id => ({ id, input: '', expected: '', sample: id === 's', ...(id === 'f' && { judgeTest: 7 }) }));
+  const names = () => [...testNames(tests).values()];
+  const go = (next?: TestCase[]) => {
+    assert.ok(next);
+    tests = next;
+    return names();
+  };
+  assert.deepEqual(go(moveTests(tests, ['3'], '1')), ['Sample 1', 'My test 3', 'My test 1', 'My test 2', 'Codeforces test 7']);
+  tests.push({ id: 'n', input: '', expected: '', sample: false });
+  assert.equal(names().at(-1), 'My test 4');
+  tests = tests.filter(({ id }) => id !== '1');
+  assert.equal(new Set(names()).size, tests.length, 'no two have the same name');
+  assert.deepEqual(go(moveTests(tests, ['3', 's'])), ['Sample 1', 'My test 2', 'Codeforces test 7', 'My test 4', 'My test 3'], 'samples stay on top');
+  assert.equal(moveTests(tests, ['3']), undefined);
+  assert.equal(moveTests(tests, ['s'], '2'), undefined);
+});
+
+test('a test that comes back to its place needs no name', () => {
+  const tests: TestCase[] = ['1', '2', '3'].map(id => ({ id, input: '', expected: '', sample: false }));
+  const down = stepTests(tests, ['1'], 1)!;
+  assert.deepEqual(down.map(({ id }) => id), ['2', '1', '3']);
+  assert.equal(stepTests(down, ['2'], -1), undefined);
+  assert.equal(stepTests(down, ['1', '3'], 1), undefined);
+  const back = stepTests(down, ['1'], -1)!;
+  assert.deepEqual(back.map(({ id, name }) => [id, name]), [['1', undefined], ['2', undefined], ['3', undefined]]);
+  assert.deepEqual(stepTests(back, ['1', '2'], 1)!.map(({ id }) => id), ['3', '1', '2'], 'several go together');
 });
 
 test('the helpers give a solution its input', async () => {

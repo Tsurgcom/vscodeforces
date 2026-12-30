@@ -4,6 +4,7 @@ import { markOutput, tokens } from '../src/checker';
 import type { PageLoad, SolveMessage, SolveRequest, SolveState, StressPart } from '../src/messages';
 import { type Exchange, type SubmissionState, type TestCase, type TestResult, problemHeading, testNames } from '../src/model';
 import { CheckBox, Count, Toolbar, useChoosing } from './operations';
+import { useReorder } from './reorder';
 import { type Selection, follow, move, rowsOf, select, selectAll, selectOne, startWith, targets } from './selection';
 import { Button, Icon, IconButton, OUTCOMES, Rating, inSeconds, isFailure, seconds, vscode } from './shared';
 import './solve.css';
@@ -285,6 +286,13 @@ function Tests({ state, tests }: { state: SolveState; tests: TestCase[] }) {
   const chosen = ids.filter(id => list.selected.has(id));
   const own = tests.filter(test => !test.sample && list.selected.has(test.id)).map(({ id }) => id);
   const only = chosen.length === 1 ? chosen[0] : undefined;
+  const movable = tests.filter(test => !test.sample).map(({ id }) => id);
+  const { drag, start } = useReorder(
+    movable,
+    id => rowOf(id)?.parentElement ?? null,
+    ({ ids, before }) => send({ type: 'move-tests', problem, ids, before }),
+  );
+  const dropAt = (id: string) => (drag?.before === id ? ' drop-before' : drag && !drag.before && id === movable[movable.length - 1] ? ' drop-after' : '');
   const them = only ? names.get(only) : `${chosen.length} tests`;
   return (
     <section class={stale ? 'stale' : ''}>
@@ -321,7 +329,7 @@ function Tests({ state, tests }: { state: SolveState; tests: TestCase[] }) {
           )}
         </Toolbar>
       </div>
-      <div class={`tests${active ? ' active' : ''}${isChoosing ? ' choosing' : ''}`} role="treegrid" aria-label="Tests" aria-multiselectable onFocusIn={e => onFocus(e.target as Element)} onFocusOut={() => setActive(false)}>
+      <div class={`tests${active ? ' active' : ''}${isChoosing ? ' choosing' : ''}${drag ? ' dragging' : ''}`} role="treegrid" aria-label="Tests" aria-multiselectable onFocusIn={e => onFocus(e.target as Element)} onFocusOut={() => setActive(false)}>
         {tests.map((test, i) => (
           <Test
             key={test.id}
@@ -339,6 +347,8 @@ function Tests({ state, tests }: { state: SolveState; tests: TestCase[] }) {
             onChange={change}
             isChecked={isChoosing && list.selected.has(test.id)}
             onCheck={isRange => check(test.id, isRange)}
+            marks={`${drag?.ids.includes(test.id) ? ' moving' : ''}${dropAt(test.id)}`}
+            onGrab={e => start(e, targets(list, test.id).filter(id => movable.includes(id)))}
             isRenaming={renaming === test.id}
             onRenamed={name => {
               setRenaming(undefined);
@@ -369,6 +379,9 @@ interface TestProps {
   onChange: (list: Selection, marks?: boolean) => void;
   isChecked: boolean;
   onCheck: (isRange: boolean) => void;
+  /** How it looks while tests are dragged. */
+  marks: string;
+  onGrab: (e: PointerEvent) => void;
   isRenaming: boolean;
   /** Without a name, the old one stays. */
   onRenamed: (name?: string) => void;
@@ -382,7 +395,7 @@ const signature = (result?: TestResult) => result && JSON.stringify([result.outc
 
 const isMac = navigator.platform.startsWith('Mac');
 
-function Test({ problem, test, name, result, pending, found, canRun, canDebug, tests, list, isTabStop, onChange, isChecked, onCheck, isRenaming, onRenamed }: TestProps) {
+function Test({ problem, test, name, result, pending, found, canRun, canDebug, tests, list, isTabStop, onChange, isChecked, onCheck, marks, onGrab, isRenaming, onRenamed }: TestProps) {
   const { id } = test;
   const failed = isFailure(result);
   const latest = signature(result);
@@ -423,6 +436,8 @@ function Test({ problem, test, name, result, pending, found, canRun, canDebug, t
     if (e.target !== e.currentTarget) return;
     // VS Code tells the list to select everything. The page itself would mark all of its text.
     if (e.key === 'a' && (e.ctrlKey || e.metaKey)) return e.preventDefault();
+    // These move the test, which VS Code sees to.
+    if (e.altKey) return;
     const isToggle = e.shiftKey && (e.ctrlKey || e.metaKey);
     const actions: Record<string, () => void> = {
       ArrowDown: () => onChange(move(list, 1, e.shiftKey)),
@@ -445,6 +460,8 @@ function Test({ problem, test, name, result, pending, found, canRun, canDebug, t
 
   const about = targets(list, id);
   const several = about.length > 1;
+  const own = tests.filter(test => !test.sample).map(({ id }) => id);
+  const isAbout = about.some(id => own.includes(id));
   const context = {
     webviewSection: 'test',
     preventDefaultContextMenuItems: true,
@@ -452,12 +469,14 @@ function Test({ problem, test, name, result, pending, found, canRun, canDebug, t
     several,
     canDebug: canDebug && !several,
     canRename: !test.sample && !several,
-    canDelete: tests.some(test => !test.sample && about.includes(test.id)),
+    canMoveUp: isAbout && !about.includes(own[0]),
+    canMoveDown: isAbout && !about.includes(own[own.length - 1]),
+    canDelete: isAbout,
   };
   const icon = pending ? 'loading' : !result ? 'circle-large-outline' : failed ? 'error' : result.outcome === 'passed' ? 'pass-filled' : 'circle-large-filled';
   const outcome = pending ? 'running' : result && (result.outcome === 'passed' ? `passed in ${seconds(result.ms)}` : OUTCOMES[result.outcome]);
   return (
-    <div ref={element} role="rowgroup" class={`test ${failed ? 'failed' : result?.outcome === 'passed' ? 'passed' : ''}`}>
+    <div ref={element} role="rowgroup" class={`test ${failed ? 'failed' : result?.outcome === 'passed' ? 'passed' : ''}${marks}`}>
       <div
         id={`test-${id}`}
         class="test-title"
@@ -467,9 +486,10 @@ function Test({ problem, test, name, result, pending, found, canRun, canDebug, t
         aria-expanded={open}
         aria-selected={list.selected.has(id)}
         aria-label={[name, outcome].filter(Boolean).join(', ')}
-        aria-keyshortcuts={test.sample ? undefined : 'F2 Delete'}
+        aria-keyshortcuts={test.sample ? undefined : 'F2 Alt+ArrowUp Alt+ArrowDown Delete'}
         data-test={id}
         data-vscode-context={isRenaming ? undefined : JSON.stringify(context)}
+        onPointerDown={test.sample ? undefined : onGrab}
         onClick={click}
         onKeyDown={press}
       >

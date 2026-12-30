@@ -57,9 +57,17 @@ export interface ImportedProblem {
 export function testNames(tests: TestCase[], given = true): Map<string, string> {
   let samples = 0;
   let own = 0;
+  // A test that was moved keeps its number as a name. No other one gets the same.
+  const taken = new Set(given ? tests.map(test => !test.sample && cleanName(test.name)) : []);
+  const next = (isNamed: boolean) => {
+    let number = ++own;
+    while (!isNamed && taken.has(`My test ${number}`)) number++;
+    if (given && !isNamed) taken.add(`My test ${number}`);
+    return `My test ${number}`;
+  };
   return new Map(
     tests.map(test => {
-      const usual = test.sample ? `Sample ${++samples}` : test.judgeTest ? `Codeforces test ${test.judgeTest}` : `My test ${++own}`;
+      const usual = test.sample ? `Sample ${++samples}` : test.judgeTest ? `Codeforces test ${test.judgeTest}` : next(Boolean(cleanName(test.name)));
       return [test.id, (given && !test.sample && cleanName(test.name)) || usual];
     }),
   );
@@ -77,6 +85,43 @@ export function renameTest(tests: TestCase[], id: string, name: string): boolean
   if (next) test.name = next;
   else delete test.name;
   return true;
+}
+
+/**
+ * Moves the user's tests in front of another one of theirs, or to the end. Samples always come first.
+ * All tests are still called the same afterwards. Returns nothing if they are in that order already.
+ */
+export function moveTests(tests: TestCase[], ids: string[], before?: string): TestCase[] | undefined {
+  const own = tests.filter(test => !test.sample);
+  const isMoving = ({ id }: TestCase) => ids.includes(id);
+  const from = own.findIndex(({ id }) => id === before);
+  const target = from < 0 ? undefined : own.slice(from).find(test => !isMoving(test));
+  const rest = own.filter(test => !isMoving(test));
+  rest.splice(target ? rest.indexOf(target) : rest.length, 0, ...own.filter(isMoving));
+  if (rest.every((test, i) => test === own[i])) return;
+
+  const names = testNames(tests);
+  const moved = [...tests.filter(test => test.sample), ...rest];
+  const numbered = rest.filter(test => !test.judgeTest && /^My test \d+$/.test(names.get(test.id)!));
+  for (const test of numbered) test.name = names.get(test.id);
+  // Only those that would be called something else need a name of their own.
+  const usual = testNames(moved, false);
+  for (const test of numbered) {
+    if (test.name !== usual.get(test.id)) continue;
+    delete test.name;
+    const now = testNames(moved);
+    if (moved.some(({ id }) => now.get(id) !== names.get(id))) test.name = names.get(test.id);
+  }
+  return moved;
+}
+
+/** The same by one place, up or down. */
+export function stepTests(tests: TestCase[], ids: string[], by: 1 | -1): TestCase[] | undefined {
+  const own = tests.filter(test => !test.sample);
+  const places = own.flatMap(({ id }, i) => (ids.includes(id) ? [i] : []));
+  const to = by < 0 ? places[0] - 1 : places[places.length - 1] + 2;
+  if (!places.length || to < 0 || to > own.length) return;
+  return moveTests(tests, ids, own[to]?.id);
 }
 
 export type Outcome =

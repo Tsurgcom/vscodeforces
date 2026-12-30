@@ -2,7 +2,7 @@
   "name": "codeforces",
   "displayName": "Codeforces for Visual Studio Code",
   "description": "Find, test and submit Codeforces problems in VS Code. Unofficial. No telemetry: your handle, password and code go only to Codeforces.",
-  "version": "0.13.11",
+  "version": "0.13.12",
   "publisher": "tsurg",
   "license": "MIT",
   "private": true,
@@ -115,6 +115,12 @@
         "title": "Show Statement",
         "category": "Codeforces",
         "icon": "$(book)"
+      },
+      {
+        "command": "codeforces.openSite",
+        "title": "Open codeforces.com",
+        "category": "Codeforces",
+        "icon": "$(globe)"
       },
       {
         "command": "codeforces.openPage",
@@ -345,6 +351,16 @@
         "category": "Codeforces"
       },
       {
+        "command": "codeforces.moveTestsUp",
+        "title": "Move Up",
+        "category": "Codeforces"
+      },
+      {
+        "command": "codeforces.moveTestsDown",
+        "title": "Move Down",
+        "category": "Codeforces"
+      },
+      {
         "command": "codeforces.deleteTests",
         "title": "Delete",
         "category": "Codeforces"
@@ -376,6 +392,11 @@
           "command": "codeforces.refresh",
           "when": "view == codeforces.problems || view == codeforces.contests",
           "group": "navigation@2"
+        },
+        {
+          "command": "codeforces.openSite",
+          "when": "view == codeforces.problems",
+          "group": "navigation@3"
         },
         {
           "command": "codeforces.open",
@@ -713,6 +734,14 @@
           "when": "false"
         },
         {
+          "command": "codeforces.moveTestsUp",
+          "when": "false"
+        },
+        {
+          "command": "codeforces.moveTestsDown",
+          "when": "false"
+        },
+        {
           "command": "codeforces.deleteTests",
           "when": "false"
         },
@@ -793,9 +822,19 @@
           "group": "2_edit@1"
         },
         {
+          "command": "codeforces.moveTestsUp",
+          "when": "webviewId == 'codeforces.solve' && webviewSection == 'test' && canMoveUp",
+          "group": "2_edit@2"
+        },
+        {
+          "command": "codeforces.moveTestsDown",
+          "when": "webviewId == 'codeforces.solve' && webviewSection == 'test' && canMoveDown",
+          "group": "2_edit@3"
+        },
+        {
           "command": "codeforces.deleteTests",
           "when": "webviewId == 'codeforces.solve' && webviewSection == 'test' && canDelete",
-          "group": "2_edit@2"
+          "group": "2_edit@4"
         }
       ]
     },
@@ -827,6 +866,16 @@
       {
         "command": "codeforces.renameTest",
         "key": "f2",
+        "when": "codeforces.testFocused"
+      },
+      {
+        "command": "codeforces.moveTestsUp",
+        "key": "alt+up",
+        "when": "codeforces.testFocused"
+      },
+      {
+        "command": "codeforces.moveTestsDown",
+        "key": "alt+down",
         "when": "codeforces.testFocused"
       },
       {

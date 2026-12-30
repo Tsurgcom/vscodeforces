@@ -33,6 +33,8 @@ export interface Problem {
   editorial?: string;
   /** When the solution was last opened, in milliseconds. */
   openedAt?: number;
+  /** The user gave up on it. Its files stay, and working on it again takes this back. */
+  abandoned?: boolean;
 }
 
 export interface ProblemRef {

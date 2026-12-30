@@ -84,11 +84,12 @@ export class Library {
   private suggestions(level: number): Suggestions {
     if (!this.catalog.problems.length) return { unfinished: [], fresh: [] };
     const today = new Date().toDateString();
-    const key = `${today}/${this.round}/${level}/${this.revision}`;
+    const abandoned = new Set(this.store()?.all().flatMap(problem => (problem.abandoned ? [problem.id] : [])));
+    const key = [today, this.round, level, this.revision, ...abandoned].join('/');
     if (this.cached?.key === key) return this.cached.result;
     const dismissed = new Set(this.memory.get<string[]>(DISMISSED, []));
     const { problems, progress } = this.catalog;
-    const skip = (id: string) => dismissed.has(id);
+    const skip = (id: string) => dismissed.has(id) || abandoned.has(id);
     const seed = `${today}/${this.round}/`;
     const now = Date.now() / 1000;
     const reviews = this.reviews.due(progress, id => skip(id) || !this.catalog.get(id), seed, now);
@@ -108,7 +109,7 @@ export class Library {
         id: problem.id,
         name: problem.name,
         rating: problem.rating,
-        group: started ? 'started' : 'saved',
+        group: problem.abandoned ? 'abandoned' : started ? 'started' : 'saved',
         at: problem.openedAt ?? 0,
         notes: problem.notes,
         local: started,

@@ -33,12 +33,12 @@ let counter = 0;
 export const newTestId = () => `${Date.now().toString(36)}${(counter++).toString(36)}`;
 
 /** What comes from Codeforces. All of it can be downloaded again. */
-interface Downloaded extends Omit<Problem, 'tests' | 'source' | 'notes' | 'openedAt' | 'namelessFile'> {
+interface Downloaded extends Omit<Problem, 'tests' | 'source' | 'notes' | 'openedAt' | 'abandoned' | 'namelessFile'> {
   samples: Omit<TestCase, 'sample'>[];
 }
 
 /** What only the user has. */
-interface Own extends Pick<Problem, 'name' | 'source' | 'openedAt' | 'notes' | 'namelessFile'> {
+interface Own extends Pick<Problem, 'name' | 'source' | 'openedAt' | 'abandoned' | 'notes' | 'namelessFile'> {
   tests: Omit<TestCase, 'sample'>[];
 }
 
@@ -227,6 +227,7 @@ export class Store {
       ...(source && { source }),
       ...(/^https?:\/\//.test(editorial ?? '') && { editorial }),
       ...(own?.openedAt && { openedAt: own.openedAt }),
+      ...(own?.abandoned && { abandoned: true }),
       ...(own?.notes && { notes: own.notes }),
       ...(own?.namelessFile && { namelessFile: own.namelessFile }),
       tests: [...samples.map(test => ({ ...test, sample: true })), ...(own?.tests ?? []).map(test => ({ ...test, sample: false }))],
@@ -563,9 +564,9 @@ export class Store {
     // Both files in one turn, so whoever waits for it finds all of the change.
     return this.inTurn(async () => {
       await this.bringIn(kept, path);
-      const { source, openedAt, notes, namelessFile, tests, ...facts } = kept;
+      const { source, openedAt, abandoned, notes, namelessFile, tests, ...facts } = kept;
       const samples = tests.filter(test => test.sample).map(unmarked);
-      const own: Own = { name: kept.name, source, openedAt, notes: source ? undefined : notes, namelessFile, tests: tests.filter(test => !test.sample).map(unmarked) };
+      const own: Own = { name: kept.name, source, openedAt, abandoned, notes: source ? undefined : notes, namelessFile, tests: tests.filter(test => !test.sample).map(unmarked) };
       const downloaded: Downloaded = { ...facts, samples };
       await this.write(this.path('cache', kept), json(downloaded));
       if (source || openedAt || own.notes || own.tests.length) await this.write(path, json(own));
@@ -587,6 +588,7 @@ export class Store {
     const before = parseWith<Own>('tests', old);
     if (problem.source === before?.source) problem.source = this.sourceIn(theirs);
     if (problem.namelessFile === before?.namelessFile) problem.namelessFile = theirs.namelessFile;
+    if (problem.abandoned === before?.abandoned) problem.abandoned = theirs.abandoned;
     problem.openedAt = Math.max(problem.openedAt ?? 0, theirs.openedAt ?? 0) || undefined;
 
     const known = new Map(before?.tests.map(test => [test.id, print(test)]));

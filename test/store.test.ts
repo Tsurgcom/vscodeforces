@@ -3,6 +3,8 @@ import { chmod, mkdir, mkdtemp, readFile, readdir, rename, rm, symlink, writeFil
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
+import { Library } from '../src/library';
+import { emptyProgress } from '../src/progress';
 import { type Outcome, type Problem, type RunState, type TestCase, fileName, moveTests, renameTest } from '../src/model';
 import { Store, contestFileName, questionName, sourceFor, writeNotes } from '../src/store';
 import { testVerdict } from '../src/verdict';
@@ -403,6 +405,39 @@ test('names of tests survive what others do', async () => {
   renameTest(problem.tests, 'mine', 'here');
   await store.save(problem);
   assert.deepEqual(await again(), [['here', 'theirs']], 'of two names, the last one saved');
+});
+
+test('a problem stays abandoned until someone takes it up again', async () => {
+  const { root, store, problem } = await started('abandoned');
+  const again = async () => (await Store.open(root)).get('2302A')!.abandoned;
+  problem.abandoned = true;
+  await store.save(problem);
+  const there = await Store.open(root);
+  const theirs = there.get('2302A')!;
+  assert.equal(theirs.abandoned, true);
+  assert.equal(theirs.source, problem.source);
+  await store.merge(ref, page);
+  assert.equal(await again(), true, 'loading it again changes nothing');
+
+  delete theirs.abandoned;
+  await there.save(theirs);
+  const ours = store.get('2302A')!;
+  ours.openedAt = 5;
+  await store.save(ours);
+  assert.equal(await again(), undefined, 'taken up in another window');
+});
+
+test('abandoned problems are not in progress and do not get suggested', async () => {
+  const { store, problem } = await started('library');
+  const values = new Map<string, unknown>();
+  const memory = { get: (key: string, fallback: unknown) => values.get(key) ?? fallback, update: async (key: string, value: unknown) => void values.set(key, value) };
+  const listed = { id: '2302A', contestId: 2302, index: 'A', name: 'Ooowl', rating: 800, tags: ['dp'], solvedCount: 1 };
+  const catalog = { problems: [listed], progress: { ...emptyProgress('me'), problems: { '2302A': { tries: 2, last: Date.now() / 1000 } } }, get: () => listed, refOf: () => listed, solvedAt: () => undefined };
+  const library = new Library(memory as never, catalog as never, () => store, () => 800, () => undefined, { due: () => [] } as never);
+  assert.deepEqual(library.state().mine.map(({ group }) => group), ['started']);
+  problem.abandoned = true;
+  const state = library.state();
+  assert.deepEqual([state.mine.map(({ group, local }) => [group, local]), state.suggested], [[['abandoned', true]], []]);
 });
 
 test('the order of tests survives what others do', async () => {

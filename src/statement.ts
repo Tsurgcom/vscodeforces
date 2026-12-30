@@ -291,6 +291,11 @@ export class Statements {
     this.find(problem)?.panel.reveal(undefined, true);
   }
 
+  /** Closes the question of one problem. */
+  drop({ id }: Problem) {
+    for (const { panel, problem } of [...this.tabs]) if (problem?.id === id) panel.dispose();
+  }
+
   /** Closes all questions, but not those that belong to a file. */
   async close() {
     await closePages(this.panels, this.sleeping());

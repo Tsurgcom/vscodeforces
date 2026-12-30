@@ -80,7 +80,7 @@ function Heading({ state, limits, files }: { state: StatementState; limits: Arti
         </div>
       </div>
       <dl class="details">
-        {status === 'solved' && <Fact name="Status">Solved</Fact>}
+        {(status === 'solved' || problem.abandoned) && <Fact name="Status">{status === 'solved' ? 'Solved' : 'Abandoned'}</Fact>}
         {problem.rating && (
           <Fact name="Rating">
             <Rating value={problem.rating} />

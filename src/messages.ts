@@ -75,7 +75,7 @@ export interface LibraryItem {
   id: string;
   name: string;
   rating?: number;
-  group: 'started' | 'saved' | 'solved';
+  group: 'started' | 'saved' | 'abandoned' | 'solved';
   /** Opened, saved or solved, in milliseconds. 0 when unknown. */
   at: number;
   notes?: string;
@@ -111,8 +111,13 @@ export type ProblemsMessage =
 export interface PickedProblems {
   problems: string[];
   several: boolean;
-  /** Some have no solution yet. */
+  /** These are all problems of a contest, because none are selected. */
+  all: boolean;
+  /** Those with no solution yet, and those that were given up. */
+  toStart: string[];
   startable: boolean;
+  /** Some have been started and are still to do. */
+  abandonable: boolean;
   /** Some have one. */
   removable: boolean;
   /** Those with a solution that has not been accepted yet. */
@@ -183,6 +188,7 @@ export interface ContestRow {
   tries: number;
   /** There is a solution file. */
   started: boolean;
+  abandoned: boolean;
   /** How it is going with a submission that has no verdict yet. */
   judging?: string;
   saved: boolean;

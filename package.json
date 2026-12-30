@@ -2,7 +2,7 @@
   "name": "codeforces",
   "displayName": "Codeforces for Visual Studio Code",
   "description": "Find, test and submit Codeforces problems in VS Code. Unofficial. No telemetry: your handle, password and code go only to Codeforces.",
-  "version": "0.13.12",
+  "version": "0.14.0",
   "publisher": "tsurg",
   "license": "MIT",
   "private": true,
@@ -202,6 +202,11 @@
         "category": "Codeforces"
       },
       {
+        "command": "codeforces.abandon",
+        "title": "Abandon Problem",
+        "category": "Codeforces"
+      },
+      {
         "command": "codeforces.changeLanguage",
         "title": "Change Language…",
         "category": "Codeforces"
@@ -326,8 +331,58 @@
         "category": "Codeforces"
       },
       {
+        "command": "codeforces.problems.abandon",
+        "title": "Abandon",
+        "category": "Codeforces"
+      },
+      {
         "command": "codeforces.problems.remove",
         "title": "Remove from Folder",
+        "category": "Codeforces"
+      },
+      {
+        "command": "codeforces.problems.startAll",
+        "title": "Start Solving All Problems",
+        "category": "Codeforces"
+      },
+      {
+        "command": "codeforces.problems.browseAll",
+        "title": "Open All Problems in Codeforces",
+        "category": "Codeforces"
+      },
+      {
+        "command": "codeforces.problems.submitAll",
+        "title": "Submit All",
+        "category": "Codeforces"
+      },
+      {
+        "command": "codeforces.problems.loadAll",
+        "title": "Load All Statements and Samples",
+        "category": "Codeforces"
+      },
+      {
+        "command": "codeforces.problems.saveAll",
+        "title": "Save All Problems",
+        "category": "Codeforces"
+      },
+      {
+        "command": "codeforces.problems.unsaveAll",
+        "title": "Remove All from Saved",
+        "category": "Codeforces"
+      },
+      {
+        "command": "codeforces.problems.abandonAll",
+        "title": "Abandon All Problems",
+        "category": "Codeforces"
+      },
+      {
+        "command": "codeforces.problems.copyLinkAll",
+        "title": "Copy All Links",
+        "category": "Codeforces"
+      },
+      {
+        "command": "codeforces.problems.removeAll",
+        "title": "Remove All from Folder",
         "category": "Codeforces"
       },
       {
@@ -487,6 +542,11 @@
           "command": "codeforces.showSubmission",
           "when": "view == codeforces.solve && codeforces.merges",
           "group": "1_view@3"
+        },
+        {
+          "command": "codeforces.abandon",
+          "when": "view == codeforces.solve && codeforces.abandonable",
+          "group": "3_remove@1"
         }
       ],
       "view/item/context": [
@@ -558,6 +618,11 @@
           "command": "codeforces.smallerText",
           "when": "(activeWebviewPanelId == 'codeforces.statement' || activeCustomEditorId == 'codeforces.question')",
           "group": "2_text@2"
+        },
+        {
+          "command": "codeforces.abandon",
+          "when": "(activeWebviewPanelId == 'codeforces.statement' || activeCustomEditorId == 'codeforces.question') && codeforces.abandonable",
+          "group": "3_remove@1"
         }
       ],
       "commandPalette": [
@@ -599,6 +664,46 @@
         },
         {
           "command": "codeforces.problems.remove",
+          "when": "false"
+        },
+        {
+          "command": "codeforces.problems.abandon",
+          "when": "false"
+        },
+        {
+          "command": "codeforces.problems.startAll",
+          "when": "false"
+        },
+        {
+          "command": "codeforces.problems.browseAll",
+          "when": "false"
+        },
+        {
+          "command": "codeforces.problems.submitAll",
+          "when": "false"
+        },
+        {
+          "command": "codeforces.problems.loadAll",
+          "when": "false"
+        },
+        {
+          "command": "codeforces.problems.saveAll",
+          "when": "false"
+        },
+        {
+          "command": "codeforces.problems.unsaveAll",
+          "when": "false"
+        },
+        {
+          "command": "codeforces.problems.abandonAll",
+          "when": "false"
+        },
+        {
+          "command": "codeforces.problems.copyLinkAll",
+          "when": "false"
+        },
+        {
+          "command": "codeforces.problems.removeAll",
           "when": "false"
         },
         {
@@ -748,42 +853,76 @@
         {
           "command": "codeforces.selectAllTests",
           "when": "false"
+        },
+        {
+          "command": "codeforces.abandon",
+          "when": "codeforces.abandonable"
         }
       ],
       "webview/context": [
         {
           "command": "codeforces.problems.open",
-          "when": "webviewSection == 'problems' && !several",
+          "when": "webviewSection == 'problems' && !several && !all",
           "group": "1_open@1"
         },
         {
           "command": "codeforces.problems.start",
-          "when": "webviewSection == 'problems' && startable",
+          "when": "webviewSection == 'problems' && startable && !all",
+          "group": "1_open@2"
+        },
+        {
+          "command": "codeforces.problems.startAll",
+          "when": "webviewSection == 'problems' && startable && all",
           "group": "1_open@2"
         },
         {
           "command": "codeforces.problems.browse",
-          "when": "webviewSection == 'problems'",
+          "when": "webviewSection == 'problems' && !all",
+          "group": "1_open@3"
+        },
+        {
+          "command": "codeforces.problems.browseAll",
+          "when": "webviewSection == 'problems' && all",
           "group": "1_open@3"
         },
         {
           "command": "codeforces.problems.submit",
-          "when": "webviewSection == 'problems' && removable",
+          "when": "webviewSection == 'problems' && removable && !all",
+          "group": "1_open@4"
+        },
+        {
+          "command": "codeforces.problems.submitAll",
+          "when": "webviewSection == 'problems' && removable && all",
           "group": "1_open@4"
         },
         {
           "command": "codeforces.problems.load",
-          "when": "webviewSection == 'problems'",
+          "when": "webviewSection == 'problems' && !all",
+          "group": "2_list@1"
+        },
+        {
+          "command": "codeforces.problems.loadAll",
+          "when": "webviewSection == 'problems' && all",
           "group": "2_list@1"
         },
         {
           "command": "codeforces.problems.save",
-          "when": "webviewSection == 'problems' && !saved",
+          "when": "webviewSection == 'problems' && !saved && !all",
+          "group": "2_list@2"
+        },
+        {
+          "command": "codeforces.problems.saveAll",
+          "when": "webviewSection == 'problems' && !saved && all",
           "group": "2_list@2"
         },
         {
           "command": "codeforces.problems.unsave",
-          "when": "webviewSection == 'problems' && saved",
+          "when": "webviewSection == 'problems' && saved && !all",
+          "group": "2_list@2"
+        },
+        {
+          "command": "codeforces.problems.unsaveAll",
+          "when": "webviewSection == 'problems' && saved && all",
           "group": "2_list@2"
         },
         {
@@ -793,13 +932,33 @@
         },
         {
           "command": "codeforces.problems.copyLink",
-          "when": "webviewSection == 'problems'",
+          "when": "webviewSection == 'problems' && !all",
           "group": "3_copy@1"
         },
         {
-          "command": "codeforces.problems.remove",
-          "when": "webviewSection == 'problems' && removable",
+          "command": "codeforces.problems.copyLinkAll",
+          "when": "webviewSection == 'problems' && all",
+          "group": "3_copy@1"
+        },
+        {
+          "command": "codeforces.problems.abandon",
+          "when": "webviewSection == 'problems' && abandonable && !all",
           "group": "4_remove@1"
+        },
+        {
+          "command": "codeforces.problems.abandonAll",
+          "when": "webviewSection == 'problems' && abandonable && all",
+          "group": "4_remove@1"
+        },
+        {
+          "command": "codeforces.problems.remove",
+          "when": "webviewSection == 'problems' && removable && !all",
+          "group": "4_remove@2"
+        },
+        {
+          "command": "codeforces.problems.removeAll",
+          "when": "webviewSection == 'problems' && removable && all",
+          "group": "4_remove@2"
         },
         {
           "command": "codeforces.runTest",

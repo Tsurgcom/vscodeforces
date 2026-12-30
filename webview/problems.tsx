@@ -37,7 +37,7 @@ const SORTS: Record<Sort, ((a: CatalogRow, b: CatalogRow) => number) | undefined
   hardest: (a, b) => b[2] - a[2] || a[4] - b[4],
 };
 
-type SectionId = 'started' | 'suggested' | 'saved' | 'solved' | 'all';
+type SectionId = 'started' | 'suggested' | 'saved' | 'abandoned' | 'solved' | 'all';
 
 interface SectionRow {
   section: SectionId;
@@ -99,6 +99,7 @@ function sections(catalog: CatalogData, state: ProblemsState, closed: SectionId[
     ['started', 'In Progress', () => started, started.length],
     ['suggested', 'Suggested', () => suggested, catalog.rows.length, `rated around ${state.level}`],
     ['saved', 'Saved', () => mine('saved'), mine('saved').length],
+    ['abandoned', 'Abandoned', () => mine('abandoned'), mine('abandoned').length],
     ['solved', 'Solved', () => mine('solved'), mine('solved').length],
     ['all', 'All Problems', () => catalog.rows.map(row => fromCatalog(row, state)), catalog.rows.length],
   ];
@@ -143,7 +144,7 @@ function search(catalog: CatalogData, state: ProblemsState, filters: Filters): P
 
 function App({ catalog, state }: { catalog: CatalogData; state: ProblemsState }) {
   const [filters, setFilters] = useState<Filters>({ ...DEFAULTS, ...vscode.getState()?.filters });
-  const [closed, setClosed] = useState<SectionId[]>(vscode.getState()?.closed ?? []);
+  const [closed, setClosed] = useState<SectionId[]>(vscode.getState()?.closed ?? ['abandoned']);
   const [showFilters, setShowFilters] = useState(false);
   const list = useRef<HTMLDivElement>(null);
   const box = useRef<HTMLInputElement>(null);
@@ -385,12 +386,18 @@ function List({ element, rows, state, filters, onToggle, onChoose }: ListProps) 
     if (!picked.length) return undefined;
     const problems = [...new Set(picked.map(({ id }) => id))];
     const local = new Set(state.mine.filter(item => item.local).map(({ id }) => id));
+    const abandoned = new Set(state.mine.filter(({ group }) => group === 'abandoned').map(({ id }) => id));
+    const toStart = problems.filter(id => !local.has(id) || abandoned.has(id));
+    const submittable = problems.filter(id => local.has(id) && !abandoned.has(id) && !picked.some(row => row.id === id && row.status === 'solved') && !state.mine.some(item => item.id === id && item.group === 'solved'));
     return {
       problems,
       several: problems.length > 1,
-      startable: problems.some(id => !local.has(id)),
+      all: false,
+      toStart,
+      startable: toStart.length > 0,
+      abandonable: submittable.length > 0,
       removable: problems.some(id => local.has(id)),
-      submittable: problems.filter(id => local.has(id) && !picked.some(row => row.id === id && row.status === 'solved')),
+      submittable,
       saved: problems.every(id => saved.has(id)),
       dismissable: picked.every(({ dismissable }) => dismissable),
     };

@@ -18,18 +18,20 @@ interface RowProps {
   onCheck: (isRange: boolean) => void;
 }
 
+const submittableOf = (problems: ContestRow[]) => problems.filter(({ started, abandoned, status }) => started && !abandoned && status !== 'solved').map(({ id }) => id);
+
 function Row({ problem, isSelected, isChecked, isCurrent, onPress, onCheck }: RowProps) {
-  const { id, index, rating, solvedCount, status, tries, started, judging, saved } = problem;
+  const { id, index, rating, solvedCount, status, tries, started, abandoned, judging, saved } = problem;
   const wrong = tries > 0 && `${tries} wrong ${tries === 1 ? 'try' : 'tries'}`;
-  const progress = judging || (status !== 'solved' && (wrong || (started && 'Started')));
-  const label = status === 'solved' ? 'Solved' : status === 'tried' ? 'Tried' : started ? 'Started' : 'Not started';
+  const progress = judging || (status !== 'solved' && ((abandoned && 'Abandoned') || wrong || (started && 'Started')));
+  const label = status === 'solved' ? 'Solved' : abandoned ? 'Abandoned' : status === 'tried' ? 'Tried' : started ? 'Started' : 'Not started';
   return (
     <tr id={`row-${id}`} data-id={id} class={`${isSelected ? 'selected' : ''}${isCurrent ? ' current' : ''}`} role="row" aria-selected={isSelected} onMouseDown={onPress} onClick={e => isPlain(e) && send({ type: 'open', id })}>
       <td class={`state ${status ?? ''}`} role="gridcell">
         {/* In the margin, so that it takes no room. */}
         <CheckBox name={index} checked={isChecked} onCheck={onCheck} />
         <span role="img" aria-label={label} title={label}>
-          <Icon name={status === 'solved' ? 'pass-filled' : status === 'tried' || started ? 'circle-large-filled' : 'circle-large'} />
+          <Icon name={status === 'solved' ? 'pass-filled' : abandoned ? 'circle-slash' : status === 'tried' || started ? 'circle-large-filled' : 'circle-large'} />
         </span>
       </td>
       <td class="name" role="gridcell">
@@ -65,15 +67,21 @@ function Problems({ problems, isComplete }: { problems: ContestRow[]; isComplete
   const pick = (id = current): PickedProblems | undefined => {
     return describe(new Set(id === undefined ? [] : targets(list, id)));
   };
-  const describe = (about: ReadonlySet<string>): PickedProblems | undefined => {
+  const describe = (about: ReadonlySet<string>, all = false): PickedProblems | undefined => {
     const picked = problems.filter(({ id }) => about.has(id));
     if (!picked.length) return undefined;
+    // Those that were given up only start again when they are picked.
+    const toStart = picked.filter(({ started, abandoned }) => !started || (abandoned && !all)).map(({ id }) => id);
+    const submittable = submittableOf(picked);
     return {
       problems: picked.map(({ id }) => id),
       several: picked.length > 1,
-      startable: picked.some(({ started }) => !started),
+      all,
+      toStart,
+      startable: toStart.length > 0,
+      abandonable: submittable.length > 0,
       removable: picked.some(({ started }) => started),
-      submittable: picked.filter(({ started, status }) => started && status !== 'solved').map(({ id }) => id),
+      submittable,
       saved: picked.every(({ saved }) => saved),
       dismissable: false,
     };
@@ -92,7 +100,7 @@ function Problems({ problems, isComplete }: { problems: ContestRow[]; isComplete
     else return;
     event.preventDefault();
   };
-  const picked = describe(isChoosing ? selected : new Set(rows.keys))!;
+  const picked = describe(isChoosing ? selected : new Set(rows.keys), !isChoosing)!;
   return (
     <>
       <div class="line">
@@ -139,7 +147,7 @@ function Problems({ problems, isComplete }: { problems: ContestRow[]; isComplete
 }
 
 function Contest({ id, name, time, problems, complete, page }: ContestState) {
-  const submittable = problems.filter(({ started, status }) => started && status !== 'solved').map(({ id }) => id);
+  const submittable = submittableOf(problems);
   return (
     <>
       <header>

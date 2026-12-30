@@ -312,6 +312,8 @@ export class Studio implements vscode.Disposable {
       vscode.commands.registerCommand(`codeforces.${name}`, (...args) => this.guard(async () => action(...args)));
     /** An action in the context menu of the lists of problems. */
     const picked = (name: string, action: (ids: string[]) => unknown) => command(`problems.${name}`, (context?: Partial<PickedProblems>) => context?.problems?.length && action(context.problems));
+    // Together with one that says so, for the menu of a whole contest.
+    const pickedOrAll = (name: string, action: (ids: string[]) => unknown) => [picked(name, action), picked(`${name}All`, action)];
     const contestTimer = setInterval(() => {
       if (contestView.visible) this.contests.repaint();
       if (this.solveView.visible && this.active && this.contests.running(this.active.contestId)) this.solveView.update();
@@ -418,15 +420,17 @@ export class Studio implements vscode.Disposable {
       command('save', () => this.active && this.toggleSaved([this.active.id])),
       command('unsave', () => this.active && this.toggleSaved([this.active.id])),
       picked('open', ([id]) => this.openCommand(id)),
-      picked('start', ids => this.startAll(ids)),
-      picked('browse', ids => this.browse(ids)),
-      picked('load', ids => this.loadMissing(ids)),
-      picked('submit', ids => this.submitAll(ids)),
-      picked('save', ids => this.toggleSaved(ids)),
-      picked('unsave', ids => this.toggleSaved(ids)),
+      ...['start', 'startAll'].map(name => command(`problems.${name}`, (context?: Partial<PickedProblems>) => context?.toStart?.length && this.startAll(context.toStart))),
+      ...pickedOrAll('browse', ids => this.browse(ids)),
+      ...pickedOrAll('load', ids => this.loadMissing(ids)),
+      ...pickedOrAll('submit', ids => this.submitAll(ids)),
+      ...pickedOrAll('save', ids => this.toggleSaved(ids)),
+      ...pickedOrAll('unsave', ids => this.toggleSaved(ids)),
+      ...pickedOrAll('abandon', ids => this.abandon(ids)),
+      command('abandon', () => this.active && this.abandon([this.active.id])),
       picked('dismiss', ids => this.dismiss(ids)),
-      picked('copyLink', ids => vscode.env.clipboard.writeText(this.refsOf(ids).map(problemUrl).join('\n'))),
-      picked('remove', ids => this.remove(ids)),
+      ...pickedOrAll('copyLink', ids => vscode.env.clipboard.writeText(this.refsOf(ids).map(problemUrl).join('\n'))),
+      ...pickedOrAll('remove', ids => this.remove(ids)),
       command('largerText', () => this.resizeText(true)),
       command('smallerText', () => this.resizeText(false)),
       command('refresh', () => {
@@ -832,6 +836,7 @@ export class Studio implements vscode.Disposable {
   private refresh() {
     setContext('saved', this.active !== undefined && this.library.isSaved(this.active.id));
     setContext('started', Boolean(this.active?.source));
+    setContext('abandonable', this.active !== undefined && this.isAbandonable(this.active));
     setContext('interactive', Boolean(this.active?.interactive));
     this.solveView.update();
     this.statement.update();
@@ -1152,6 +1157,7 @@ export class Studio implements vscode.Disposable {
           status: this.catalog.status(ref),
           tries: this.catalog.tries(ref),
           started: Boolean(this.store?.get(problemId(ref))?.source),
+          abandoned: Boolean(this.store?.get(problemId(ref))?.abandoned),
           judging: this.judgingText(problemId(ref)),
           saved: this.library.isSaved(problemId(ref)),
         };
@@ -1215,6 +1221,7 @@ export class Studio implements vscode.Disposable {
       // One that could not be loaded is only on screen.
       return store.get(id) ?? store.adopt(from.get(id) ?? shown, from);
     });
+    delete started.abandoned;
     await this.openSolution(started, () => request === this.request);
     if (!isHidden()) await this.showQuestion(started);
   }
@@ -1245,7 +1252,10 @@ export class Studio implements vscode.Disposable {
   /** Creates solutions for problems that have none, and opens the first. The statements come after that, because the files are there at once. */
   private async startAllNow(ids: string[]) {
     await this.syncing;
-    const refs = this.refsOf(ids).filter(ref => !this.store?.get(problemId(ref))?.source);
+    const refs = this.refsOf(ids).filter(ref => {
+      const known = this.store?.get(problemId(ref));
+      return !known?.source || known.abandoned;
+    });
     if (!refs.length) return;
     await this.confirmMany(refs.length, `Start solving ${refs.length} problems?`, 'This creates a solution file for each of them.', 'Start Solving');
     const store = await this.needStore();
@@ -1268,6 +1278,7 @@ export class Studio implements vscode.Disposable {
       });
       if (!problem) continue;
       // The one opened last is the first in the list, and these keep their order.
+      delete problem.abandoned;
       await this.createSolution(problem, now - started.length);
       started.push(problem);
     }
@@ -1645,6 +1656,8 @@ export class Studio implements vscode.Disposable {
     const file = problem && store?.sourcePath(problem);
     if (!problem || !file) throw new Error('Open a problem first.');
     await this.saveOpen(file);
+    // Whoever runs it is working on it.
+    if (problem.abandoned) await this.setAbandoned([problem.id], false);
     const language = this.languageFor(file);
     await this.saveIncluded(file, language);
     return { problem, file, language };
@@ -2206,6 +2219,56 @@ export class Studio implements vscode.Disposable {
     this.problemsView.update();
   }
 
+  private isAbandonable(problem: Problem) {
+    return Boolean(problem.source) && !problem.abandoned && this.catalog.status(problem) !== 'solved';
+  }
+
+  private async setAbandoned(ids: string[], isAbandoned: boolean) {
+    for (const problem of ids.flatMap(id => this.store?.get(id) ?? [])) {
+      if (isAbandoned) problem.abandoned = true;
+      else delete problem.abandoned;
+      await this.store!.save(problem);
+    }
+    this.problemsView.update();
+    this.refresh();
+  }
+
+  /** Gives up on problems: they leave the list of those in progress and their tabs close. No file is touched. */
+  private async abandon(ids: string[]) {
+    await this.syncing;
+    const problems = ids.flatMap(id => this.store?.get(id) ?? []).filter(problem => this.isAbandonable(problem));
+    if (!problems.length) return;
+    const abandoned = problems.map(({ id }) => id);
+    const active = this.active && abandoned.includes(this.active.id) ? this.active.id : undefined;
+    for (const problem of problems) await this.closeFiles(problem);
+    await this.setAbandoned(abandoned, true);
+    // On to the solution that is in front now, whose question can take over the tab.
+    if (this.active && abandoned.includes(this.active.id)) this.activate(this.solutionInFront());
+    for (const problem of problems) this.statement.drop(problem);
+    this.refresh();
+    const what = problems.length === 1 ? problemHeading(problems[0]) : `${problems.length} problems`;
+    if ((await vscode.window.showInformationMessage(plain(`Abandoned ${what}. The files are still there.`), 'Undo')) !== 'Undo') return;
+    await this.setAbandoned(abandoned, false);
+    if (active) await this.openCommand(active);
+  }
+
+  /** VS Code tells late which editor is the active one after another has closed, but its tabs are up to date. */
+  private solutionInFront(): Problem | undefined {
+    const files = vscode.window.tabGroups.all.flatMap(({ activeTab }) => (activeTab?.input instanceof vscode.TabInputText ? [activeTab.input.uri.fsPath] : []));
+    const file = files.find(path => this.isSolution(path));
+    return file === undefined ? undefined : this.store!.findByFile(file);
+  }
+
+  /** Closes the files of a problem, once they are saved. */
+  private async closeFiles(problem: Problem) {
+    const source = this.store!.sourcePath(problem)!;
+    const helpers = Object.values(await findHelpers(source, Object.values(this.languages())));
+    const files = [source, (await this.store!.findQuestion(problem))?.path, ...helpers].flatMap(path => (path ? [vscode.Uri.file(path).fsPath] : []));
+    for (const file of files) await this.saveOpen(file);
+    const isIts = ({ input, isDirty }: vscode.Tab) => !isDirty && (input instanceof vscode.TabInputText || input instanceof vscode.TabInputCustom) && files.includes(input.uri.fsPath);
+    await vscode.window.tabGroups.close(vscode.window.tabGroups.all.flatMap(({ tabs }) => tabs.filter(isIts)), true);
+  }
+
   /** Takes problems out of the folder. Their solutions go to the trash, not away for good. */
   private async remove(ids: string[]) {
     const { store } = this;
@@ -2482,7 +2545,7 @@ export class Studio implements vscode.Disposable {
   /** Tests the solutions, asks once, and submits those that nothing speaks against, one after the other. */
   private async submitAllNow(ids: string[]) {
     await this.syncing;
-    const started = ids.flatMap(id => this.store?.get(id) ?? []).filter(({ source }) => source);
+    const started = ids.flatMap(id => this.store?.get(id) ?? []).filter(({ source, abandoned }) => source && (!abandoned || ids.length === 1));
     if (!started.length) throw new Error('Start solving first. There is nothing to submit yet.');
     const problems = started.filter(problem => this.catalog.status(problem) !== 'solved' && this.submissions.get(problem.id)?.phase !== 'accepted');
     if (!problems.length) return void vscode.window.showInformationMessage(started.length === 1 ? `${started[0].id} is solved already.` : 'All of these are solved already.');
@@ -2518,6 +2581,7 @@ export class Studio implements vscode.Disposable {
     const question = ready.length === 1 ? `Submit ${ready[0].problem.id} to Codeforces?` : `Submit ${ready.length} solutions to Codeforces?`;
     if ((await vscode.window.showWarningMessage(question, { modal: true, detail: agreement(names, leftOut, handle) }, submit)) !== submit) return;
 
+    await this.setAbandoned(ready.flatMap(({ problem }) => (problem.abandoned ? [problem.id] : [])), false);
     const batch = new Batch(ready.map(({ problem }) => problem.id));
     this.batches.push(batch);
     await vscode.window.withProgress(

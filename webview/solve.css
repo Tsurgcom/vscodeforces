@@ -25,7 +25,6 @@
 .notice .detail { color: var(--muted); }
 .notice.accepted { color: var(--good); }
 .notice.rejected { color: var(--bad); }
-.notice .link { margin: 4px 12px 0 0; }
 
 .compiler { border-top: 1px solid var(--line); padding: 8px var(--gap); }
 .compiler summary { cursor: pointer; }

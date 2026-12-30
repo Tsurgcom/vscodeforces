@@ -87,7 +87,7 @@ test('a checker that breaks is never a wrong answer', async () => {
   for (const [name, source] of Object.entries(broken)) {
     const result = await judgeOutput(`${name}.py`, source, '1');
     assert.equal(result.outcome, 'checker-failed', name);
-    assert.match(result.note!, new RegExp(`^${name}\\.py crashed`));
+    assert.match(result.note!, new RegExp(`^${name}\\.py (crashed|failed)`));
   }
 });
 

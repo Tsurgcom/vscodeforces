@@ -44,7 +44,8 @@ export function brokenHelper({ ended, signal, code, stderr }: Finished): string 
   if (ended === 'overflow') return 'printed too much';
   if (code === 0) return undefined;
   if (signal || code === null) return `crashed (${signal ?? 'no exit code'})`;
-  return code === 3 || code < 0 || code > 125 || DIED.test(stderr) ? `crashed (exit code ${code})` : undefined;
+  if (code === 3) return 'failed (exit code 3)';
+  return code < 0 || code > 125 || DIED.test(stderr) ? `crashed (exit code ${code})` : undefined;
 }
 
 const words = ({ stdout, stderr }: Pick<Finished, 'stdout' | 'stderr'>) => (stderr.trim() || stdout.trim()).slice(0, 20_000);

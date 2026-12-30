@@ -122,6 +122,7 @@ function showResult(sample: Sample, result: TestResult | undefined) {
   const output = result.stdout.slice(0, 20_000);
   const pre = element('pre');
   // What the checker or judge objects to need not be where the output differs.
+  pre.style.whiteSpace = result.by ? 'pre-wrap' : '';
   if (result.by) pre.append([result.note, result.message].filter(Boolean).join('\n').slice(0, 4000) || result.stderr.trim().slice(0, 4000) || output);
   else if (!output.trim()) pre.append(result.stderr.trim().slice(0, 4000) || '(nothing printed)');
   else {

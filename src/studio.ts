@@ -2420,6 +2420,8 @@ export class Studio implements vscode.Disposable {
   /** Opens the form on Codeforces with everything in it, for the user to press Submit. */
   private async fillForm(problem: Problem, language: Language, values: PageForm) {
     const { id } = problem;
+    // Whoever submits by hand goes on there. Anyone else did not ask for this page.
+    const focus = !settings().get('submitDirectly', true) || !this.accounts.handle;
     const url = await this.submitUrl(problem);
     // A second press replaces the form of the first. Other problems keep theirs.
     void this.forms.get(id)?.close?.();
@@ -2443,6 +2445,7 @@ export class Studio implements vscode.Disposable {
           if (baseline !== undefined) follow = () => this.tracker.follow(problem, handle, baseline);
         },
         () => waiting('Sign in on the Codeforces page to submit'),
+        focus,
       );
       if (this.forms.get(id) !== form) return void (await page.close());
       form.close = page.close;

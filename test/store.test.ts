@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { chmod, mkdir, mkdtemp, readFile, readdir, rename, rm, symlink, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, readFile, readdir, realpath, rename, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
@@ -10,7 +10,7 @@ import { Store, contestFileName, questionName, sourceFor, writeNotes } from '../
 import { testVerdict } from '../src/verdict';
 
 let folder: string;
-before(async () => void (folder = await mkdtemp(join(tmpdir(), 'cf-store-'))));
+before(async () => void (folder = await realpath(await mkdtemp(join(tmpdir(), 'cf-store-')))));
 after(() => rm(folder, { recursive: true }));
 
 const ref = { contestId: 2302, index: 'A' };

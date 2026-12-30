@@ -1,7 +1,7 @@
 import * as vscode from 'vscode';
 import { type EditorLayout, type Group, type Side, codeColumn, columnAfter, contestColumn, dragged, isApart, nextMove, opposite, places, questionColumn, rearranged, sideOf } from './layout';
 import { settings } from './settings';
-import { type Places, isLoading, isOurBrowserTab, isPassing } from './tab';
+import { type Places, focusGroup, isLoading, isOurBrowserTab, isPassing } from './tab';
 
 /** The types of our tabs: the question and the contest, each as a page of its own and as the editor of a file. */
 export const STATEMENT_PANEL = 'codeforces.statement';
@@ -13,7 +13,6 @@ const OPEN_FILES = 'openFiles';
 const BLANK = vscode.Uri.parse('codeforces-blank:/Codeforces');
 /** How long columns wait for what they were made for. */
 const RESERVED_MS = 2_000;
-const COLUMNS = ['First', 'Second', 'Third', 'Fourth', 'Fifth', 'Sixth', 'Seventh', 'Eighth'];
 
 const run = <T = unknown>(command: string, ...args: unknown[]) => vscode.commands.executeCommand<T>(command, ...args);
 const pause = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));
@@ -379,7 +378,7 @@ export class Editors implements Places, vscode.Disposable {
     if (input instanceof vscode.TabInputText) await run('vscode.open', input.uri, options);
     else if (input instanceof vscode.TabInputCustom || input instanceof vscode.TabInputNotebook) {
       await run('vscode.openWith', input.uri, input instanceof vscode.TabInputCustom ? input.viewType : input.notebookType, options);
-    } else if (COLUMNS[column - 1]) await run(`workbench.action.focus${COLUMNS[column - 1]}EditorGroup`);
+    } else await focusGroup(column);
   }
 
   /** Gets the active solution to its side of the question. VS Code opens it with or to the right of a question that is on its own. */

@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import * as vscode from 'vscode';
 import { UNREACHABLE } from './api';
-import { type Account, arrive, HOME, PageError, type PageForm, type PageState, isFormAt, leave, orFailure, send, SETTLE_MS, signInUrl } from './session';
+import { type Account, arrive, HOME, NeedsCheck, type OnCheck, PageError, type PageForm, type PageState, isFormAt, leave, orFailure, send, SETTLE_MS, signInUrl } from './session';
 import { readFailedTest } from './failed';
 import type { JudgedTest } from './protocol';
 import { settings } from './settings';
@@ -19,6 +19,8 @@ const POLL_MS = 200;
 const LOAD_MS = 30_000;
 /** Checks usually pass by themselves. After this long, one may need a click. */
 const CHECK_MS = 6_000;
+/** Some checks only pass on a page in view, so that is where it goes after this long. */
+const HIDDEN_CHECK_MS = 10_000;
 const PERSON_MS = 10 * 60_000;
 
 const pause = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
@@ -60,7 +62,7 @@ export class Pages implements vscode.Disposable {
   }
 
   private async load(url: string): Promise<PageState> {
-    let page = await this.open(url);
+    const page = await this.open(url);
     try {
       const started = Date.now();
       let deadline = started + LOAD_MS;
@@ -79,9 +81,7 @@ export class Pages implements vscode.Disposable {
         if (state?.checking && !shown && Date.now() - started > CHECK_MS) {
           shown = true;
           deadline = Date.now() + PERSON_MS;
-          await page.close();
-          // The user may be typing somewhere else.
-          page = await this.open(url, { isFront: true });
+          await page.reveal();
           void vscode.window.showInformationMessage('Codeforces wants to check that you are a person. Finish the check in its tab.');
         }
         await pause(POLL_MS);
@@ -113,15 +113,32 @@ export class Pages implements vscode.Disposable {
   }
 
   /**
-   * Submits without showing Codeforces. `beforeSending` runs once the form is there and
-   * nothing has been sent. Throws `NeedsPerson`, also before that, if it takes the form in front.
+   * Submits without showing Codeforces, unless it has to be in view to check for a person. Then it is
+   * sent and gone again once the check has passed. `beforeSending` runs once the form is there and
+   * nothing has been sent. Throws `NeedsPerson`, also before that, if it takes the user to send it.
    */
   async submitDirectly(url: string, form: PageForm, account: Account, beforeSending: () => Promise<void>): Promise<{ id?: number } | undefined> {
     const page = await this.open(url, { isForm: true });
+    let shownAt: number | undefined;
+    let told = false;
+    const onCheck: OnCheck = async ms => {
+      if (ms < HIDDEN_CHECK_MS) return;
+      if (ms > PERSON_MS) throw new NeedsCheck();
+      if (shownAt === undefined) {
+        await page.reveal();
+        shownAt = Date.now();
+      } else if (!told && Date.now() - shownAt > CHECK_MS) {
+        told = true;
+        void vscode.window.showInformationMessage('Codeforces is checking that you are a person. If its page asks for a click, click there. Your solution is submitted right after.');
+      }
+    };
     try {
-      await arrive(page, url, account, true);
+      await arrive(page, url, account, true, undefined, false, onCheck);
       await beforeSending();
-      return await send(page, form);
+      return await send(page, form, undefined, onCheck);
+    } catch (error) {
+      if (error instanceof NeedsCheck) throw new PageError('The check of Codeforces did not pass, so nothing was submitted.');
+      throw error;
     } finally {
       await page.close();
     }
@@ -146,9 +163,14 @@ export class Pages implements vscode.Disposable {
     form: PageForm,
     beforeFilling: (handle: string | undefined) => Promise<void>,
     onSignIn: () => void,
+    focus: boolean,
   ): Promise<{ language?: string; close(): Promise<void> }> {
-    const page = await this.open(url, { isFront: true, focus: true });
+    const page = await this.open(url, focus ? { isFront: true, focus } : { isForm: true });
     try {
+      if (!focus) {
+        for (const opened = Date.now(); Date.now() - opened < HIDDEN_CHECK_MS && !(await page.state())?.ready; ) await pause(POLL_MS);
+        await page.reveal();
+      }
       return await this.fillWhenThere(page, url, form, beforeFilling, onSignIn);
     } catch (error) {
       // The page stays, in case it says more than we understand.
@@ -262,6 +284,7 @@ class Page {
   }
 
   go = (url: string) => friendly(this.tab.go(url));
+  reveal = () => friendly(this.tab.reveal());
   detach = () => this.tab.detach();
   close = () => this.tab.close();
 }

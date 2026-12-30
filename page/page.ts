@@ -4,7 +4,7 @@
  */
 import type { PageForm, PageState } from '../src/session';
 import type { ImportedProblem } from '../src/model';
-import { pictureSource } from '../src/address';
+import { isSubmitPathOf, pictureSource } from '../src/address';
 import { pickEditorial } from '../src/editorial';
 import { type JudgedAnswer, type JudgedTest, testFrom } from '../src/protocol';
 
@@ -230,10 +230,16 @@ export function fill({ contestId, index, code, submitAs }: PageForm): { language
   button?.scrollIntoView({ block: 'center' });
   button?.focus();
   const lines = (text: string) => text.replace(/\r\n?/g, '\n');
+  const isAbout = () => {
+    // The menu only has letters, which every contest has.
+    if (indexMenu) return indexMenu.value === index && location.pathname.split('/')[2] === String(contestId);
+    if (problemCode) return problemCode.value === `${contestId}${index}`;
+    // The form of a single problem only names it.
+    return isSubmitPathOf(location.pathname, contestId, index);
+  };
   const exact =
     lines(form.code.value) === lines(code) &&
-    // The menu only has letters, which every contest has.
-    (indexMenu ? indexMenu.value === index && location.pathname.split('/')[2] === String(contestId) : problemCode?.value === `${contestId}${index}`) &&
+    isAbout() &&
     (!option || form.language.value === option.value);
   return { language: option?.text.trim(), exact };
 }

@@ -39,6 +39,12 @@ const emptyPage = (id = '') => `data:text/html,<title>${TITLE}</title><html styl
 
 const COVER = 'codeforces.loading';
 
+const COLUMNS = ['First', 'Second', 'Third', 'Fourth', 'Fifth', 'Sixth', 'Seventh', 'Eighth'];
+/** Gives a group the keyboard. */
+export const focusGroup = async (column: vscode.ViewColumn) => {
+  if (COLUMNS[column - 1]) await vscode.commands.executeCommand(`workbench.action.focus${COLUMNS[column - 1]}EditorGroup`);
+};
+
 /** Tabs that load something out of sight, with the address they were opened for. */
 const loading = new Map<vscode.Tab, string>();
 const ours = new WeakSet<vscode.Tab>();
@@ -164,6 +170,23 @@ export class Tabs implements vscode.Disposable {
     return tab;
   }
 
+  /** Brings a tab from behind the others to where the questions are, and returns the tab it is then. */
+  private async bringUp(id: string, from: vscode.Tab): Promise<vscode.Tab> {
+    let tab = from;
+    loading.delete(from);
+    const watcher = vscode.window.tabGroups.onDidChangeTabs(({ opened }) => {
+      for (const found of opened) if (isBrowserTab(found)) ours.add((tab = found));
+    });
+    try {
+      await this.places.openBeside(column => openBrowser(id, column, { preserveFocus: true }));
+    } finally {
+      watcher.dispose();
+    }
+    if (tab !== from) await closeTab(from);
+    this.uncover();
+    return tab;
+  }
+
   /** Shows a page to the user: in the tab that has it open, or else in a new one. */
   async show(url: string) {
     const id = randomUUID();
@@ -217,7 +240,7 @@ export class Tabs implements vscode.Disposable {
       const started = await Promise.race([starting, pause(20_000)]);
       const session = started && (await Promise.race([page, pause(10_000)]));
       if (!session) throw new TabError('VS Code could not connect to its browser tab.');
-      const connected = await Tab.connect(tab, session);
+      const connected = await Tab.connect(tab, session, from => this.bringUp(id, from));
       if (isDark() && (isFront || !isForm)) await connected.darken();
       await connected.go(url);
       return connected;
@@ -257,11 +280,15 @@ export class Tab {
   private nextId = 0;
   private readonly waiting = new Map<number, (reply: Reply) => void>();
   private closed = false;
+  /** Where the user was before the page came into view, for as long as we use it. */
+  private home?: vscode.TabGroup;
+  private guard?: vscode.Disposable;
 
   private constructor(
-    private readonly tab: vscode.Tab,
+    private tab: vscode.Tab,
     private readonly session: vscode.DebugSession,
     private readonly socket: WebSocket,
+    private readonly bringUp: (tab: vscode.Tab) => Promise<vscode.Tab>,
   ) {
     socket.onmessage = ({ data }) => {
       const reply = JSON.parse(String(data)) as Reply;
@@ -270,6 +297,7 @@ export class Tab {
     socket.onclose = () => {
       this.closed = true;
       watcher.dispose();
+      this.guard?.dispose();
       for (const answer of this.waiting.values()) answer({});
     };
     // The debugger keeps this connection when its tab is gone, and answers everything with an error.
@@ -284,7 +312,7 @@ export class Tab {
     if (/connection is closed|no answer/i.test(message ?? '')) this.socket.close();
   }
 
-  static async connect(tab: vscode.Tab, session: vscode.DebugSession): Promise<Tab> {
+  static async connect(tab: vscode.Tab, session: vscode.DebugSession, bringUp: (tab: vscode.Tab) => Promise<vscode.Tab>): Promise<Tab> {
     // The session answers once it has finished starting.
     for (let i = 0; i < 40; i++) {
       const asked = vscode.commands.executeCommand<{ host: string; port: number; path?: string }>('extension.js-debug.requestCDPProxy', session.id);
@@ -295,7 +323,7 @@ export class Tab {
           socket.onopen = () => resolve();
           socket.onerror = () => reject(new TabError('VS Code could not connect to its browser tab.'));
         });
-        return new Tab(tab, session, socket);
+        return new Tab(tab, session, socket, bringUp);
       }
       await pause(50);
     }
@@ -339,14 +367,42 @@ export class Tab {
     return result.value;
   }
 
+  /** Shows the page and leaves the keyboard where it is. */
+  async reveal() {
+    if (isDark()) {
+      await this.send('Page.addScriptToEvaluateOnNewDocument', { source: DARK });
+      await this.evaluate(`{ ${DARK} }`);
+    }
+    this.home = vscode.window.tabGroups.activeTabGroup;
+    this.tab = await this.bringUp(this.tab);
+    this.guard ??= vscode.window.tabGroups.onDidChangeTabGroups(() => void this.handBack());
+    await this.handBack();
+  }
+
+  /** VS Code gives a page the keyboard when it comes into view and whenever it loads. Only a click in it should do that. */
+  private async handBack() {
+    const { activeTabGroup } = vscode.window.tabGroups;
+    if (activeTabGroup !== this.tab.group) this.home = activeTabGroup;
+    else if (this.home !== activeTabGroup && !(await this.evaluate('navigator.userActivation.isActive').catch(() => false))) await this.goHome();
+  }
+
+  private async goHome() {
+    const { all, activeTabGroup } = vscode.window.tabGroups;
+    if (this.home && this.home !== activeTabGroup && all.includes(this.home)) await focusGroup(this.home.viewColumn);
+  }
+
   /** Lets go of the page and leaves the tab open. */
   async detach() {
+    this.guard?.dispose();
     this.socket.close();
     await vscode.debug.stopDebugging(this.session.parentSession ?? this.session);
   }
 
   async close() {
+    const hasKeyboard = this.home !== undefined && this.tab.isActive && this.tab.group.isActive;
+    this.guard?.dispose();
     this.socket.close();
     await closeTab(this.tab);
+    if (hasKeyboard) await this.goHome();
   }
 }

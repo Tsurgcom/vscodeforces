@@ -55,6 +55,20 @@ export const orFailure = ({ failure }: PageState, otherwise: string) => (failure
 /** This cannot go on in the background. Without a message, that was the user's own choice. */
 export class NeedsPerson extends PageError {}
 
+/** Codeforces is still checking for a person, and nothing has been sent. */
+export class NeedsCheck extends NeedsPerson {
+  constructor() {
+    super('Codeforces wants to check that you are a person.');
+  }
+}
+
+/** Called again and again while a check has not passed, with the time it has taken so far. Throws to give up. */
+export type OnCheck = (ms: number) => void | Promise<void>;
+
+const giveUpAfter = (patienceMs: number): OnCheck => ms => {
+  if (ms > patienceMs) throw new NeedsCheck();
+};
+
 /** A tab, as far as this file cares. */
 export interface Visit {
   state(): Promise<PageState | undefined>;
@@ -90,7 +104,7 @@ const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
  * Returns once the submit form is there or, without `form`, once signed in. With `fresh`,
  * being signed in already does not count, because that says nothing about the password.
  */
-export async function arrive(visit: Visit, url: string, account: Account, form: boolean, pollMs = 150, fresh = false): Promise<PageState> {
+export async function arrive(visit: Visit, url: string, account: Account, form: boolean, pollMs = 150, fresh = false, onCheck = giveUpAfter(CHECK_MS)): Promise<PageState> {
   let deadline = Date.now() + ARRIVE_MS;
   let password: string | undefined;
   let tried = false;
@@ -111,7 +125,8 @@ export async function arrive(visit: Visit, url: string, account: Account, form: 
     const state = await visit.state();
     if (state?.checking) {
       checkingSince ??= Date.now();
-      if (Date.now() - checkingSince > CHECK_MS) throw new NeedsPerson('Codeforces wants to check that you are a person.');
+      await onCheck(Date.now() - checkingSince);
+      deadline = Date.now() + ARRIVE_MS;
     } else {
       checkingSince = undefined;
     }
@@ -189,7 +204,7 @@ export async function leave(visit: Visit, handle: string, pollMs = 150): Promise
  * Fills in the submit form and sends it. Returns the id of the new submission, if the
  * page tells, or nothing if it is unclear whether Codeforces took it.
  */
-export async function send(visit: Visit, form: PageForm, pollMs = 150): Promise<{ id?: number } | undefined> {
+export async function send(visit: Visit, form: PageForm, pollMs = 150, onCheck = giveUpAfter(PROOF_MS)): Promise<{ id?: number } | undefined> {
   await scripts(visit, pollMs);
   const { language, exact } = await visit.run<{ language?: string; exact?: boolean }>(`CodeforcesPage.fill(${JSON.stringify(form)})`);
   if (!language) throw new NeedsPerson('Codeforces has no match for this language in its menu. Choose one and press Submit.');
@@ -197,7 +212,7 @@ export async function send(visit: Visit, form: PageForm, pollMs = 150): Promise<
 
   const filled = Date.now();
   while ((await visit.state())?.unproven) {
-    if (Date.now() - filled > PROOF_MS) throw new NeedsPerson('Codeforces wants to check that you are a person.');
+    await onCheck(Date.now() - filled);
     await pause(pollMs);
   }
 

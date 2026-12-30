@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { type Account, arrive, isFormAt, leave, NeedsPerson, type PageForm, type PageState, send, type Visit } from '../src/session';
+import { type Account, arrive, isFormAt, leave, NeedsCheck, NeedsPerson, type PageForm, type PageState, send, type Visit } from '../src/session';
 
 const FORM = 'https://codeforces.com/problemset/submit/4/A';
 
@@ -120,6 +120,16 @@ test('leaves an unknown language and odd forms to the user', async () => {
   const again = new Site('me');
   again.after = 'form';
   await assert.rejects(send(again, form, 1), NeedsPerson);
+});
+
+test('waits for the check, and sends by itself once it has passed', async () => {
+  const site = new Site('me');
+  site.unproven = true;
+  await assert.rejects(send(site, form, 1, ms => { if (ms > 30) throw new NeedsCheck(); }), NeedsCheck);
+  assert.ok(!site.log.includes('press'), 'nothing is sent before that');
+  setTimeout(() => (site.unproven = false), 40);
+  assert.deepEqual(await send(site, form, 1, () => {}), { id: 77 });
+  assert.equal(site.log.filter(entry => entry === 'press').length, 1);
 });
 
 test('the form of another contest does not do', async () => {

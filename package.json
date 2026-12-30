@@ -710,7 +710,7 @@
     "watch": "node scripts/build.mjs --watch",
     "check": "tsc --noEmit",
     "test": "node scripts/build.mjs --tests && node --test dist-test/*.test.js",
-    "package": "npm run check && node scripts/build.mjs --production && vsce package --no-dependencies --allow-missing-repository"
+    "package": "npm run check && node scripts/build.mjs --production && vsce package --no-dependencies"
   },
   "devDependencies": {
     "@types/node": "^22.20.8",

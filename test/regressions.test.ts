@@ -30,7 +30,8 @@ const file = async (name: string, text: string) => {
 const solve = async (language: Language, path: string, input = '', limit = 5000) =>
   runTest((await build(language, path, join(folder, 'build'))).command, { input, expected: '' }, folder, limit);
 
-test('a second build of the same file survives the first being stopped', async () => {
+test('a second build of the same file survives the first being stopped', async t => {
+  if (!(await isInstalled('g++'))) return t.skip('g++ is not installed');
   const path = await file('twice.cpp', '#include <iostream>\nint main() { std::cout << 7; }');
   const root = join(folder, 'twice');
   const stop = new AbortController();
@@ -42,7 +43,8 @@ test('a second build of the same file survives the first being stopped', async (
   assert.equal((await readdir(root)).length, 1, 'nothing left behind');
 });
 
-test('a changed header means a new build, and old builds go away', async () => {
+test('a changed header means a new build, and old builds go away', async t => {
+  if (!(await isInstalled('g++'))) return t.skip('g++ is not installed');
   const path = await file('main.cpp', '#include "lib.h"\n#include <iostream>\nint main() { std::cout << value; }');
   await file('lib.h', 'const int value = 1;');
   assert.equal((await solve(cpp, path)).stdout, '1');
@@ -51,7 +53,8 @@ test('a changed header means a new build, and old builds go away', async () => {
   assert.equal((await readdir(join(folder, 'build'))).length, 1);
 });
 
-test('deep recursion works', async () => {
+test('deep recursion works', async t => {
+  if (!(await isInstalled('g++'))) return t.skip('g++ is not installed');
   const path = await file('deep.cpp', '#include <cstdio>\nint f(int n) { volatile char pad[100]; pad[0] = 1; return n ? f(n - 1) + pad[0] : 0; }\nint main() { printf("%d", f(1000000)); }');
   assert.equal((await solve(builtinLanguages.cpp, path)).stdout, '1000000');
 });
@@ -71,7 +74,8 @@ test('java classes', () => {
   assert.deepEqual(javaClasses(`class Runner { ${main} } public class Shown { }`), { main: 'Runner', file: 'Shown' });
 });
 
-test('java solutions run whatever their class is called', async () => {
+test('java solutions run whatever their class is called', async t => {
+  if (!(await isInstalled('javac'))) return t.skip('javac is not installed');
   const body = 'public static void main(String[] a) { System.out.print(5); }';
   assert.equal((await solve(builtinLanguages.java as typeof cpp, await file('A.java', `public class Main { ${body} }`))).stdout, '5');
   await assert.rejects(build(builtinLanguages.java, await file('B.java', 'public class Main { int x = y; }'), join(folder, 'build')), /^\S*\s*B\.java:1/);
@@ -212,7 +216,8 @@ test('another file that changed is compiled again', async t => {
   }
 });
 
-test('a build in use is not old', async () => {
+test('a build in use is not old', async t => {
+  if (!(await isInstalled('g++'))) return t.skip('g++ is not installed');
   const root = join(folder, 'old-builds');
   const path = await file('kept.cpp', 'int main() {}\n');
   await build(cpp, path, root);

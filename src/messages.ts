@@ -13,6 +13,8 @@ export interface SolveState {
   submission?: SubmissionState;
   /** The problem has a judge that its solution can talk to. */
   judged: boolean;
+  /** There is a debugger for the language of the solution. */
+  debug?: boolean;
   /** Imported problems of the same round, this one included. */
   round: { id: string; index: string; name: string; status?: ProgressStatus }[];
 }
@@ -21,6 +23,7 @@ export type SolveMessage =
   | { type: 'ready' }
   | { type: 'command'; command: string }
   | { type: 'run-test'; id: string }
+  | { type: 'debug-test'; id: string }
   | { type: 'edit-test'; problem: string; id: string; input: string; expected: string }
   | { type: 'add-test' }
   | { type: 'delete-test'; id: string }

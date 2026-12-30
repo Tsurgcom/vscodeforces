@@ -1,0 +1,100 @@
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { after, before, test } from 'node:test';
+import { type Target, canDebug, debugCompile, debuggersFor, pickDebugger, withOverride } from '../src/debuggers';
+import { javaClasses } from '../src/java';
+import { type Language, builtinLanguages, isInstalled } from '../src/languages';
+import { testNames } from '../src/model';
+import { build } from '../src/runner';
+
+const helpers = resolve('media/debug');
+let folder: string;
+before(async () => void (folder = await mkdtemp(join(tmpdir(), 'debug-test-'))));
+after(() => rm(folder, { recursive: true, force: true }));
+
+const target = (file: string, more: Partial<Target> = {}): Target => ({
+  file, command: ['python3', '-O', file], out: '/b/main', outDir: '/b', mainClass: 'Main', input: '/t/input', helpers, pause: false, ...more,
+});
+
+/** Builds the way a debug session does. */
+async function debugBuild(language: Language, file: string, source: string) {
+  await writeFile(file, source);
+  const compile = debugCompile(file, language.compile!, helpers, source);
+  const { command } = await build({ ...language, compile, run: ['${out}', '${outDir}'] }, file, join(folder, 'build'));
+  return { out: command[0], outDir: command[1] };
+}
+
+test('debug builds keep the lines and drop the optimizer', () => {
+  const { cpp, rust, go, java } = builtinLanguages;
+  assert.deepEqual(debugCompile('a.cpp', cpp.compile!, helpers, ''), ['g++', '-std=c++23', '-Wall', '-Wextra', '-DLOCAL', '-o', '${out}', '${file}', '-g', '-O0']);
+  assert.deepEqual(debugCompile('a.rs', rust.compile!, helpers, ''), ['rustc', '--crate-name', 'main', '--edition', '2021', '-o', '${out}', '${file}', '-g']);
+  assert.deepEqual(debugCompile('a.rs', ['rustc', '-C', 'opt-level=3', '-C', 'target-cpu=native', '${file}'], helpers, ''), ['rustc', '-Ctarget-cpu=native', '${file}', '-g']);
+  assert.deepEqual(debugCompile('a.go', go.compile!, helpers, ''), ['go', 'build', '-gcflags=all=-N -l', '-o', '${out}', '${file}']);
+  assert.equal(debugCompile('A.java', java.compile!, helpers, 'class Main {}').includes('${file}'), true);
+  assert.equal(debugCompile('A.java', java.compile!, helpers, 'public final class Main {}').includes('${classFile}'), true);
+});
+
+test('the user’s own debugger settings', () => {
+  const ours = { type: 'debugpy', console: 'internalConsole' };
+  const language = (debug: Record<string, unknown>) => ({ ...builtinLanguages.python, debug });
+  assert.deepEqual(withOverride(ours, language({ justMyCode: false }), target('/a.py')), { ...ours, justMyCode: false });
+  assert.deepEqual(withOverride(undefined, language({ type: 'rdbg', script: '${file}', args: ['<', '${input}'], env: { D: '${outDir}/x', O: '${out}' } }), target('/a.rb')), {
+    type: 'rdbg', script: '/a.rb', args: ['<', '/t/input'], env: { D: '/b/x', O: '/b/main' },
+  });
+});
+
+test('the debugger is one the user has', async () => {
+  assert.equal(await pickDebugger('a.py', () => false), undefined);
+  assert.equal((await pickDebugger('a.rs', id => id === 'vadimcn.vscode-lldb'))?.name, 'CodeLLDB');
+  assert.equal(canDebug('a.kt', builtinLanguages.kotlin), false);
+  assert.equal(canDebug('a.kt', { ...builtinLanguages.kotlin, debug: { type: 'x' } }), true);
+  const [python] = debuggersFor('a.py');
+  assert.deepEqual(python.settings(target('/a.py')).pythonArgs, ['-O']);
+  assert.equal('python' in python.settings(target('/a.py', { command: ['uv', 'run', '/a.py'] })), false);
+});
+
+test('tests are called what the Solve view calls them', () => {
+  const tests = [true, false, true, false].map((sample, i) => ({ id: String(i), input: '', expected: '', sample }));
+  assert.deepEqual([...testNames(tests).values()], ['Sample 1', 'My test 1', 'Sample 2', 'My test 2']);
+});
+
+test('the helpers give a solution its input', async () => {
+  const input = join(folder, 'input');
+  await writeFile(input, '21\n');
+  const run = (command: string, args: string[]) =>
+    execFileSync(command, args, { encoding: 'utf8', input: 'not this', env: { ...process.env, CODEFORCES_INPUT: input } }).trim();
+
+  const js = join(folder, 'a.js');
+  await writeFile(js, "process.stdin.on('data', d => console.log(d * 2, require('fs').readFileSync('/dev/stdin', 'utf8').length));");
+  if (process.platform === 'linux') assert.equal(run(process.execPath, ['-r', join(helpers, 'stdin.cjs'), js]), '42 3');
+
+  const [python] = builtinLanguages.python.run;
+  if (await isInstalled(python)) {
+    const py = join(folder, 'a.py');
+    await writeFile(join(folder, 'near.py'), 'two = 2');
+    await writeFile(py, 'import sys, near\nif __name__ == "__main__": print(int(input()) * near.two, sys.argv)');
+    assert.equal(run(python, [join(helpers, 'stdin.py'), py]), `42 ['${py}']`);
+  }
+  if (await isInstalled('javac')) {
+    const source = 'class Main { public static void main(String[] a) throws Exception { System.out.println(2 * new java.util.Scanner(System.in).nextInt()); } }';
+    const { outDir } = await debugBuild(builtinLanguages.java, join(folder, 'A.java'), source);
+    assert.equal(run('java', ['-cp', outDir, 'CodeforcesInput', javaClasses(source).main]), '42');
+  }
+});
+
+test('debug builds of compiled languages run', async () => {
+  const sources: Record<string, [string, string]> = {
+    cpp: ['b.cpp', 'int main() {}'],
+    c: ['b.c', 'int main(void) { return 0; }'],
+    rust: ['b.rs', 'fn main() {}'],
+    go: ['b.go', 'package main\nfunc main() {}'],
+  };
+  for (const [key, [name, source]] of Object.entries(sources)) {
+    const language = builtinLanguages[key];
+    if (!(await isInstalled(language.compile![0]))) continue;
+    execFileSync((await debugBuild(language, join(folder, name), source)).out);
+  }
+});

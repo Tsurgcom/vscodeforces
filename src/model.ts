@@ -42,6 +42,13 @@ export interface ImportedProblem {
   tests: { input: string; expected: string }[];
 }
 
+/** What the tests are called, by id. */
+export function testNames(tests: TestCase[]): Map<string, string> {
+  let samples = 0;
+  let own = 0;
+  return new Map(tests.map(test => [test.id, test.sample ? `Sample ${++samples}` : `My test ${++own}`]));
+}
+
 export type Outcome =
   | 'passed'
   | 'wrong'

@@ -3,6 +3,7 @@ import { basename, dirname, isAbsolute, join } from 'node:path';
 import * as vscode from 'vscode';
 import { Accounts } from './accounts';
 import { Api, type ApiSubmission } from './api';
+import { merge } from './bundle';
 import { Catalog } from './catalog';
 import { ContestTree, contestIdOf, duration } from './contests';
 import { chooseFolder } from './folder';
@@ -10,6 +11,9 @@ import { asksForReals } from './checker';
 import { helperTemplate } from './helper-templates';
 import { HelperError, type Helpers, ROLES, type Role, findHelpers, helperPath } from './helpers';
 import { type Program, check, interact } from './judging';
+import type { Merged } from './includes';
+import { TestDebugger } from './debug';
+import { canDebug } from './debuggers';
 import { type Language, isInstalled, languageForFile, resolveLanguages, toolOf } from './languages';
 import { Library } from './library';
 import type { PageLoad, ProblemsMessage, ProblemsState, SolveMessage, SolveState, StatementContext, StatementMessage } from './messages';
@@ -27,7 +31,9 @@ import {
   parseProblemRef,
   problemId,
   problemUrl,
+  testNames,
 } from './model';
+import { Outgoing } from './outgoing';
 import { NeedsPerson, PageClosed, PageError, type PageState, Pages, explain } from './pages';
 import { CompileError, build, runAll, runTest } from './runner';
 import { expandHome, inspectFolder } from './paths';
@@ -97,6 +103,8 @@ export class Studio implements vscode.Disposable {
   private readonly statement: StatementPanel;
   private readonly tracker: SubmissionTracker;
   private readonly pages: Pages;
+  private readonly outgoing = new Outgoing();
+  private readonly debug: TestDebugger;
   private readonly solveView: SidebarView<SolveState, SolveMessage>;
   private readonly problemsView: SidebarView<ProblemsState, ProblemsMessage>;
 
@@ -111,6 +119,7 @@ export class Studio implements vscode.Disposable {
       handle => this.signIn(handle),
     );
     this.pages = new Pages(vscode.Uri.joinPath(extensionUri, 'dist', 'page.js').fsPath);
+    this.debug = new TestDebugger(vscode.Uri.joinPath(extensionUri, 'media', 'debug').fsPath, join(globalStorageUri.fsPath, 'debug'));
     this.catalog = new Catalog(
       this.api,
       globalStorageUri.fsPath,
@@ -193,6 +202,7 @@ export class Studio implements vscode.Disposable {
       vscode.workspace.onDidSaveTextDocument(document => {
         const { fsPath } = document.uri;
         if (this.stressing.has(fsPath)) this.runner?.abort();
+        void this.noteMerging();
         if (!settings().get('runTestsOnSave') || fsPath === this.saving) return;
         const problem = this.store?.findByFile(fsPath);
         if (problem && problem.source === this.store?.relative(fsPath) && problem.id === this.active?.id) void this.guard(() => this.runTests());
@@ -234,6 +244,10 @@ export class Studio implements vscode.Disposable {
       command('openJudge', () => this.openHelper('judge')),
       command('openGenerator', () => this.openHelper('gen')),
       command('openBrute', () => this.openHelper('brute')),
+      command('showSubmission', () => this.showSubmission()),
+      this.outgoing,
+      command('debug', () => this.debugTest()),
+      this.debug,
     );
     this.showAccount();
     this.onEditor(vscode.window.activeTextEditor);
@@ -355,6 +369,7 @@ export class Studio implements vscode.Disposable {
       void this.guard(() => this.store!.save(problem));
       if (problem.id === this.active?.id) this.run = { phase: 'idle' };
       this.refresh();
+      void this.noteMerging();
     }
     if (problem.id !== this.active?.id) this.activate(problem);
   }
@@ -368,6 +383,7 @@ export class Studio implements vscode.Disposable {
     setContext('hasProblem', Boolean(problem));
     this.showRun();
     void this.updateClock();
+    void this.noteMerging();
     void this.statement.follow(problem);
     void this.syncHelpers();
   }
@@ -437,7 +453,11 @@ export class Studio implements vscode.Disposable {
   }
 
   private solveState(): SolveState {
+    const source = this.active?.source;
+    const language = source && this.languageOf(source)?.language;
     return {
+      // With a judge, the input is for the judge and not for the solution.
+      debug: Boolean(language && canDebug(source, language) && !this.helpers.judge),
       problem: this.active,
       page: this.active && this.loads.get(this.active.id),
       run: this.run,
@@ -779,7 +799,7 @@ export class Studio implements vscode.Disposable {
     };
 
     update({ phase: 'compiling' });
-    this.tested = { id: problem.id, code: await readFile(file, 'utf8') };
+    this.tested = { id: problem.id, code: await this.outgoingCode(file, language) };
     try {
       const { command, warnings } = await build(language, file, this.buildRoot, runner.signal);
       const solve = await this.solver(problem, command, file, helpers, real, runner.signal);
@@ -903,6 +923,7 @@ export class Studio implements vscode.Disposable {
     const files = [file, helpers.gen!, helpers.judge ?? helpers.brute!, ...(!helpers.judge && helpers.checker ? [helpers.checker] : [])];
     const read = async () => JSON.stringify(await Promise.all(files.map(path => readFile(path, 'utf8').catch(() => ''))));
     const before = await read();
+    const code = await this.outgoingCode(file, language);
     this.runner?.abort();
     const runner = (this.runner = new AbortController());
     this.outdated = new Set();
@@ -943,7 +964,6 @@ export class Studio implements vscode.Disposable {
       // Saved while it ran, so the failure may come from a half-written program.
       if (!find || runner.signal.aborted || (await read()) !== before) return publish('done');
       const { seed, input, expected, result } = find;
-      const code = (JSON.parse(before) as string[])[0];
       const known = problem.tests.find(test => test.input === input);
       const test = known ?? { id: newTestId(), input, expected, sample: false };
       if (!known) problem.tests.push(test);
@@ -954,7 +974,7 @@ export class Studio implements vscode.Disposable {
     } catch (error) {
       if (runner.signal.aborted || (await read()) !== before) return passed ? publish('done') : update({ phase: 'idle' });
       if (error instanceof CompileError) {
-        this.tested = { id: problem.id, code: (JSON.parse(before) as string[])[0] };
+        this.tested = { id: problem.id, code };
         return update({ phase: 'compile-error', output: error.message });
       }
       if (error instanceof HelperError) return update({ phase: 'helper-error', title: error.message, output: error.output, input: error.input });
@@ -963,6 +983,44 @@ export class Studio implements vscode.Disposable {
     } finally {
       if (this.runner === runner) this.stressing = new Set();
     }
+  }
+
+  /** The solution with your headers in it, so that a change in one of those counts as well. */
+  private async outgoingCode(file: string, language: Language): Promise<string> {
+    return (await merge(file, language).catch(() => undefined))?.code ?? '';
+  }
+
+  /** Runs the solution on one test in the debugger. */
+  private async debugTest(only?: string) {
+    if (this.active && !this.active.source) return this.startSolving(this.active);
+    const { problem, file, language } = await this.solution();
+    const test = await this.pickTest(problem, only);
+    if (!test) return;
+    try {
+      await vscode.window.withProgress({ location: { viewId: 'codeforces.solve' } }, () =>
+        this.debug.start(testNames(problem.tests).get(test.id)!, file, language, test.input),
+      );
+    } catch (error) {
+      if (!(error instanceof CompileError)) throw error;
+      if (this.active !== problem) return;
+      this.runner?.abort();
+      this.runner = undefined;
+      this.run = { phase: 'compile-error', output: error.message };
+      this.showRun();
+      void vscode.commands.executeCommand('codeforces.solve.focus', { preserveFocus: true });
+    }
+  }
+
+  private async pickTest({ tests }: Problem, id?: string): Promise<TestCase | undefined> {
+    if (id) return tests.find(test => test.id === id);
+    if (!tests.length) throw new Error('Add a test first.');
+    if (tests.length === 1) return tests[0];
+    const names = testNames(tests);
+    const results = this.run.phase === 'done' ? this.run.results : {};
+    const failed = ({ id }: TestCase) => id in results && isRejected(results[id]);
+    const items = tests.map(test => ({ label: names.get(test.id)!, description: failed(test) ? 'failed' : '', detail: test.input.split('\n').slice(0, 3).join(' '), test }));
+    items.sort((a, b) => Number(failed(b.test)) - Number(failed(a.test)));
+    return (await vscode.window.showQuickPick(items, { title: 'Which test do you want to debug?' }))?.test;
   }
 
   private async onSolve(message: SolveMessage) {
@@ -986,6 +1044,8 @@ export class Studio implements vscode.Disposable {
     switch (message.type) {
       case 'run-test':
         return this.runTests(message.id);
+      case 'debug-test':
+        return this.debugTest(message.id);
       case 'add-test':
         problem.tests.push({ id: newTestId(), input: '', expected: '', sample: false });
         await store.save(problem);
@@ -1164,10 +1224,46 @@ export class Studio implements vscode.Disposable {
 
   // Submitting
 
+  /** Whether other files go into the solution, and so whether there is something to look at. */
+  private async noteMerging() {
+    const { active } = this;
+    const file = active && this.store?.sourcePath(active);
+    const language = file && this.languageOf(file)?.language;
+    const merged = language ? await merge(file, language).catch(() => undefined) : undefined;
+    if (active === this.active) setContext('merges', merged !== undefined && merged.code !== merged.source);
+  }
+
+  private async showSubmission() {
+    const { file, language } = await this.solution();
+    await this.outgoing.showMerged(file, language);
+  }
+
+  /** Makes sure the code can do without the files that stay here. */
+  private async canStandAlone({ id }: Problem, file: string, language: Language, merged: Merged): Promise<boolean> {
+    if (this.sending.has(id)) return false;
+    this.sending.add(id);
+    const before = this.submissions.get(id);
+    let checking = false;
+    try {
+      return await this.outgoing.check(file, language, merged, () => {
+        checking = true;
+        this.onSubmission({ problemId: id, phase: 'judging', text: 'Checking the code' });
+      });
+    } finally {
+      this.sending.delete(id);
+      if (checking) {
+        if (before) this.submissions.set(id, before);
+        else this.submissions.delete(id);
+        this.refresh();
+      }
+    }
+  }
+
   private async submit() {
     if (this.active && !this.active.source) return this.startSolving(this.active);
     const { problem, file, language } = await this.solution();
-    const values = { contestId: problem.contestId, index: problem.index, code: await readFile(file, 'utf8'), submitAs: language.submitAs };
+    const merged = await merge(file, language);
+    const values = { contestId: problem.contestId, index: problem.index, code: merged.code, submitAs: language.submitAs };
     const contest = await this.contests.find(problem.contestId);
     const url =
       contest?.phase === 'FINISHED' && !isGym(problem.contestId)
@@ -1180,6 +1276,7 @@ export class Studio implements vscode.Disposable {
       const submit = 'Submit Anyway';
       if ((await vscode.window.showWarningMessage(`${id} fails your tests.`, { modal: true }, submit)) !== submit) return;
     }
+    if (!(await this.canStandAlone(problem, file, language, merged))) return;
     if (settings().get('submitDirectly', true) && (await this.submitDirectly(problem, url, values))) return;
 
     // A second press replaces the form of the first. Other problems keep theirs.

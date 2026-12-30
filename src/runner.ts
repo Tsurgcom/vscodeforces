@@ -2,8 +2,9 @@ import { type ChildProcess, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdir, mkdtemp, open, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { availableParallelism, tmpdir } from 'node:os';
-import { basename, dirname, join, resolve } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { sameOutput } from './checker';
+import { sourcesOf } from './includes';
 import { javaClasses } from './java';
 import { type Language, isInstalled } from './languages';
 import type { TestCase, TestResult } from './model';
@@ -125,22 +126,10 @@ export interface Built {
 
 export class CompileError extends Error {}
 
-/** The source with every local file it includes, so a change in any of them means a new build. */
-async function withIncludes(file: string, seen = new Set<string>()): Promise<string[]> {
-  if (seen.has(file)) return [];
-  seen.add(file);
-  const source = await readFile(file, 'utf8');
-  const parts = [source];
-  for (const [, name] of source.matchAll(/^[ \t]*#[ \t]*include[ \t]*"([^"\n]+)"/gm)) {
-    parts.push(...(await withIncludes(resolve(dirname(file), name), seen).catch(() => [])));
-  }
-  return parts;
-}
-
 /** Compiles a solution, or reuses the last build when neither the sources nor the command changed. */
 export async function build(language: Language, file: string, buildRoot: string, signal?: AbortSignal): Promise<Built> {
   if (!language.run.length) throw new Error('This language has no "run" command. Add one in codeforces.languages.');
-  const sources = await withIncludes(file);
+  const sources = await sourcesOf(file, language.compile);
   const hash = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex').slice(0, 16);
   const owner = hash(file);
   const outDir = join(buildRoot, `${owner}-${hash([language.compile, sources])}`);

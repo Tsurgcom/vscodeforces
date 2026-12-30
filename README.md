@@ -10,6 +10,8 @@ Browse, solve, test and submit Codeforces problems without leaving VS Code.
 - **Checkers and judges**: for problems with several right answers, **Create Checker** makes the program that decides. For interactive ones, **Create Judge** makes the program your solution talks to, and each test shows who said what.
 - **Contests**: live and upcoming rounds with countdowns. Load a whole round at once and switch between its problems with one press.
 - **Submit** with `Ctrl+Alt+S`. It happens in the background, and the verdict appears beside your tests. If your tests fail, you are asked first.
+- **Your own library**: headers you `#include` in C and C++ and modules you `import` in Python are merged into the one file Codeforces takes. Your files stay as they are.
+- **Debug** a single test with the bug icon beside it. The test's input is fed in for you.
 - **Notes** are Markdown files next to your solutions: `2301/C.md` beside `2301/C.cpp`. Edit them in the Solve view or as files.
 - **Accounts**: keep several and switch between them. With a saved password, submitting signs in to the right one by itself.
 
@@ -65,6 +67,24 @@ Ruby, for example:
     "run": ["ruby", "${file}"],
     "submitAs": ["Ruby"]
   }
+}
+```
+
+### Your own library
+
+`#include "segtree.h"` is looked for beside the file and in the `-I` folders of your compile command, so `<atcoder/dsu>` works too. Code that is only for your machine, such as `#include "debug.h"` under `#ifdef LOCAL`, stays out. Python modules may be beside the solution, in `PYTHONPATH` or in a folder added with `sys.path.append("…")`.
+
+What was merged is compiled on its own before it is sent. **Show Code to Submit** in the `…` menu of the Solve view shows it. Other languages are not merged. If a solution needs another of your files, you are told before it is submitted.
+
+### Debugging
+
+The debugger comes from the extension for your language: Python Debugger, C/C++ (with gdb) or CodeLLDB for C, C++ and Rust, Go, or Debugger for Java. The one for JavaScript is part of VS Code. In Python, JavaScript, C and C++, a solution without breakpoints stops where it starts.
+
+To change its settings, or to set one up for another language, add `debug` to the language. It takes what a `launch.json` takes, and `${file}`, `${out}`, `${outDir}` and `${input}`, the file with the input:
+
+```json
+"codeforces.languages": {
+  "cpp": { "debug": { "type": "lldb", "program": "${out}", "stdio": ["${input}", null, null] } }
 }
 ```
 

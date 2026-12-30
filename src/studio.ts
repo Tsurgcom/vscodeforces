@@ -95,6 +95,9 @@ const isSameCode = (a: string, b: string) => a.replace(/\s+/g, ' ').trim() === b
 const setContext = (key: string, value: unknown) =>
   void vscode.commands.executeCommand('setContext', `codeforces.${key}`, value);
 
+/** Whether a question brings its solution along. */
+const withSolution = () => settings().get('openSolutionWithQuestion', true);
+
 export class Studio implements vscode.Disposable {
   /** The solutions folder, once there is one. */
   private store?: Store;
@@ -656,6 +659,7 @@ export class Studio implements vscode.Disposable {
       if (this.active?.id !== id || (hasSolution && !this.editors.hasSolutions())) return;
       const { contestId } = this.active;
       // It can't get behind the open question, so there is a new one.
+      if (this.editors.hasSolutions() && !this.statement.isOpen) await this.editors.reserve(this.withContest());
       if (!isContestApart() && isSingle() && this.statement.isOpen && this.withContest() && this.contestPages.isMissing(contestId)) await this.statement.close();
       await this.placeQuestion(this.active, this.withContest());
     });
@@ -955,11 +959,15 @@ export class Studio implements vscode.Disposable {
     this.wanted = problemId(ref);
     const problem = await this.known(ref);
     if (!current()) return;
-    if (problem.source) await this.openSolution(problem, current);
+    const withCode = problem.source !== undefined && (isHidden() || withSolution());
+    const withQuestion = !isHidden() && (!withCode || this.statement.isOpen || settings().get('openQuestionWithSolution', true));
+    if (withCode && withQuestion) await this.editors.arrange(async () => current() && this.editors.reserve(this.withContest()));
+    if (withCode) await this.openSolution(problem, current);
     else if (current()) this.activate(problem);
     if (!current()) return;
     void vscode.commands.executeCommand('codeforces.solve.focus', { preserveFocus: true });
-    if (!isHidden() && (!problem.source || this.statement.isOpen || settings().get('openQuestionWithSolution', true))) await this.showQuestion(problem);
+    if (withQuestion) await this.showQuestion(problem);
+    if (problem.source && !withCode) await this.revealSolution(problem);
     if (await this.isIncomplete(problem)) await this.load(problem);
   }
 
@@ -1000,10 +1008,18 @@ export class Studio implements vscode.Disposable {
     if (isFileOpen(uri) && (isKnown || (!problem.source && this.editors.hasProblems(uri)))) {
       // Its place is beside the code, and not over it.
       activate();
+      const file = withSolution() && (await this.store?.hasSolution(problem)) ? this.store!.sourcePath(problem) : undefined;
+      // It may be too big, or no text after all.
+      const code = file && (await vscode.workspace.openTextDocument(file).then(undefined, () => undefined));
       await this.editors.arrange(async () => {
+        if (code && this.active?.id === problem.id) {
+          if (!this.statement.isOpen) await this.editors.reserve(this.withContest());
+          await this.editors.replace(uri, code);
+        }
         await this.editors.withdraw(uri, panel);
         if (this.active?.id !== problem.id) return;
         if (!isKnown) this.statement.keepNotes(problem, { path: uri.fsPath, notes: notes ?? '' });
+        if (code && !this.statement.isOpen) await this.placeQuestion(this.active, this.withContest());
         await this.statement.show(this.active, true);
         await this.revealSolution(problem);
       });

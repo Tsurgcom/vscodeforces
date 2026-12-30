@@ -130,12 +130,13 @@ button, input, textarea, select { font: inherit; color: inherit; }
 /* Buttons after a title follow its last word, also when it takes several lines. */
 .title { width: fit-content; margin: 0; font-size: 1.75em; font-weight: 600; line-height: 1.25; text-wrap: balance; overflow-wrap: anywhere; }
 .title-end { white-space: nowrap; }
-.title-tools { margin-left: 0.15em; }
-.title .icon-button { width: 1em; height: 1.25em; font-size: inherit; vertical-align: top; }
-.title .star-button .codicon { font-size: 0.85em; }
+/* In the middle of the capital letters, where `middle` alone means that of the small ones. */
+.title-tools { position: relative; top: calc(0.5ex - 0.5cap); display: inline-flex; margin-left: 0.4em; vertical-align: middle; }
+.title .icon-button { width: 1em; height: 1em; font-size: inherit; }
+.title .star-button .codicon { font-size: 0.72em; }
 .title .page-link { opacity: 0.7; }
 .title .page-link:hover { background: none; opacity: 1; }
-.title .page-link .codicon { font-size: 0.68em; }
+.title .page-link .codicon { font-size: 0.6em; }
 @media (hover: hover) {
   .title:not(:hover) .icon-button:not([aria-pressed='true'], :focus-visible) { opacity: 0; }
 }

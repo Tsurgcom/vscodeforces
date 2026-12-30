@@ -2,7 +2,7 @@
   "name": "codeforces",
   "displayName": "Codeforces for Visual Studio Code",
   "description": "Find, test and submit Codeforces problems in VS Code. Unofficial. No telemetry: your handle, password and code go only to Codeforces.",
-  "version": "0.13.5",
+  "version": "0.13.6",
   "publisher": "tsurg",
   "license": "MIT",
   "private": true,
@@ -994,11 +994,17 @@
             "markdownDescription": "Open the question when you open its solution.",
             "order": 4
           },
+          "codeforces.openSolutionWithQuestion": {
+            "type": "boolean",
+            "default": true,
+            "markdownDescription": "Open your solution when you open a question you have started.",
+            "order": 5
+          },
           "codeforces.openContestWithSolution": {
             "type": "boolean",
             "default": true,
             "markdownDescription": "Open the contest along with the question.",
-            "order": 5
+            "order": 6
           },
           "codeforces.contestWithoutProblems": {
             "type": "string",
@@ -1014,19 +1020,19 @@
             ],
             "default": "keep",
             "markdownDescription": "What happens to the contest when you close the last of its problems.",
-            "order": 6
+            "order": 7
           },
           "codeforces.questionTitle": {
             "type": "string",
             "default": "${index}. ${name}",
             "markdownDescription": "Title of a question's tab. Variables: `${index}`, `${name}`, `${contest}`, `${contestName}`, `${rating}`.",
-            "order": 7
+            "order": 8
           },
           "codeforces.contestTitle": {
             "type": "string",
             "default": "Contest",
             "markdownDescription": "Title of a contest's tab. Variables: `${contest}`, `${contestName}`.",
-            "order": 8
+            "order": 9
           },
           "codeforces.textSize": {
             "type": "number",
@@ -1034,13 +1040,13 @@
             "minimum": 80,
             "maximum": 200,
             "markdownDescription": "Text size of questions, in percent.",
-            "order": 9
+            "order": 10
           },
           "codeforces.saveQuestionText": {
             "type": "boolean",
             "default": false,
             "markdownDescription": "Save the text of a question in its `.problem` file as Markdown, above your notes. The text belongs to Codeforces and the authors, so think before you put it in a public repository. Questions you already have get it when you open them.",
-            "order": 10
+            "order": 11
           }
         }
       },

@@ -75,8 +75,9 @@ class StatementView {
     this.retitle();
     if (!this.ready) return;
     // The file of a problem that has no solution here only has its own notes.
-    const notes = problem.source ? (problem.notes ?? '') : this.fileOf(problem.id)?.notes;
-    const state: StatementState = { problem, html, notes, ...this.host.context(problem) };
+    const file = problem.source ? undefined : this.fileOf(problem.id);
+    const notes = problem.source ? (problem.notes ?? '') : file?.notes;
+    const state: StatementState = { problem, html, notes, file: file?.path, ...this.host.context(problem) };
     void panel.webview.postMessage(state);
   }
 

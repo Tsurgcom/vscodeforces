@@ -96,6 +96,8 @@ export interface StatementState extends StatementContext {
   html: string;
   /** The user's notes, once there is a file to keep them in. */
   notes?: string;
+  /** That file, if the problem has no solution yet. */
+  file?: string;
 }
 
 export type StatementMessage =

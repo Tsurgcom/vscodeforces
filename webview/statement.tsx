@@ -198,7 +198,7 @@ window.addEventListener('scroll', showTitle, { passive: true });
 window.addEventListener('message', event => {
   const state = event.data as StatementState;
   // VS Code hands this back when it restores the page after a restart.
-  vscode.setState({ contestId: state.problem.contestId, index: state.problem.index });
+  vscode.setState({ contestId: state.problem.contestId, index: state.problem.index, file: state.file });
   update(state);
 });
 send({ type: 'ready' });

@@ -309,7 +309,7 @@ export class Studio implements vscode.Disposable {
       ),
       // Without these, a restart leaves an empty group where the page was.
       vscode.window.registerWebviewPanelSerializer(STATEMENT_PANEL, {
-        deserializeWebviewPanel: async (panel, ref?: ProblemRef) => void this.guard(() => this.restoreStatement(panel, ref)),
+        deserializeWebviewPanel: async (panel, ref?: ProblemRef & { file?: string }) => void this.guard(() => this.restoreStatement(panel, ref)),
       }),
       vscode.window.registerWebviewPanelSerializer(CONTEST_EDITOR, {
         deserializeWebviewPanel: async (panel, state?: { contestId: number }) => void this.guard(() => this.restoreContest(panel, state?.contestId)),
@@ -899,13 +899,16 @@ export class Studio implements vscode.Disposable {
   }
 
   /** Shows the problem again that was being read before a restart. */
-  private async restoreStatement(panel: vscode.WebviewPanel, ref?: ProblemRef) {
+  private async restoreStatement(panel: vscode.WebviewPanel, ref?: ProblemRef & { file?: string }) {
     if (!ref?.contestId || !ref.index) return panel.dispose();
     await this.catalog.restore();
     await this.syncing;
     // The only tab there is follows the active problem, even if nobody looked at it for a while.
     const problem = this.switched && isSingle() && this.active ? this.active : await this.known({ contestId: ref.contestId, index: ref.index });
     if (problem.id !== this.active?.id) this.activate(problem);
+    const { file } = ref;
+    const question = file && parseQuestion(await readFile(file, 'utf8').catch(() => ''));
+    if (question && question.ref && problemId(question.ref) === problem.id) this.statement.keepNotes(problem, { path: file, notes: question.notes ?? '' });
     await this.statement.restore(problem, panel);
     if (panel.active && !isSingle()) await this.revealSolution(problem);
     await this.complete(problem);

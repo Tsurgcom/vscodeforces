@@ -14,8 +14,10 @@
   background: var(--vscode-input-background);
   color: var(--vscode-input-foreground);
 }
+/* With text there are two icons. */
+.search input:not(:placeholder-shown) { padding-right: 50px; }
 .search input::placeholder { color: var(--vscode-input-placeholderForeground); }
-.search .icon-button { position: absolute; top: 8px; right: calc(var(--gap) + 2px); }
+.in-box { position: absolute; top: 8px; right: calc(var(--gap) + 2px); display: flex; }
 .search [aria-pressed='true'] { background: var(--vscode-inputOption-activeBackground); color: var(--vscode-inputOption-activeForeground); }
 
 .filters {
@@ -41,8 +43,10 @@
 }
 .tag .codicon { font-size: 14px; }
 
-.results { display: flex; flex: none; gap: 12px; padding: 0 var(--gap) 4px; color: var(--muted); }
-.results span { flex: 1; }
+.results { display: flex; flex: none; flex-wrap: wrap; gap: 0 8px; padding: 0 var(--gap) 4px; color: var(--muted); }
+.results span { flex: 1 0 auto; }
+.results div { display: flex; flex-wrap: wrap; gap: 0 8px; }
+.results .link { white-space: nowrap; }
 .error, .empty { flex: none; padding: 0 var(--gap) 6px; }
 .error { color: var(--vscode-errorForeground); }
 .empty { color: var(--muted); }

@@ -29,6 +29,7 @@ Tests must not sign in, submit or load pages from Codeforces. `test/session.test
 | --- | --- |
 | `src/studio.ts` | Ties everything together: commands, views and the active problem |
 | `src/store.ts` | Files in the solutions folder |
+| `src/question.ts`, `markdown.ts`, `pictures.ts` | What is in a `.problem` file, and the pictures of statements |
 | `src/api.ts`, `catalog.ts`, `contests.ts` | The public API, the problem list and the contests |
 | `src/tab.ts`, `pages.ts`, `session.ts` | Codeforces pages in VS Code's browser: loading, signing in, submitting |
 | `page/page.ts` | Runs inside those pages, reads them and fills in the forms |

@@ -32,16 +32,18 @@ Click Codeforces in the activity bar, open a problem and press **Start solving**
 ```
 2262 Codeforces Round 1120 (Div. 1)/
   F.py                      your solution
-  F. Rank Removal.problem   the question, with your notes below it
+  F. Rank Removal.problem   the question, with your notes
   .contest                  what you have solved in this contest
 .codeforces/
-  cache/                    downloaded again when missing
+  cache/                    statements and pictures, downloaded again when missing
   tests/                    your own tests
 ```
 
-`codeforces.filePattern`, `codeforces.questionFile` and `codeforces.contestFile` set the names of new files. Existing files can have any name: they are recognised by the address in them.
+`codeforces.filePattern`, `codeforces.questionFile` and `codeforces.contestFile` name new files. Existing files can have any name: the address in them counts.
 
-**Codeforces: Open Settings** shows these and all other settings.
+A `.problem` file holds the address and your notes. `codeforces.saveQuestionText` adds the question as Markdown. That text belongs to Codeforces and the authors, so think before you publish it.
+
+**Codeforces: Open Settings** shows all settings.
 
 ## Account and privacy
 

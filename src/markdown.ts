@@ -216,7 +216,7 @@ function piecesOf(node: HtmlNode, place: Place): Piece[] {
 function textPieces(text: string, place: Place): Piece[] {
   return text.split(FORMULAS).flatMap((part): Piece[] => {
     const fence = part.startsWith('$$$$$$') ? 6 : 3;
-    if (part.startsWith('$$$') && part.length > fence * 2) return [formula(part.slice(fence, -fence), fence === 6, place)];
+    if (part.startsWith('$$$') && part.length > fence * 2) return linkedFormula(part.slice(fence, -fence), fence === 6, place);
     const plain = part.replace(/\s+/g, ' ');
     if (!plain) return [];
     return [{ text: place.code ? code(plain) : escaped(plain) }];
@@ -241,6 +241,14 @@ const escaped = (text: string) =>
     .replace(/](?=[([:])/g, '\\]')
     .replace(/<(?=[a-z/!?])/gi, '\\<')
     .replace(/&(?=#?\w+;)/g, '&amp;');
+
+/** The preview of VS Code shows no links in formulas, so one around all of it goes outside. */
+function linkedFormula(source: string, isDisplayed: boolean, place: Place): Piece[] {
+  const [, address, tex] = /^\s*\\href\s*\{([^{}]*)\}\s*\{((?:[^{}]|\{[^{}]*\})*)\}\s*$/.exec(source) ?? [];
+  if (address === undefined) return [formula(source.replace(/\\href\s*\{[^{}]*\}/g, ''), isDisplayed, place)];
+  const words = /^\s*\\text\s*\{([^{}\\$]*)\}\s*$/.exec(tex)?.[1];
+  return link(address.replace(/\\(?=[%#_&~])/g, ''), words === undefined ? formula(tex, false, { flat: true }).text : escaped(words));
+}
 
 function formula(source: string, isDisplayed: boolean, { flat }: Place): Piece {
   let tex = forKatex(source)

@@ -81,6 +81,8 @@ class StatementView {
     this.update();
     // The page loads the others from the web meanwhile.
     void store.savePictures(problem.id);
+    // Whoever turns that on has many files without a text. They get theirs when it is in front of the user.
+    void store.saveText(problem, html).catch(() => {});
   }
 
   /** The user may have chosen another folder for the solutions. */

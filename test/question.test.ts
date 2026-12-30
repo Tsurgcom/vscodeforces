@@ -119,6 +119,7 @@ test('a statement becomes Markdown', () => {
   const cases: [string, string][] = [
     ['<p>Take $$$a_i$$$ and $$$$$$\\sum_{i=1}^n\na_i$$$$$$ of <i>it</i>.</p>', 'Take $a_i$ and\n\n$$\n\\sum_{i=1}^n\na_i\n$$\n\nof *it*.'],
     ['<p>word$$$^{*}$$$ then $$$a$$$$$$b$$$ and $$$i$$$-th, $$$k$$$s</p>', 'word\u200b$^{*}$ then $a$\u200b$b$ and $i$-th, $k$\u200bs'],
+    ['<p>all $$$\\href{https://example.com/a\\_(b)}{\\text{ranks}}$$$, $$$\\href{https://example.com}{x_{1}}$$$, $$$1 + \\href{https://example.com}{y}$$$</p>', 'all [ranks](<https://example.com/a_(b)>), [$x_{1}$](https://example.com/), $1 + {y}$'],
     ['<p>$$$\\text{if $x$}$$$ and $$$a\\ $$$</p>', '$\\text{if \\(x\\)}$ and $a\\ {}$'],
     ['<p><span class="tex-span">1 ≤ <i>a</i><sub class="lower-index"><i>i</i></sub> ≤ 10<sup class="upper-index">5</sup></span></p>', '$1 \\le a_{i} \\le 10^{5}$'],
     ['<p>x<sup>2</sup> and H<sub>2</sub>O</p>', 'x<sup>2</sup> and H<sub>2</sub>O'],

@@ -61,7 +61,7 @@ A language is a few commands in `codeforces.languages`:
 }
 ```
 
-The `…` menu of the Solve view creates checkers, judges and generators beside your solution. Checkers follow testlib. Your own C and C++ headers and Python modules are merged into what is submitted.
+The `…` menu of the Solve view creates checkers, judges and generators beside your solution. Checkers follow testlib. **Stress Test** compares your solution with a slow one on random tests and keeps the first one that fails. Your own C and C++ headers and Python modules are merged into what is submitted.
 
 ## Development
 

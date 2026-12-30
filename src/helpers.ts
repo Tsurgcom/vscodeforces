@@ -47,6 +47,12 @@ export class HelperError extends Error {
     message: string,
     readonly output: string,
     readonly input?: string,
+    /** The file to look at. */
+    readonly file?: string,
+    /** What is wrong with it, as far as we can tell. */
+    readonly advice?: string,
+    /** The reason may be that there is no checker. */
+    readonly wantsChecker = false,
   ) {
     super(message);
   }

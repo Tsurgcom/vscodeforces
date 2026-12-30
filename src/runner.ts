@@ -1,12 +1,13 @@
 import { type ChildProcess, spawn } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
-import { mkdir, mkdtemp, open, readFile, readdir, rename, rm, stat, utimes, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, open, readFile, readdir, stat, utimes, writeFile } from 'node:fs/promises';
 import { availableParallelism, tmpdir } from 'node:os';
-import { basename, dirname, join } from 'node:path';
+import { basename, dirname, extname, join } from 'node:path';
 import { sameOutput } from './checker';
+import { discard, move } from './files';
 import { sourcesOf } from './includes';
 import { javaClasses } from './java';
-import { type Language, isInstalled } from './languages';
+import { type Language, findProgram, isInstalled } from './languages';
 import type { TestCase, TestResult } from './model';
 import { mayNeedOthers } from './others';
 
@@ -14,6 +15,7 @@ const OUTPUT_LIMIT = 8 * 1024 * 1024;
 const COMPILE_TIMEOUT = 60_000;
 /** Two parallel runs at most, so tests do not slow each other into a false time limit. */
 const PARALLEL = availableParallelism() >= 4 ? 2 : 1;
+const windows = process.platform === 'win32';
 
 export interface Finished {
   code: number | null;
@@ -46,18 +48,35 @@ export async function exec(command: string[], options: ExecOptions): Promise<Fin
       await input.close();
     }
   } finally {
-    await rm(folder, { recursive: true, force: true });
+    await discard(folder);
   }
+}
+
+/** What the names of programs stand for on Windows. */
+const places = new Map<string, string>();
+
+/** Windows does not start scripts such as `kotlinc.bat` like other programs. They go through its shell, with every special character escaped. */
+function viaShell(command: string[]): string[] | undefined {
+  const [program, ...args] = command;
+  if (!windows || extname(program).toLowerCase() === '.exe') return undefined;
+  const path = places.get(program) ?? findProgram(program);
+  if (path) places.set(program, path);
+  if (!path || !/\.(cmd|bat)$/i.test(path)) return undefined;
+  const quoted = [path, ...args].map(arg => `"${arg.replace(/(\\*)"/g, '$1$1\\"').replace(/\\+$/, '$&$&')}"`);
+  const line = quoted.map(arg => arg.replace(/[()\][%!^"`<>&|;, *?]/g, '^$&')).join(' ');
+  return [process.env.ComSpec ?? 'cmd.exe', '/d', '/s', '/c', `"${line}"`];
 }
 
 function run(command: string[], options: ExecOptions, stdin: number | 'pipe', onStart?: (child: ChildProcess) => void): Promise<Finished> {
   return new Promise((resolve, reject) => {
-    const posix = process.platform !== 'win32';
+    const script = viaShell(command);
+    const [program, ...args] = script ?? command;
     const started = performance.now();
-    const child = spawn(command[0], command.slice(1), {
+    const child = spawn(program, args, {
       cwd: options.cwd,
-      detached: posix,
+      detached: !windows,
       windowsHide: true,
+      windowsVerbatimArguments: script !== undefined,
       stdio: [stdin, 'pipe', 'pipe'],
     });
     let ended: Finished['ended'] = 'exit';
@@ -77,10 +96,11 @@ function run(command: string[], options: ExecOptions, stdin: number | 'pipe', on
     const kill = (reason: Finished['ended']) => {
       if (ended !== 'exit' || child.pid === undefined) return;
       ended = reason;
-      if (posix) killGroup();
-      else {
-        spawn('taskkill', ['/pid', String(child.pid), '/t', '/f'], { windowsHide: true }).on('error', () => child.kill());
-      }
+      if (windows) {
+        spawn('taskkill', ['/pid', String(child.pid), '/t', '/f'], { windowsHide: true, stdio: 'ignore' })
+          .on('error', () => child.kill())
+          .on('exit', code => code && child.kill());
+      } else killGroup();
     };
     const collect = (into: Buffer[]) => (chunk: Buffer) => {
       size += chunk.length;
@@ -110,7 +130,7 @@ function run(command: string[], options: ExecOptions, stdin: number | 'pipe', on
       // A process it left behind may hold the pipes open for as long as it likes.
       release = setTimeout(
         () => {
-          if (posix) killGroup();
+          if (!windows) killGroup();
           for (const pipe of [child.stdout, child.stderr]) pipe!.destroy();
         },
         ended === 'exit' ? 1_000 : 0,
@@ -122,13 +142,19 @@ function run(command: string[], options: ExecOptions, stdin: number | 'pipe', on
         code,
         signal,
         ended,
-        stdout: Buffer.concat(out).toString('utf8'),
-        stderr: Buffer.concat(err).toString('utf8'),
+        stdout: text(out),
+        stderr: text(err),
         ms: ms ?? Math.round(performance.now() - started),
       });
     });
   });
 }
+
+/** Programs on Windows end their lines with two characters, which matters to nobody here. */
+const text = (chunks: Buffer[]) => {
+  const all = Buffer.concat(chunks).toString('utf8');
+  return windows ? all.replaceAll('\r\n', '\n') : all;
+};
 
 const notInstalled = (program: string) => new Error(`"${program}" is not installed or not on your PATH.`);
 
@@ -149,13 +175,15 @@ export async function build(language: Language, file: string, buildRoot: string,
   const always = language.compile?.length && (await mayNeedOthers(file, sources[0])) ? randomUUID() : undefined;
   const outDir = join(buildRoot, `${owner}-${hash([language.compile, sources, always])}`);
   const classes = javaClasses(sources[0]);
+  // Many compilers on Windows only find files whose path fits the language of the system. They run in its folder.
+  const toCompile = windows && /[^\x00-\x7f]/.test(dirname(file)) ? basename(file) : file;
   const fill = (dir: string) => (arg: string) =>
     arg
-      .replaceAll('${file}', file)
+      .replaceAll('${file}', dir === outDir ? file : toCompile)
       .replaceAll('${classFile}', join(dir, `${classes.file}.java`))
       .replaceAll('${mainClass}', classes.main)
       .replaceAll('${outDir}', dir)
-      .replaceAll('${out}', join(dir, process.platform === 'win32' ? 'main.exe' : 'main'));
+      .replaceAll('${out}', join(dir, windows ? 'main.exe' : 'main'));
   const command = language.run.map(fill(outDir));
   if (!language.compile?.length) {
     if (!(await isInstalled(command[0]))) throw notInstalled(command[0]);
@@ -184,16 +212,12 @@ export async function build(language: Language, file: string, buildRoot: string,
     if (result.ended === 'timeout') throw new CompileError(`The compiler was stopped after ${COMPILE_TIMEOUT / 1000} s.`);
     if (result.ended !== 'exit' || result.code !== 0) throw new CompileError(output || `The compiler exited with code ${result.code}.`);
     await writeFile(join(temporary, 'compiler.log'), output);
-    try {
-      await rename(temporary, outDir);
-    } catch (error) {
-      // Another run of the same source may have got there first. Its build is as good.
-      if (!(await stat(log).catch(() => undefined))) throw error;
-    }
+    // Another run of the same source may have got there first. Its build is as good.
+    await move(temporary, outDir, () => stat(log).then(() => true, () => false));
     await removeOldBuilds(buildRoot, owner, basename(outDir));
     return { command, warnings: output };
   } finally {
-    await rm(temporary, { recursive: true, force: true });
+    await discard(temporary);
   }
 }
 
@@ -205,20 +229,20 @@ async function removeOldBuilds(buildRoot: string, owner: string, current: string
     const age = Date.now() - ((await stat(folder).catch(() => undefined))?.mtimeMs ?? Date.now());
     const replaced = name.startsWith(`${owner}-`) && name !== current;
     const abandoned = !/^[0-9a-f]{16}-/.test(name) && age > day;
-    if (replaced || abandoned || age > 30 * day) await rm(folder, { recursive: true, force: true }).catch(() => {});
+    if (replaced || abandoned || age > 30 * day) await discard(folder);
   }
 }
 
 /** Codeforces gives solutions 256 MB of stack. Most systems give 8, too little for deep recursion. */
 const withBigStack = (command: string[]) =>
-  process.platform === 'win32'
+  windows
     ? command
     : ['/bin/sh', '-c', 'ulimit -s 262144 2>/dev/null || ulimit -s "$(ulimit -H -s)" 2>/dev/null; exec "$@"', 'sh', ...command];
 
-/** The shell that starts a program reports a missing one with this exit code. */
+/** The shell that starts a program reports a missing one with this exit code. On Windows, it is what stands in for Python that does. */
 async function orMissing(command: string[], running: Promise<Finished>): Promise<Finished> {
   const result = await running;
-  if (result.code === 127 && !(await isInstalled(command[0]))) throw notInstalled(command[0]);
+  if (result.code === (windows ? 9009 : 127) && !(await isInstalled(command[0]))) throw notInstalled(command[0]);
   return result;
 }
 
@@ -228,6 +252,19 @@ export const execute = (command: string[], options: ExecOptions) => orMissing(co
 /** The same for a program that gets its input piece by piece, from what `onStart` connects it to. */
 export const converse = (command: string[], options: Omit<ExecOptions, 'input'>, onStart: (child: ChildProcess) => void) =>
   orMissing(command, run(withBigStack(command), options, 'pipe', onStart));
+
+/** How Windows says that a program died. */
+const DEATHS: Record<number, string> = {
+  0xc0000005: 'access violation',
+  0xc0000094: 'division by zero',
+  0xc00000fd: 'stack overflow',
+  0xc0000135: 'a DLL was not found',
+  0xc0000139: 'a DLL does not fit',
+  0xc0000409: 'aborted',
+};
+
+/** Why a program did not end well, in few words. */
+export const exitOf = ({ code, signal }: Pick<Finished, 'code' | 'signal'>): string => signal ?? DEATHS[code ?? 0] ?? `exit code ${code}`;
 
 /** Slow solutions may run past the limit: "1.3 s of 1 s" says more than "too slow". */
 export const killAfter = (timeLimitMs: number) => timeLimitMs * 2 + 500;
@@ -247,7 +284,7 @@ export async function runTest(
   if (result.ended === 'overflow') return { ...base, outcome: 'too-much-output' };
   if (result.ended === 'timeout') return { ...base, outcome: 'timeout' };
   if (result.code !== 0) {
-    return { ...base, outcome: 'crashed', exit: result.signal ?? `exit code ${result.code}` };
+    return { ...base, outcome: 'crashed', exit: exitOf(result) };
   }
   if (result.ms > timeLimitMs) return { ...base, outcome: 'timeout' };
   if (check) return { ...base, ...(await check(result.stdout)) };

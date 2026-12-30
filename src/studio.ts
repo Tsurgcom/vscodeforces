@@ -377,7 +377,8 @@ export class Studio implements vscode.Disposable {
   private async openStoreNow() {
     const chosen = settings().get('folder', '').trim();
     const open = vscode.workspace.workspaceFolders?.filter(folder => folder.uri.scheme === 'file').map(folder => folder.uri.fsPath) ?? [];
-    let root = chosen ? expandHome(chosen) : undefined;
+    // Through a Uri, because VS Code writes Windows drive letters its own way.
+    let root = chosen ? vscode.Uri.file(expandHome(chosen)).fsPath : undefined;
     for (const path of open) {
       if (!root && (await inspectFolder(path)) === 'codeforces') root = path;
     }

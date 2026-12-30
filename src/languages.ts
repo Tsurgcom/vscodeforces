@@ -1,4 +1,4 @@
-import { constants } from 'node:fs';
+import { accessSync, constants, readlinkSync } from 'node:fs';
 import { access } from 'node:fs/promises';
 import { delimiter, isAbsolute, join } from 'node:path';
 
@@ -15,13 +15,50 @@ export interface Language {
   template: string;
 }
 
-const python = process.platform === 'win32' ? 'python' : 'python3';
+const windows = process.platform === 'win32';
+const mac = process.platform === 'darwin';
+
+/** Codeforces gives solutions 256 MB of stack. Windows and macOS want that in the program. See `withBigStack` for the rest. */
+const bigStack = windows ? ['-Wl,--stack,268435456'] : mac ? ['-Wl,-stack_size,0x10000000'] : [];
+/** What macOS calls g++ is Clang. It has no `bits/stdc++.h`, and older ones know C++23 by its first name only. */
+const cppFlags = mac ? ['-std=c++2b', '-idirafter', join(__dirname, '..', 'media', 'include')] : ['-std=c++23'];
+
+/** Every place where a program may be that is started by its name alone. */
+function placesOf(program: string): string[] {
+  const endings = windows ? ['.exe', '.cmd', '.bat', ''] : [''];
+  const folders = isAbsolute(program) ? [''] : (process.env.PATH ?? '').split(delimiter);
+  return folders.flatMap(folder => endings.map(ending => join(folder, program + ending)));
+}
+
+/** Windows comes with a `python` that only opens the Microsoft Store. */
+function isPlaceholder(path: string): boolean {
+  if (!windows || !/python3?\.exe$/i.test(path)) return false;
+  try {
+    return /PythonRedirector/i.test(readlinkSync(path));
+  } catch {
+    return false;
+  }
+}
+
+/** Where a program is that can be started by its name alone. */
+export const findProgram = (program: string): string | undefined =>
+  placesOf(program).find(path => {
+    try {
+      accessSync(path, constants.X_OK);
+      return !isPlaceholder(path);
+    } catch {
+      return false;
+    }
+  });
+
+// On Windows, the installer always adds `py`, but `python` only if asked to.
+const python = windows ? (['python', 'py'].find(findProgram) ?? 'python') : 'python3';
 
 export const builtinLanguages: Record<string, Language> = {
   cpp: {
     name: 'C++',
     extension: '.cpp',
-    compile: ['g++', '-std=c++23', '-O2', '-Wall', '-Wextra', '-DLOCAL', '-o', '${out}', '${file}'],
+    compile: ['g++', ...cppFlags, '-O2', '-Wall', '-Wextra', '-DLOCAL', ...bigStack, '-o', '${out}', '${file}'],
     run: ['${out}'],
     // The menu says "G++", other pages say "C++". "Clang++ Diagnostics" is neither.
     submitAs: ['\\b[CG]\\+\\+23', '\\b[CG]\\+\\+20', '\\b[CG]\\+\\+17'],
@@ -39,7 +76,7 @@ int main() {
   c: {
     name: 'C',
     extension: '.c',
-    compile: ['gcc', '-std=c11', '-O2', '-Wall', '-Wextra', '-DLOCAL', '-o', '${out}', '${file}', '-lm'],
+    compile: ['gcc', '-std=c11', '-O2', '-Wall', '-Wextra', '-DLOCAL', ...bigStack, '-o', '${out}', '${file}', '-lm'],
     run: ['${out}'],
     submitAs: ['GNU C11', 'GNU GCC C'],
     template: `#include <stdio.h>
@@ -156,11 +193,7 @@ export const toolOf = (language: Language): string | undefined => (language.comp
 
 /** Whether a program can be started by its name alone. */
 export async function isInstalled(program: string): Promise<boolean> {
-  const endings = process.platform === 'win32' ? ['.exe', '.cmd', '.bat', ''] : [''];
-  const folders = isAbsolute(program) ? [''] : (process.env.PATH ?? '').split(delimiter);
-  const found = await Promise.all(
-    folders.flatMap(folder => endings.map(ending => access(join(folder, program + ending), constants.X_OK).then(() => true, () => false))),
-  );
+  const found = await Promise.all(placesOf(program).map(path => access(path, constants.X_OK).then(() => !isPlaceholder(path), () => false)));
   return found.includes(true);
 }
 

@@ -197,7 +197,7 @@ test('Python modules work the same from one file', async () => {
   const [python] = builtinLanguages.python.run;
   if (!(await isInstalled(python))) return;
   await writeFile(join(root, 'alone/a.py'), code);
-  const run = (path: string) => execFileSync(python, [join(root, path)], { encoding: 'utf8', cwd: join(root, dirname(path)) });
+  const run = (path: string) => execFileSync(python, [join(root, path)], { encoding: 'utf8', cwd: join(root, dirname(path)) }).replaceAll('\r', '');
   assert.equal(run('alone/a.py'), 'tree 42 41 7 f tree True\n');
   assert.equal(run('1/a.py'), run('alone/a.py'));
   assert.equal(await compileAlone(join(root, '1/a.py'), builtinLanguages.python, code), undefined);
@@ -234,7 +234,9 @@ test('files that other languages leave behind are noticed', async () => {
   assert.equal(loadedFile('a.js', 'import t from "../tree.js";'), '../tree.js');
 });
 
-test('a library found by a path that is worked out goes along', async () => {
+test('a library found by a path that is worked out goes along', async t => {
+  const [python] = builtinLanguages.python.run;
+  if (!(await isInstalled(python))) return t.skip(`${python} is not installed`);
   const root = await folder({
     'lib.py': 'x = 7\n',
     '4 Round/A.py': 'import os, sys\nsys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))\nfrom lib import x\nprint(x)\n',
@@ -242,5 +244,5 @@ test('a library found by a path that is worked out goes along', async () => {
   const { source, code } = await mergeModules(join(root, '4 Round/A.py'), {});
   assert.notEqual(code, source);
   const alone = await folder({ 'deep/er/A.py': code });
-  assert.equal(execFileSync('python3', [join(alone, 'deep/er/A.py')], { encoding: 'utf8' }), '7\n');
+  assert.equal(execFileSync(python, [join(alone, 'deep/er/A.py')], { encoding: 'utf8' }).trim(), '7');
 });

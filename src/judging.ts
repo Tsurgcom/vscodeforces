@@ -1,10 +1,11 @@
 import type { ChildProcess } from 'node:child_process';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
+import { discard } from './files';
 import type { Exchange, TestCase, TestResult } from './model';
-import { type Finished, converse, execute, killAfter } from './runner';
+import { type Finished, converse, execute, exitOf, killAfter } from './runner';
 
 /**
  * Tests judged by the user's own program instead of by comparison: a checker,
@@ -45,7 +46,7 @@ export function brokenHelper({ ended, signal, code, stderr }: Finished): string 
   if (code === 0) return undefined;
   if (signal || code === null) return `crashed (${signal ?? 'no exit code'})`;
   if (code === 3) return 'failed (exit code 3)';
-  return code < 0 || code > 125 || DIED.test(stderr) ? `crashed (exit code ${code})` : undefined;
+  return code < 0 || code > 125 || DIED.test(stderr) ? `crashed (${exitOf({ code, signal })})` : undefined;
 }
 
 const words = ({ stdout, stderr }: Pick<Finished, 'stdout' | 'stderr'>) => (stderr.trim() || stdout.trim()).slice(0, 20_000);
@@ -55,7 +56,7 @@ async function withFolder<T>(work: (folder: string) => Promise<T>): Promise<T> {
   try {
     return await work(folder);
   } finally {
-    await rm(folder, { recursive: true, force: true });
+    await discard(folder);
   }
 }
 
@@ -102,6 +103,8 @@ export function interact(
     let cut = false;
     const limit = killAfter(timeLimitMs);
     const started = performance.now();
+    /** Timers and clocks may differ by a little. */
+    const isLate = () => performance.now() - started > limit - 10;
     /** Since when the solution has had to wait for the judge, and for how long in all. */
     let waiting = started;
     let waited = 0;
@@ -128,16 +131,19 @@ export function interact(
         child.stdin!.on('error', () => {});
         const decoder = new StringDecoder('utf8');
         child.stdout!.on('data', (chunk: Buffer) => {
-          const text = decoder.write(chunk);
+          const text = decoder.write(chunk).replaceAll('\r\n', '\n');
           say(side, text);
           const to = children[other]!.stdin!;
           if (to.writable) to.write(chunk);
         });
-        child.stdout!.on('end', () => children[other]!.stdin!.end());
+        child.stdout!.on('end', () => {
+          // The judge learns of the end from here, and may answer it before the exit is noticed.
+          if (side === 'solution') cut = isLate();
+          children[other]!.stdin!.end();
+        });
         child.on('exit', code => {
           first ??= side;
-          // Timers and clocks may differ by a little.
-          if (side === 'solution') cut = performance.now() - started > limit - 10;
+          if (side === 'solution') cut ||= isLate();
           // Once the judge has rejected it, nothing the solution does can matter.
           if (side === 'judge' && code !== 0) stops.solution.abort();
         });
@@ -190,7 +196,7 @@ export function decide(mine: Finished, theirs: Finished, { first, last, unfinish
   }
 
   const crashed = mine.ended === 'exit' && mine.code !== 0;
-  const crash = { outcome: 'crashed' as const, exit: mine.signal ?? `exit code ${mine.code}` };
+  const crash = { outcome: 'crashed' as const, exit: exitOf(mine) };
   // The judge can only stumble over a solution that died, so that comes first.
   if (crashed && first === 'solution') return crash;
 

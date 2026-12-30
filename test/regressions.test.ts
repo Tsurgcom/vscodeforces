@@ -20,6 +20,7 @@ let folder: string;
 before(async () => void (folder = await mkdtemp(join(tmpdir(), 'studio-'))));
 after(() => rm(folder, { recursive: true, force: true }));
 
+const [python] = builtinLanguages.python.run;
 const cpp = { ...builtinLanguages.cpp, compile: ['g++', '-O1', '-o', '${out}', '${file}'] };
 const file = async (name: string, text: string) => {
   const path = join(folder, name);
@@ -29,7 +30,8 @@ const file = async (name: string, text: string) => {
 const solve = async (language: Language, path: string, input = '', limit = 5000) =>
   runTest((await build(language, path, join(folder, 'build'))).command, { input, expected: '' }, folder, limit);
 
-test('a second build of the same file survives the first being stopped', async () => {
+test('a second build of the same file survives the first being stopped', async t => {
+  if (!(await isInstalled('g++'))) return t.skip('g++ is not installed');
   const path = await file('twice.cpp', '#include <iostream>\nint main() { std::cout << 7; }');
   const root = join(folder, 'twice');
   const stop = new AbortController();
@@ -41,7 +43,8 @@ test('a second build of the same file survives the first being stopped', async (
   assert.equal((await readdir(root)).length, 1, 'nothing left behind');
 });
 
-test('a changed header means a new build, and old builds go away', async () => {
+test('a changed header means a new build, and old builds go away', async t => {
+  if (!(await isInstalled('g++'))) return t.skip('g++ is not installed');
   const path = await file('main.cpp', '#include "lib.h"\n#include <iostream>\nint main() { std::cout << value; }');
   await file('lib.h', 'const int value = 1;');
   assert.equal((await solve(cpp, path)).stdout, '1');
@@ -50,15 +53,16 @@ test('a changed header means a new build, and old builds go away', async () => {
   assert.equal((await readdir(join(folder, 'build'))).length, 1);
 });
 
-test('deep recursion works', async () => {
+test('deep recursion works', async t => {
+  if (!(await isInstalled('g++'))) return t.skip('g++ is not installed');
   const path = await file('deep.cpp', '#include <cstdio>\nint f(int n) { volatile char pad[100]; pad[0] = 1; return n ? f(n - 1) + pad[0] : 0; }\nint main() { printf("%d", f(1000000)); }');
-  assert.equal((await solve(cpp, path)).stdout, '1000000');
+  assert.equal((await solve(builtinLanguages.cpp, path)).stdout, '1000000');
 });
 
 test('a child that keeps the output open does not hold up a stop', async () => {
-  const script = await file('stay.py', 'import subprocess, time\nsubprocess.Popen(["sleep", "8"], start_new_session=True)\ntime.sleep(8)\n');
+  const script = await file('stay.py', 'import subprocess, sys, time\nsubprocess.Popen([sys.executable, "-c", "import time; time.sleep(8)"], start_new_session=True)\ntime.sleep(8)\n');
   const started = Date.now();
-  assert.equal((await exec(['python3', script], { cwd: folder, timeoutMs: 300 })).ended, 'timeout');
+  assert.equal((await exec([python, script], { cwd: folder, timeoutMs: 300 })).ended, 'timeout');
   assert.ok(Date.now() - started < 3000);
 });
 
@@ -70,7 +74,8 @@ test('java classes', () => {
   assert.deepEqual(javaClasses(`class Runner { ${main} } public class Shown { }`), { main: 'Runner', file: 'Shown' });
 });
 
-test('java solutions run whatever their class is called', async () => {
+test('java solutions run whatever their class is called', async t => {
+  if (!(await isInstalled('javac'))) return t.skip('javac is not installed');
   const body = 'public static void main(String[] a) { System.out.print(5); }';
   assert.equal((await solve(builtinLanguages.java as typeof cpp, await file('A.java', `public class Main { ${body} }`))).stdout, '5');
   await assert.rejects(build(builtinLanguages.java, await file('B.java', 'public class Main { int x = y; }'), join(folder, 'build')), /^\S*\s*B\.java:1/);
@@ -170,7 +175,8 @@ test('a reload does not undo a change made meanwhile', async () => {
 
 test('solutions are recognised through a linked folder', async () => {
   await mkdir(join(folder, 'real', '4'), { recursive: true });
-  await symlink(join(folder, 'real'), join(folder, 'link'));
+  // A junction needs no special rights on Windows. Elsewhere this is a link like any other.
+  await symlink(join(folder, 'real'), join(folder, 'link'), 'junction');
   const store = await Store.open(join(folder, 'link'));
   await store.save(problem('4A', { source: '4/A.py' }));
   assert.equal(store.findByFile(join(folder, 'real', '4', 'A.py'))?.id, '4A');
@@ -193,7 +199,7 @@ test('links inside formulas are links, and only to the web', () => {
   assert.doesNotMatch(html(String.raw`\href{javascript:alert(1)}{x}`), /<a /);
 });
 
-test('a program is timed until it ends, and takes what it started along', { skip: process.platform === 'win32' }, async () => {
+test('a program is timed until it ends, and takes what it started along', { skip: process.platform === 'win32' && 'Windows has no process groups: what outlives its parent cannot be found' }, async () => {
   const result = await runTest(['sh', '-c', 'sleep 47.11 & echo 1'], { input: '', expected: '1' }, folder, 900);
   assert.equal(result.outcome, 'passed');
   assert.ok(result.ms < 500, String(result.ms));
@@ -202,7 +208,7 @@ test('a program is timed until it ends, and takes what it started along', { skip
 });
 
 test('another file that changed is compiled again', async t => {
-  if (!(await isInstalled('rustc'))) return t.skip();
+  if (!(await isInstalled('rustc'))) return t.skip('rustc is not installed');
   const path = await file('uses.rs', 'mod help;\nfn main() { println!("{}", help::x()); }\n');
   for (const x of [1, 2]) {
     await file('help.rs', `pub fn x() -> i32 { ${x} }\n`);
@@ -210,7 +216,8 @@ test('another file that changed is compiled again', async t => {
   }
 });
 
-test('a build in use is not old', async () => {
+test('a build in use is not old', async t => {
+  if (!(await isInstalled('g++'))) return t.skip('g++ is not installed');
   const root = join(folder, 'old-builds');
   const path = await file('kept.cpp', 'int main() {}\n');
   await build(cpp, path, root);

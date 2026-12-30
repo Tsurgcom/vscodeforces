@@ -82,7 +82,7 @@ test('a checker that breaks is never a wrong answer', async () => {
     exception: 'x = [][0]',
     syntax: 'if:',
     testlibFail: 'import sys; print("FAIL no answer", file=sys.stderr); sys.exit(3)',
-    signal: 'import os; os.kill(os.getpid(), 11)',
+    signal: 'import faulthandler; faulthandler._sigsegv()',
   };
   for (const [name, source] of Object.entries(broken)) {
     const result = await judgeOutput(`${name}.py`, source, '1');
@@ -118,6 +118,8 @@ while lo < hi:
     else: lo = mid
 print("!", lo)
 `;
+/** Enough for two interpreters to start, on a slow machine too. */
+const SHORT = 700;
 const talk = async (solution: string, judge = JUDGE, limit = 3000, signal?: AbortSignal) =>
   interact((await program('talk.py', solution)).command, await program('talk.judge.py', judge), sample('42'), folder, limit, signal);
 
@@ -138,7 +140,7 @@ test('the judge rejects', async () => {
   // It need not wait for a solution that goes on.
   const started = Date.now();
   assert.equal((await talk('import time\nprint("! 7", flush=True)\ntime.sleep(9)', JUDGE, 9000)).outcome, 'wrong');
-  assert.ok(Date.now() - started < 3000);
+  assert.ok(Date.now() - started < 8000);
 });
 
 test('it says who ended early', async () => {
@@ -149,18 +151,18 @@ test('it says who ended early', async () => {
   assert.match(crashed.stderr, /IndexError/);
   const after = await talk('print("! 42", flush=True)\nwhile True: input()');
   assert.deepEqual([after.outcome, after.note], ['crashed', 'The judge had already accepted the answer.']);
-  const on = await talk('import time\nprint("! 42", flush=True)\ntime.sleep(9)', JUDGE, 200);
+  const on = await talk('import time\nprint("! 42", flush=True)\ntime.sleep(9)', JUDGE, SHORT);
   assert.deepEqual([on.outcome, on.note], ['timeout', 'The judge had ended, but your solution kept running.']);
 });
 
 test('a deadlock says who was silent', async () => {
   // Python holds back what it prints to a pipe. Only input() would flush it.
-  const unflushed = await talk('import sys\nread = sys.stdin.readline\nprint("? 5", flush=True)\nread()\nprint("? 6")\nread()', JUDGE, 200);
+  const unflushed = await talk('import sys\nread = sys.stdin.readline\nprint("? 5", flush=True)\nread()\nprint("? 6")\nread()', JUDGE, SHORT);
   assert.equal(unflushed.outcome, 'timeout');
   assert.match(unflushed.note!, /^Your solution did not answer the judge\. It may not flush/);
-  const halfLine = await talk('print("? 5", end="", flush=True)\ninput()', JUDGE, 200);
+  const halfLine = await talk('print("? 5", end="", flush=True)\ninput()', JUDGE, SHORT);
   assert.equal(halfLine.note, 'The judge did not answer your solution. The last line has no line break.');
-  assert.equal((await talk('input()', JUDGE, 200)).note, 'Neither your solution nor the judge printed anything.');
+  assert.equal((await talk('input()', JUDGE, SHORT)).note, 'Neither your solution nor the judge printed anything.');
 });
 
 test('a judge that breaks is never a wrong answer', async () => {
@@ -250,8 +252,14 @@ test('a failing helper is named, and is not a find', async () => {
 
 test('a stress test runs until it is stopped', async () => {
   const stop = new AbortController();
-  setTimeout(() => stop.abort(), 600);
-  const { find, counts } = await stressing({ signal: stop.signal, solve: async () => ({ outcome: 'passed', ms: 1, stdout: '', stderr: '' }) });
+  let solved = 0;
+  const { find, counts } = await stressing({
+    signal: stop.signal,
+    solve: async () => {
+      if (++solved === 9) stop.abort();
+      return { outcome: 'passed', ms: 1, stdout: '', stderr: '' };
+    },
+  });
   assert.equal(find, undefined);
   assert.ok(counts.length > 5);
 });

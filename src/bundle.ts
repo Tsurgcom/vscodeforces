@@ -1,6 +1,7 @@
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
+import { discard } from './files';
 import { MergeError, type Merged, judgeCommand, mergeIncludes } from './includes';
 import type { Language } from './languages';
 import { SYNTAX_CHECK, isPython, mergeModules } from './modules';
@@ -47,6 +48,6 @@ export async function compileAlone(file: string, language: Language, code: strin
     // Without a compiler there is nothing to check with. That must not keep anyone from submitting.
     return undefined;
   } finally {
-    await rm(folder, { recursive: true, force: true });
+    await discard(folder);
   }
 }

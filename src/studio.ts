@@ -3,10 +3,12 @@ import { basename, dirname, isAbsolute, join } from 'node:path';
 import * as vscode from 'vscode';
 import { Accounts } from './accounts';
 import { Api, type ApiSubmission } from './api';
+import { merge } from './bundle';
 import { Catalog } from './catalog';
 import { ContestTree, contestIdOf, duration } from './contests';
 import { chooseFolder } from './folder';
 import { asksForReals } from './checker';
+import type { Merged } from './includes';
 import { type Language, isInstalled, languageForFile, resolveLanguages, toolOf } from './languages';
 import { Library } from './library';
 import type { PageLoad, ProblemsMessage, ProblemsState, SolveMessage, SolveState, StatementContext, StatementMessage } from './messages';
@@ -24,6 +26,7 @@ import {
   problemId,
   problemUrl,
 } from './model';
+import { Outgoing } from './outgoing';
 import { NeedsPerson, PageClosed, PageError, type PageState, Pages, explain } from './pages';
 import { CompileError, build, runAll, runTest } from './runner';
 import { expandHome, inspectFolder } from './paths';
@@ -86,6 +89,7 @@ export class Studio implements vscode.Disposable {
   private readonly statement: StatementPanel;
   private readonly tracker: SubmissionTracker;
   private readonly pages: Pages;
+  private readonly outgoing = new Outgoing();
   private readonly solveView: SidebarView<SolveState, SolveMessage>;
   private readonly problemsView: SidebarView<ProblemsState, ProblemsMessage>;
 
@@ -181,6 +185,7 @@ export class Studio implements vscode.Disposable {
       }),
       vscode.workspace.onDidSaveTextDocument(document => {
         const { fsPath } = document.uri;
+        void this.noteMerging();
         if (!settings().get('runTestsOnSave') || fsPath === this.saving) return;
         const problem = this.store?.findByFile(fsPath);
         if (problem && problem.source === this.store?.relative(fsPath) && problem.id === this.active?.id) void this.guard(() => this.runTests());
@@ -215,6 +220,8 @@ export class Studio implements vscode.Disposable {
       }),
       command('changeLanguage', () => this.changeLanguage()),
       command('changeFolder', () => this.changeFolder()),
+      command('showSubmission', () => this.showSubmission()),
+      this.outgoing,
     );
     this.showAccount();
     this.onEditor(vscode.window.activeTextEditor);
@@ -331,6 +338,7 @@ export class Studio implements vscode.Disposable {
       void this.guard(() => this.store!.save(problem));
       if (problem.id === this.active?.id) this.run = { phase: 'idle' };
       this.refresh();
+      void this.noteMerging();
     }
     if (problem.id !== this.active?.id) this.activate(problem);
   }
@@ -344,6 +352,7 @@ export class Studio implements vscode.Disposable {
     setContext('hasProblem', Boolean(problem));
     this.showRun();
     void this.updateClock();
+    void this.noteMerging();
     void this.statement.follow(problem);
   }
 
@@ -740,7 +749,8 @@ export class Studio implements vscode.Disposable {
     };
 
     update({ phase: 'compiling' });
-    this.tested = { id: problem.id, code: await readFile(file, 'utf8') };
+    // With your headers in it, so that a change in one of those counts as well.
+    this.tested = { id: problem.id, code: (await merge(file, language).catch(() => undefined))?.code ?? '' };
     try {
       const buildRoot = join(this.context.globalStorageUri.fsPath, 'build');
       const { command, warnings } = await build(language, file, buildRoot, runner.signal);
@@ -970,10 +980,46 @@ export class Studio implements vscode.Disposable {
 
   // Submitting
 
+  /** Whether other files go into the solution, and so whether there is something to look at. */
+  private async noteMerging() {
+    const { active } = this;
+    const file = active && this.store?.sourcePath(active);
+    const language = file && this.languageOf(file)?.language;
+    const merged = language ? await merge(file, language).catch(() => undefined) : undefined;
+    if (active === this.active) setContext('merges', merged !== undefined && merged.code !== merged.source);
+  }
+
+  private async showSubmission() {
+    const { file, language } = await this.solution();
+    await this.outgoing.showMerged(file, language);
+  }
+
+  /** Makes sure the code can do without the files that stay here. */
+  private async canStandAlone({ id }: Problem, file: string, language: Language, merged: Merged): Promise<boolean> {
+    if (this.sending.has(id)) return false;
+    this.sending.add(id);
+    const before = this.submissions.get(id);
+    let checking = false;
+    try {
+      return await this.outgoing.check(file, language, merged, () => {
+        checking = true;
+        this.onSubmission({ problemId: id, phase: 'judging', text: 'Checking the code' });
+      });
+    } finally {
+      this.sending.delete(id);
+      if (checking) {
+        if (before) this.submissions.set(id, before);
+        else this.submissions.delete(id);
+        this.refresh();
+      }
+    }
+  }
+
   private async submit() {
     if (this.active && !this.active.source) return this.startSolving(this.active);
     const { problem, file, language } = await this.solution();
-    const values = { contestId: problem.contestId, index: problem.index, code: await readFile(file, 'utf8'), submitAs: language.submitAs };
+    const merged = await merge(file, language);
+    const values = { contestId: problem.contestId, index: problem.index, code: merged.code, submitAs: language.submitAs };
     const contest = await this.contests.find(problem.contestId);
     const url =
       contest?.phase === 'FINISHED' && !isGym(problem.contestId)
@@ -986,6 +1032,7 @@ export class Studio implements vscode.Disposable {
       const submit = 'Submit Anyway';
       if ((await vscode.window.showWarningMessage(`${id} fails your tests.`, { modal: true }, submit)) !== submit) return;
     }
+    if (!(await this.canStandAlone(problem, file, language, merged))) return;
     if (settings().get('submitDirectly', true) && (await this.submitDirectly(problem, url, values))) return;
 
     // A second press replaces the form of the first. Other problems keep theirs.

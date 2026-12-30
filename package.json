@@ -181,6 +181,11 @@
         "command": "codeforces.changeFolder",
         "title": "Change Solutions Folder…",
         "category": "Codeforces"
+      },
+      {
+        "command": "codeforces.showSubmission",
+        "title": "Show Code to Submit",
+        "category": "Codeforces"
       }
     ],
     "menus": {
@@ -239,6 +244,11 @@
           "command": "codeforces.changeFolder",
           "when": "view == codeforces.problems",
           "group": "2_setup@2"
+        },
+        {
+          "command": "codeforces.showSubmission",
+          "when": "view == codeforces.solve && codeforces.merges",
+          "group": "1_code"
         }
       ],
       "view/item/context": [
@@ -346,6 +356,10 @@
         {
           "command": "codeforces.importRound",
           "when": "false"
+        },
+        {
+          "command": "codeforces.showSubmission",
+          "when": "codeforces.merges"
         }
       ]
     },

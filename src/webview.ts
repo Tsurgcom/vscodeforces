@@ -36,6 +36,7 @@ export function setUpWebview(webview: vscode.Webview, extensionUri: vscode.Uri, 
 export class SidebarView<State, Message extends { type: string }> implements vscode.WebviewViewProvider {
   private view?: vscode.WebviewView;
   private ready = false;
+  private waiting: unknown[] = [];
   private subtitle?: string;
 
   constructor(
@@ -56,6 +57,7 @@ export class SidebarView<State, Message extends { type: string }> implements vsc
         this.ready = true;
         if (this.preamble) this.post(this.preamble());
         this.update();
+        for (const early of this.waiting.splice(0)) this.post(early);
       }
       this.onMessage(message);
     });
@@ -73,6 +75,12 @@ export class SidebarView<State, Message extends { type: string }> implements vsc
 
   post(message: unknown) {
     if (this.view && this.ready) void this.view.webview.postMessage(message);
+  }
+
+  /** Like `post`, but waits for the page if it is still loading. */
+  send(message: unknown) {
+    if (this.view && this.ready) this.post(message);
+    else this.waiting.push(message);
   }
 
   /** Muted text beside the view's title. */

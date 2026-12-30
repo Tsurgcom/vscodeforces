@@ -78,7 +78,16 @@ export type ProblemsMessage =
   | { type: 'dismiss'; id: string }
   | { type: 'remove'; id: string }
   | { type: 'pick-level' }
-  | { type: 'shuffle' };
+  | { type: 'shuffle' }
+  /** The tags that the list is filtered by. */
+  | { type: 'tags'; tags: string[] };
+
+/** Adds a tag to the filters of the list, or takes it out. */
+export interface FilterChange {
+  type: 'filter';
+  tag: string;
+  on: boolean;
+}
 
 export interface StatementContext {
   page?: PageLoad;
@@ -88,6 +97,8 @@ export interface StatementContext {
   previous?: { id: string; name: string };
   next?: { id: string; name: string };
   textSize: number;
+  /** The tags that the problem list is filtered by. */
+  filterTags: string[];
 }
 
 export interface StatementState extends StatementContext {
@@ -110,6 +121,7 @@ export type StatementMessage =
   | { type: 'contest' }
   /** Runs one test, or all of them. */
   | { type: 'run'; id?: string }
+  | FilterChange
   /** `base` is what the notes were before, as far as the page knows. */
   | { type: 'notes'; id: string; text: string; base: string };
 

@@ -96,8 +96,7 @@ function Problems({ problems, isComplete }: { problems: ContestRow[]; isComplete
   return (
     <>
       <div class="line">
-        <span class="solved-count">{isComplete && `${solved} of ${problems.length} solved`}</span>
-        {isChoosing && <Count count={selected.size} onClear={clear} />}
+        {isChoosing ? <Count count={selected.size} onClear={clear} /> : <span class="solved-count">{isComplete && `${solved} of ${problems.length} solved`}</span>}
         <ProblemTools picked={picked} isAll={!isChoosing} send={send} onMenu={button => openMenu(table.current!, picked, button)} />
       </div>
       <table

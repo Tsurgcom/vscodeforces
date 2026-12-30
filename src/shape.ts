@@ -407,7 +407,7 @@ export function misfit(steps: Step[], input: string, byLine = false, onArray?: (
     });
 
   const wrong = walk(steps);
-  if (wrong) return `${where + wrong}.`;
+  if (wrong) return `${where ? where + wrong : wrong.replace(/^there/, 'There')}.`;
   const extra = tokens[position] ?? rows.flat()[0];
   return extra === undefined ? undefined : `There is more after the end, beginning with ${JSON.stringify(extra.slice(0, 40))}.`;
 }

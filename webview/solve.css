@@ -100,6 +100,8 @@
 }
 .name-input:focus { outline: 1px solid var(--vscode-focusBorder); outline-offset: -1px; }
 .test-label .outcome { flex: none; max-width: 60%; margin-left: auto; padding-right: 6px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* Leaves room for the name. */
+@media (max-width: 220px) { .test-label .outcome { max-width: 45%; } }
 .passed .codicon-pass-filled { color: var(--good); }
 .failed .codicon-error { color: var(--bad); }
 .failed .outcome { color: var(--bad-text); }

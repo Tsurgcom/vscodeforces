@@ -1,5 +1,5 @@
 import { render } from 'preact';
-import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { markOutput, tokens } from '../src/checker';
 import type { PageLoad, SolveMessage, SolveRequest, SolveState, StressPart } from '../src/messages';
 import { type Exchange, type SubmissionState, type TestCase, type TestResult, problemHeading, testNames } from '../src/model';
@@ -267,7 +267,8 @@ function Tests({ state, tests }: { state: SolveState; tests: TestCase[] }) {
     return () => window.removeEventListener('focus', goBack);
   }, [list, renaming]);
   const about = active && list.current !== undefined ? targets(list, list.current) : [];
-  useEffect(() => send({ type: 'focus-tests', ids: about }), [about.join()]);
+  // Before the next key, which may be the one that deletes them.
+  useLayoutEffect(() => send({ type: 'focus-tests', ids: about }), [about.join()]);
 
   const onFocus = (target: Element) => {
     const row = target instanceof HTMLInputElement ? null : target.closest<HTMLElement>('.test-title');
@@ -460,7 +461,7 @@ function Test({ problem, test, name, result, pending, found, canRun, canDebug, t
               }}
             />
           ) : (
-            <span class="test-name" title={test.name}>
+            <span class="test-name" title={name}>
               {name}
             </span>
           )}

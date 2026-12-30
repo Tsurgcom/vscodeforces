@@ -268,6 +268,14 @@ export class Statements {
     this.asleep = 0;
   }
 
+  /** Closes all questions like `close`. Each one comes back once questions open again and the user goes to its solution. */
+  async putAway() {
+    this.remember();
+    if (!isSingle()) for (const { id } of this.recent) this.crowdedOut.add(id);
+    await this.close();
+    this.remember();
+  }
+
   /** Shows the notes of a file with the question of a problem that has no solution. */
   keepNotes({ id }: Problem, file: QuestionFile) {
     this.loose.set(id, file);

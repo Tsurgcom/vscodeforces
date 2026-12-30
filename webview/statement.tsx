@@ -1,11 +1,11 @@
 import { type ComponentChildren, render } from 'preact';
 import { markOutput } from '../src/checker';
 import type { PageLoad, StatementMessage, StatementState } from '../src/messages';
-import { type TestResult, problemHeading } from '../src/model';
+import { type RunState, type TestResult, problemHeading, testNames } from '../src/model';
 import { type Article, type Sample, buildArticle, copyButton, element, limitElement } from './article';
 import { Notes } from './notes';
 import { hide } from './popover';
-import { Button, IconButton, OUTCOMES, Rating, inSeconds, isFailure, vscode } from './shared';
+import { Button, Icon, IconButton, OUTCOMES, Rating, inSeconds, isFailure, vscode } from './shared';
 import './statement.css';
 
 const send = (message: StatementMessage) => vscode.postMessage(message);
@@ -109,16 +109,51 @@ const Missing = ({ page }: { page?: PageLoad }) => (
   </div>
 );
 
-/** Puts the result of the last run on the sample it belongs to. */
-function showResult(sample: Sample, result: TestResult | undefined) {
-  sample.element.querySelector('.verdict')?.remove();
+/** Runs all tests, those of the user included. What went wrong before any of them ran is told in full in the Solve view. */
+function RunAll({ run, disabled }: { run: RunState; disabled: boolean }) {
+  const busy = run.phase === 'compiling' || run.phase === 'running';
+  const problem = run.phase === 'compile-error' ? "Didn't compile" : run.phase === 'helper-error' ? run.title : '';
+  return (
+    <>
+      <span class="bad" role="status">
+        {problem}
+      </span>
+      <Button disabled={disabled} onClick={() => (busy ? command('stop') : send({ type: 'run' }))}>
+        {busy ? 'Stop' : 'Run tests'}
+      </Button>
+    </>
+  );
+}
+
+function SampleHead({ id, name, run, result }: { id: string; name: string; run: RunState; result?: TestResult }) {
+  const pending = (run.phase === 'compiling' || run.phase === 'running') && run.pending?.includes(id);
+  const failed = isFailure(result);
+  return (
+    <>
+      <span class="sample-name">{name}</span>
+      <span class={`verdict ${failed ? 'bad' : result?.outcome === 'passed' ? 'good' : ''}`} role="status">
+        {pending ? (
+          <>
+            <Icon name="loading" spin />
+            {run.phase === 'compiling' ? 'Compiling…' : 'Running…'}
+          </>
+        ) : result ? (
+          <>
+            {result.outcome !== 'stopped' && <Icon name={failed ? 'error' : result.outcome === 'passed' ? 'pass-filled' : 'circle-large-filled'} />}
+            {OUTCOMES[result.outcome]}
+          </>
+        ) : null}
+      </span>
+      <IconButton icon="play" label={`Run ${name}`} onClick={() => send({ type: 'run', id })} />
+    </>
+  );
+}
+
+/** Puts the output of the last run on the sample it belongs to, if that failed. */
+function showOutput(sample: Sample, result: TestResult | undefined) {
   sample.element.querySelector('.yours')?.remove();
   sample.element.classList.toggle('failed', isFailure(result));
-  if (!result || result.outcome === 'stopped') return;
-  const failed = isFailure(result);
-  const icon = element('i', `codicon codicon-${failed ? 'error' : 'pass-filled'}`);
-  sample.element.prepend(element('div', `verdict ${failed ? 'bad' : 'good'}`, icon, OUTCOMES[result.outcome]));
-  if (!failed) return;
+  if (!result || !isFailure(result)) return;
 
   const expected = state!.problem.tests.find(test => sameInput(test.input, sample.input))?.expected ?? '';
   const output = result.stdout.slice(0, 20_000);
@@ -172,10 +207,14 @@ function update(next: StatementState) {
   );
 
   const results = run.phase === 'running' || (run.phase === 'done' && !run.stale) ? run.results : {};
+  const names = testNames(problem.tests);
   for (const sample of article?.samples ?? []) {
     const test = problem.tests.find(test => sameInput(test.input, sample.input));
-    showResult(sample, test && results[test.id]);
+    const result = test && results[test.id];
+    render(problem.source && test ? <SampleHead id={test.id} name={names.get(test.id)!} run={run} result={result} /> : null, sample.head);
+    showOutput(sample, result);
   }
+  if (article) render(problem.source ? <RunAll run={run} disabled={!problem.tests.length} /> : null, article.tools);
   if (changed) window.scrollTo(0, positions.get(problem.id) ?? 0);
   showTitle();
 }

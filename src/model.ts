@@ -96,7 +96,8 @@ export interface TestResult {
 
 export type RunState =
   | { phase: 'idle' }
-  | { phase: 'compiling' }
+  /** `pending` are the tests that run next. */
+  | { phase: 'compiling'; pending?: string[] }
   | { phase: 'compile-error'; output: string }
   | { phase: 'helper-error'; title: string; output: string; input?: string }
   | {

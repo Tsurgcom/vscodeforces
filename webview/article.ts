@@ -1,5 +1,6 @@
 import DOMPurify from 'dompurify';
 import katex from 'katex';
+import { casesOfOutput } from './cases';
 import { type Limit, type Token, findLimits, htmlToTex, variableOf } from './limits';
 import { attachPopover } from './popover';
 import { KATEX, forKatex } from './tex';
@@ -8,6 +9,8 @@ import { KATEX, forKatex } from './tex';
 
 export interface Sample {
   element: HTMLElement;
+  /** Where its result goes. */
+  head: HTMLElement;
   input: string;
 }
 
@@ -15,6 +18,8 @@ export interface Article {
   body: HTMLElement;
   limits: Limit[];
   samples: Sample[];
+  /** Beside the title of the samples. */
+  tools: HTMLElement;
   /** Files to read and write, for problems that do not use the standard streams. */
   files: { input?: string; output?: string };
 }
@@ -103,26 +108,41 @@ export function copyButton(text: string, copy: (text: string) => void, label: st
   return button;
 }
 
-/** Sample lines carry the number of the test case they belong to; hovering one lights up both sides. */
 function samplePane(label: string, source: Element, copy: (text: string) => void) {
   const lines = [...source.querySelectorAll('.test-example-line')];
   const pre = element('pre');
   let text: string;
   if (lines.length) {
-    for (const line of lines) {
-      const row = element('div', 'line', line.textContent || '\u200b');
-      const group = /test-example-line-(\d+)/.exec(line.className)?.[1];
-      if (group && group !== '0') row.dataset.group = group;
-      pre.append(row);
-    }
     text = lines.map(line => line.textContent).join('\n');
+    pre.append(...rowsOf(text));
   } else {
     for (const br of source.querySelectorAll('br')) br.replaceWith('\n');
     // Leading spaces matter in samples that draw a picture.
     text = pre.textContent = source.textContent!.replace(/\r/g, '').replace(/^\n+|\s+$/g, '');
   }
   const pane = element('div', 'pane', element('div', 'pane-label', label, copyButton(`${text.replace(/^\n+|\s+$/g, '')}\n`, copy, `Copy ${label.toLowerCase()}`)), pre);
-  return { pane, text };
+  return { pane, pre, text, cases: lines.map(line => Number(/test-example-line-(\d+)/.exec(line.className)?.[1] ?? 0)) };
+}
+
+const rowsOf = (text: string) => text.split('\n').map(line => element('div', 'line', line || '\u200b'));
+
+type Pane = ReturnType<typeof samplePane>;
+
+/** Pointing at a line lights up its test case on both sides, where there are several. */
+function linkCases(box: HTMLElement, input: Pane, output: Pane) {
+  const cases = casesOfOutput(input.cases, output.cases, output.text);
+  if (!cases) return;
+  if (!output.cases.length) output.pre.replaceChildren(...rowsOf(output.text));
+  const rows = [input, output].flatMap(({ pre }) => [...pre.children]);
+  const numbers = [...input.cases, ...cases];
+  const light = (event?: MouseEvent) => {
+    // Not while selecting, where it would get in the way.
+    const line = !event || event.buttons ? null : (event.target as Element).closest('.line');
+    const number = line && numbers[rows.indexOf(line)];
+    rows.forEach((row, i) => row.classList.toggle('hover', Boolean(number) && numbers[i] === number));
+  };
+  for (const name of ['mouseover', 'mousedown', 'mouseup'] as const) box.addEventListener(name, light);
+  box.addEventListener('mouseleave', () => light());
 }
 
 function rebuildSamples(container: HTMLElement, copy: (text: string) => void): Sample[] {
@@ -133,16 +153,14 @@ function rebuildSamples(container: HTMLElement, copy: (text: string) => void): S
     old.replaceWith(
       ...inputs.map((source, i) => {
         const input = samplePane('Input', source, copy);
-        const box = element('div', 'sample', input.pane);
-        if (outputs[i]) box.append(samplePane('Output', outputs[i], copy).pane);
-        box.addEventListener('mouseover', event => {
-          const group = (event.target as Element).closest<HTMLElement>('.line')?.dataset.group;
-          for (const line of box.querySelectorAll<HTMLElement>('.line')) {
-            line.classList.toggle('hover', group !== undefined && line.dataset.group === group);
-          }
-        });
-        box.addEventListener('mouseleave', () => box.querySelectorAll('.hover').forEach(line => line.classList.remove('hover')));
-        samples.push({ element: box, input: input.text });
+        const head = element('div', 'sample-head');
+        const box = element('div', 'sample', head, input.pane);
+        if (outputs[i]) {
+          const output = samplePane('Output', outputs[i], copy);
+          box.append(output.pane);
+          linkCases(box, input, output);
+        }
+        samples.push({ element: box, head, input: input.text });
         return box;
       }),
     );
@@ -216,10 +234,12 @@ export function buildArticle(html: string, copy: (text: string) => void): Articl
   const files = { input: fileOf(body, 'input'), output: fileOf(body, 'output') };
   body.querySelector('.header')?.remove();
   const samples = rebuildSamples(body, copy);
+  const tools = element('div', 'samples-tools');
+  body.querySelector('.sample-tests > .section-title')?.append(tools);
   renderMath(body);
   const limits = findLimits([...body.querySelectorAll('.input-specification > :not(.section-title)')].map(tokensOf));
   gluePunctuation(body);
   linkFootnotes(body);
   linkVariables(body, limits);
-  return { body, limits, samples, files };
+  return { body, limits, samples, tools, files };
 }

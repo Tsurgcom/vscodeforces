@@ -4,7 +4,7 @@ import type { CatalogData, CatalogRow, FilterChange, PickedProblems, ProblemsMes
 import { parseProblemRef, problemId } from '../src/model';
 import { isPlain, isRemoval, offerMenu, press, type } from './picking';
 import { type Selection, follow, move, rowsOf, startWith, targets } from './selection';
-import { Icon, IconButton, Rating, vscode } from './shared';
+import { Icon, IconButton, Rating, Star, vscode } from './shared';
 import './problems.css';
 
 const send = (message: ProblemsMessage) => vscode.postMessage(message);
@@ -466,7 +466,7 @@ const ProblemLine = ({ row, saved }: { row: ProblemRow; saved: boolean }) => (
     <span class="detail">{row.id}</span>
     <span class="detail note">{row.detail}</span>
     <Tools>
-      <IconButton icon={saved ? 'star-full' : 'star-empty'} label={saved ? 'Remove from Saved' : 'Save'} pressed={saved} onClick={() => send({ type: 'save', ids: [row.id] })} />
+      <Star saved={saved} onClick={() => send({ type: 'save', ids: [row.id] })} />
       {row.dismissable && <IconButton icon="close" label="Don't show again" onClick={() => send({ type: 'dismiss', ids: [row.id] })} />}
     </Tools>
     {row.status && <i class={`codicon codicon-${row.status === 'solved' ? 'check' : 'circle-small-filled'} ${row.status}`} role="img" aria-label={row.status} />}

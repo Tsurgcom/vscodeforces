@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState } from 'preact/hooks';
 import type { ContestMessage, ContestRow, ContestState, PickedProblems } from '../src/messages';
 import { isPlain, isRemoval, offerMenu, press, type } from './picking';
 import { type Selection, follow, move, rowsOf, startWith, targets } from './selection';
-import { Button, Icon, IconButton, Rating, vscode } from './shared';
+import { Button, Icon, Rating, Star, vscode } from './shared';
 import './contest.css';
 
 const send = (message: ContestMessage) => vscode.postMessage(message);
@@ -26,7 +26,7 @@ function Row({ problem, isSelected, isCurrent, onPress }: { problem: ContestRow;
       <td class="progress" role="gridcell">{progress}</td>
       {/* A button for this row alone, which must not also open or select it. Tab only goes to the one of the current row. */}
       <td class={`star${saved ? ' saved' : ''}`} role="gridcell" onMouseDown={e => e.stopPropagation()} onClick={e => e.stopPropagation()}>
-        <IconButton icon={saved ? 'star-full' : 'star-empty'} label={saved ? 'Remove from Saved' : 'Save'} pressed={saved} tabIndex={isCurrent ? 0 : -1} onClick={() => send({ type: 'save', ids: [id] })} />
+        <Star saved={saved} tabIndex={isCurrent ? 0 : -1} onClick={() => send({ type: 'save', ids: [id] })} />
       </td>
       <td class="number" role="gridcell">{rating ? <Rating value={rating} /> : solvedCount !== undefined && <span title={`Solved by ${solvedCount.toLocaleString('en')}`}>×{solvedCount.toLocaleString('en')}</span>}</td>
     </tr>

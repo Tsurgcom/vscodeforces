@@ -58,12 +58,20 @@ export const IconButton = (props: {
   onClick: (event: MouseEvent) => void;
   pressed?: boolean;
   disabled?: boolean;
-  tabIndex?: number;
 }) => (
-  <button class="icon-button" title={props.label} aria-label={props.label} aria-pressed={props.pressed} disabled={props.disabled} tabIndex={props.tabIndex} onClick={props.onClick}>
+  <button class="icon-button" title={props.label} aria-label={props.label} aria-pressed={props.pressed} disabled={props.disabled} onClick={props.onClick}>
     <Icon name={props.icon} />
   </button>
 );
+
+export const Star = ({ saved, onClick, tabIndex }: { saved: boolean; onClick: () => void; tabIndex?: number }) => {
+  const label = saved ? 'Remove from Saved' : 'Save';
+  return (
+    <button class="icon-button star-button" title={label} aria-label={label} aria-pressed={saved} tabIndex={tabIndex} onClick={onClick}>
+      <Icon name={saved ? 'star-full' : 'star-empty'} />
+    </button>
+  );
+};
 
 export const Button = (props: {
   children: ComponentChildren;

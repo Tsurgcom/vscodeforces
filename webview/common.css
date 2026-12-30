@@ -102,6 +102,12 @@ button, input, textarea, select { font: inherit; color: inherit; }
 .icon-button:disabled { opacity: 0.35; cursor: default; }
 .icon-button:hover:enabled { background: var(--vscode-toolbar-hoverBackground); }
 
+/* Pointing at a star fills the star, and not a box around it. */
+.icon-button.star-button:hover { background: none; }
+.star-button .codicon { position: relative; }
+.star-button:hover .codicon-star-empty::after { content: "\eb59"; position: absolute; inset: 0; opacity: 0.35; }
+.star-button:hover .codicon-star-full { opacity: 0.7; }
+
 select {
   width: 100%;
   min-width: 0;

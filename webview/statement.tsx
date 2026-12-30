@@ -5,7 +5,7 @@ import { type RunState, type TestResult, problemHeading, testNames } from '../sr
 import { type Article, type Sample, buildArticle, copyButton, element, limitElement } from './article';
 import { Notes } from './notes';
 import { hide } from './popover';
-import { Button, Icon, IconButton, OUTCOMES, Rating, inSeconds, isFailure, vscode } from './shared';
+import { Button, Icon, IconButton, OUTCOMES, Rating, Star, inSeconds, isFailure, vscode } from './shared';
 import './statement.css';
 
 const send = (message: StatementMessage) => vscode.postMessage(message);
@@ -51,7 +51,7 @@ function Heading({ state, limits, files }: { state: StatementState; limits: Arti
     <>
       <div class="title">
         <h1>{problemHeading(problem)}</h1>
-        <IconButton icon={saved ? 'star-full' : 'star-empty'} label={saved ? 'Remove from Saved' : 'Save'} pressed={saved} onClick={() => send({ type: 'save' })} />
+        <Star saved={saved} onClick={() => send({ type: 'save' })} />
       </div>
       <p class="facts">
         <button class="link" title="Show all problems of this contest" onClick={() => send({ type: 'contest' })}>

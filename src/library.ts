@@ -1,6 +1,7 @@
 import type { Memento } from 'vscode';
 import type { Catalog } from './catalog';
 import type { LibraryItem, LibraryState } from './messages';
+import { EDITORIALS, type ReviewList } from './review';
 import type { Store } from './store';
 import { type Suggestions, estimateLevel, suggest } from './suggest';
 
@@ -20,8 +21,9 @@ export class Library {
     private readonly store: () => Store | undefined,
     private readonly rating: () => number | undefined,
     private readonly contestName: (contestId: number) => string | undefined,
+    private readonly reviews: ReviewList,
   ) {
-    memory.setKeysForSync?.([SAVED, DISMISSED, LEVEL]);
+    memory.setKeysForSync?.([SAVED, DISMISSED, LEVEL, EDITORIALS]);
   }
 
   /** Saved problems, with the time each one was saved. */
@@ -79,15 +81,12 @@ export class Library {
     const key = `${today}/${this.round}/${level}/${this.revision}`;
     if (this.cached?.key === key) return this.cached.result;
     const dismissed = new Set(this.memory.get<string[]>(DISMISSED, []));
-    const result = suggest({
-      problems: this.catalog.problems,
-      progress: this.catalog.progress,
-      level,
-      skip: id => dismissed.has(id),
-      seed: `${today}/${this.round}/`,
-      now: Date.now() / 1000,
-      contestName: this.contestName,
-    });
+    const { problems, progress } = this.catalog;
+    const skip = (id: string) => dismissed.has(id);
+    const seed = `${today}/${this.round}/`;
+    const now = Date.now() / 1000;
+    const reviews = this.reviews.due(progress, id => skip(id) || !this.catalog.get(id), seed, now);
+    const result = suggest({ problems, progress, level, skip, seed, now, contestName: this.contestName, reviews });
     this.cached = { key, result };
     return result;
   }

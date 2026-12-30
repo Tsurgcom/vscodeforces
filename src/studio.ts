@@ -81,9 +81,9 @@ interface TestRow {
 }
 
 /** What to show when a helper failed. */
-function failure({ message, output, input, file, advice }: HelperError): RunState {
+function failure({ message, output, input, file, advice, wantsChecker }: HelperError): RunState {
   const role = file && parseHelper(file)?.role;
-  return { phase: 'helper-error', title: message, output, input, advice, ...(role && { file: { role, name: basename(file) } }) };
+  return { phase: 'helper-error', title: message, output, input, advice, wantsChecker, ...(role && { file: { role, name: basename(file) } }) };
 }
 
 /** Whether two texts only differ in what an editor may change on its own when it saves. */
@@ -1814,10 +1814,12 @@ export class Studio implements vscode.Disposable {
   }
 
   /** Lets the user type a new name right in the list. */
-  private askForName([id, ...others]: string[]) {
+  private async askForName([id, ...others]: string[]) {
     const test = this.active?.tests.find(test => test.id === id);
     if (!test || others.length) return;
     if (test.sample) return void vscode.window.setStatusBarMessage('Samples keep their names.', 4000);
+    // A menu has the keyboard until now.
+    await vscode.commands.executeCommand('codeforces.solve.focus');
     this.solveView.post({ type: 'rename-test', id } satisfies SolveRequest);
   }
 

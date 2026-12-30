@@ -90,12 +90,21 @@ function App({ state }: { state: SolveState }) {
       {run.phase === 'helper-error' && (
         <section class="compiler error">
           <strong>{run.title}</strong>
+          {run.advice && <p class="advice">{run.advice}</p>}
           {run.output && (
             <pre class="wrap" style={{ marginTop: '6px' }}>
               {run.output.slice(0, LONG_OUTPUT)}
             </pre>
           )}
-          {run.advice && <p class="advice">{run.advice}</p>}
+          {run.wantsChecker && (
+            <p class="advice">
+              If other answers are right as well,{' '}
+              <button class="link" onClick={() => command('createChecker')}>
+                create a checker
+              </button>
+              .
+            </p>
+          )}
           {run.input && <Block label="Input" text={run.input} />}
           {run.file && <Button onClick={() => send({ type: 'open-helper', role: run.file!.role })}>Open {run.file.name}</Button>}
         </section>
@@ -251,6 +260,12 @@ function Tests({ state, tests }: { state: SolveState; tests: TestCase[] }) {
     // The row with the keyboard was deleted.
     if (wasActive.current && document.activeElement === document.body && list.current !== undefined) rowOf(list.current)?.focus();
   }, [rows]);
+  // A menu of VS Code takes the keyboard away, and gives it back to the page but not to the row.
+  useEffect(() => {
+    const goBack = () => wasActive.current && document.activeElement === document.body && !renaming && list.current !== undefined && rowOf(list.current)?.focus();
+    window.addEventListener('focus', goBack);
+    return () => window.removeEventListener('focus', goBack);
+  }, [list, renaming]);
   const about = active && list.current !== undefined ? targets(list, list.current) : [];
   useEffect(() => send({ type: 'focus-tests', ids: about }), [about.join()]);
 
@@ -259,7 +274,8 @@ function Tests({ state, tests }: { state: SolveState; tests: TestCase[] }) {
     setActive(row !== null);
     wasActive.current = row !== null;
     const id = row?.dataset.test;
-    if (id !== undefined && id !== list.current) setList({ ...list, current: id });
+    // A key may have changed more than that just now.
+    if (id !== undefined) setList(now => (now.current === id ? now : { ...follow(now, rows), current: id }));
   };
 
   return (
@@ -379,6 +395,8 @@ function Test({ problem, test, name, result, pending, found, canRun, canDebug, t
   const press = (e: KeyboardEvent) => {
     // The buttons of the row have keys of their own.
     if (e.target !== e.currentTarget) return;
+    // VS Code tells the list to select everything. The page itself would mark all of its text.
+    if (e.key === 'a' && (e.ctrlKey || e.metaKey)) return e.preventDefault();
     const isToggle = e.shiftKey && (e.ctrlKey || e.metaKey);
     const actions: Record<string, () => void> = {
       ArrowDown: () => onChange(move(list, 1, e.shiftKey)),

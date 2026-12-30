@@ -82,8 +82,7 @@ export async function checkBrute(brute: Program, samples: Sample[], { checker, r
     if (broken) throw new HelperError(`${name} ${broken} on ${sample}`, result.stderr.trim(), input, brute.file);
     const isRight = checker ? (await check(checker, { input, expected }, result.stdout, cwd, signal)).outcome !== 'wrong' : sameOutput(expected, result.stdout, real);
     if (isRight) continue;
-    const advice = checker ? undefined : 'If there can be several right answers, create a checker from the menu of this view.';
-    throw new HelperError(`${name} gets ${sample} wrong`, `It printed:\n${result.stdout.slice(0, 2000).trimEnd()}\n\nExpected:\n${expected.slice(0, 2000).trimEnd()}`, undefined, brute.file, advice);
+    throw new HelperError(`${name} gets ${sample} wrong`, `It printed:\n${result.stdout.slice(0, 2000).trimEnd()}\n\nExpected:\n${expected.slice(0, 2000).trimEnd()}`, undefined, brute.file, undefined, !checker);
   }
 }
 
@@ -114,7 +113,7 @@ async function sweep(
       throw new HelperError(`${basename(generator.file)} prints the same test every time`, 'Use its argument as the random seed.', input, generator.file);
     }
     const complaint = complain?.(input);
-    if (complaint) throw new HelperError(`${basename(generator.file)} prints a test that this problem does not allow`, complaint, input, generator.file);
+    if (complaint) throw new HelperError(`${basename(generator.file)} prints a test that this problem does not allow`, '', input, generator.file, complaint);
     const expected = brute ? await output(brute, [], input, seed, cwd, stop) : '';
     if (expected === undefined) return;
     const result = await solve({ input, expected }, stop);

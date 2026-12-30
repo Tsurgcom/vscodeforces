@@ -122,7 +122,7 @@ export type RunState =
   /** `pending` are the tests that run next. */
   | { phase: 'compiling'; pending?: string[] }
   | { phase: 'compile-error'; output: string }
-  | { phase: 'helper-error'; title: string; output: string; input?: string; advice?: string; file?: { role: Role; name: string } }
+  | { phase: 'helper-error'; title: string; output: string; input?: string; advice?: string; wantsChecker?: boolean; file?: { role: Role; name: string } }
   | {
       phase: 'running' | 'done';
       results: Record<string, TestResult>;

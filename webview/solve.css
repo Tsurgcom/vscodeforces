@@ -30,7 +30,7 @@
 .compiler summary { cursor: pointer; }
 .compiler.error > strong { color: var(--bad-text); }
 
-.compiler .advice { margin: 8px 0; }
+.compiler .advice { margin-top: 6px; }
 .compiler .button { margin-top: 8px; }
 
 .stress { padding: 6px var(--gap) var(--gap); border-top: 1px solid var(--line); }

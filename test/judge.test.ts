@@ -256,7 +256,7 @@ test('a failing helper is named, and is not a find', async () => {
 test('a test that the problem does not allow is no find', async () => {
   const complain = (input: string) => (Number(input) === 4 ? 'n is 4.' : undefined);
   const error = await stressing({ complain }).then(() => undefined, error => error);
-  assert.deepEqual([error.message, error.output, error.input], ['s.gen.py prints a test that this problem does not allow', 'n is 4.', '4\n']);
+  assert.deepEqual([error.message, error.advice, error.input], ['s.gen.py prints a test that this problem does not allow', 'n is 4.', '4\n']);
 });
 
 test('the slow solution has to get the samples right', async () => {
@@ -270,7 +270,7 @@ test('the slow solution has to get the samples right', async () => {
   const wrong = (await tried('print(int(input()) ** 2)'))!;
   assert.equal(wrong.message, 'b.brute.py gets Sample 2 wrong');
   assert.match(wrong.output, /It printed:\n9\n\nExpected:\n6$/);
-  assert.match(wrong.advice!, /checker/);
+  assert.equal(wrong.wantsChecker, true);
   assert.equal(await tried('print(int(input()) ** 2)', 'pass'), undefined, 'a checker may accept other answers');
 });
 

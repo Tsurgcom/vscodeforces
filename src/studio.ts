@@ -285,9 +285,11 @@ export class Studio implements vscode.Disposable {
       this.clock,
       { dispose: () => clearInterval(contestTimer) },
       this.starter,
-      vscode.window.onDidChangeTextEditorSelection(({ kind }) => {
+      vscode.window.onDidChangeTextEditorSelection(({ kind, textEditor }) => {
         // Moved by the user, not by a program such as an output channel.
-        if (kind !== undefined) this.lastBusy = Date.now();
+        if (kind === undefined) return;
+        this.lastBusy = Date.now();
+        this.returnToCode(textEditor);
       }),
       vscode.window.registerCustomEditorProvider(
         QUESTION_EDITOR,
@@ -351,10 +353,10 @@ export class Studio implements vscode.Disposable {
       }),
       command('open', (id?: string) => this.openCommand(id)),
       command('start', () => this.active && this.startSolving(this.active)),
-      command('run', () => this.runTests()),
+      command('run', from => this.inFront(from).then(() => this.runTests())),
       command('stop', () => this.runner?.abort()),
-      command('submit', () => this.submit()),
-      command('showStatement', () => this.showStatement()),
+      command('submit', from => this.inFront(from).then(() => this.submit())),
+      command('showStatement', from => this.inFront(from).then(() => this.showStatement())),
       command('openPage', () => this.active && this.showPage(problemUrl(this.active))),
       command('openEditorial', () => this.active && this.openEditorial(this.active)),
       command('showAccepted', () => this.active && this.showAccepted(this.active)),
@@ -556,6 +558,19 @@ export class Studio implements vscode.Disposable {
     }
     // Only when it is opened. A question that was closed since then stays closed.
     if (isSolution && this.editors.isNew(fsPath) && settings().get('openQuestionWithSolution', true)) void this.guard(() => this.showQuestion(problem, true));
+  }
+
+  /** The user is in the code again after opening another problem from a list, which leaves this editor the active one. */
+  private returnToCode(editor = vscode.window.activeTextEditor) {
+    const problem = editor && this.store?.findByFile(editor.document.uri.fsPath);
+    if (problem && problem.id !== this.active?.id && editor === vscode.window.activeTextEditor) this.onEditor(editor);
+  }
+
+  /** A button above the code and a key pressed in it, which both say so, are about that code. */
+  private async inFront(from: unknown) {
+    if (from !== 'code' && !(from instanceof vscode.Uri)) return;
+    await this.editors.arrange(async () => {});
+    this.returnToCode();
   }
 
   private isSolution(file: string) {

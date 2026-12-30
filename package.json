@@ -599,6 +599,19 @@
         "key": "ctrl+alt+s",
         "win": "ctrl+alt+enter",
         "when": "codeforces.hasProblem"
+      },
+      {
+        "command": "codeforces.run",
+        "args": "code",
+        "key": "ctrl+alt+t",
+        "when": "codeforces.hasProblem && editorTextFocus"
+      },
+      {
+        "command": "codeforces.submit",
+        "args": "code",
+        "key": "ctrl+alt+s",
+        "win": "ctrl+alt+enter",
+        "when": "codeforces.hasProblem && editorTextFocus"
       }
     ],
     "configuration": [

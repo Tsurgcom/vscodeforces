@@ -161,7 +161,10 @@ export class Studio implements vscode.Disposable {
       url => this.showPage(url),
       handle => this.signIn(handle),
     );
-    this.pages = new Pages(vscode.Uri.joinPath(extensionUri, 'dist', 'page.js').fsPath);
+    this.pages = new Pages(vscode.Uri.joinPath(extensionUri, 'dist', 'page.js').fsPath, {
+      openBehind: (create, cover) => this.editors.openBehind(create, cover),
+      openBeside: create => this.editors.openBeside(create),
+    });
     this.debug = new TestDebugger(vscode.Uri.joinPath(extensionUri, 'media', 'debug').fsPath, join(globalStorageUri.fsPath, 'debug'));
     this.catalog = new Catalog(
       this.api,
@@ -1244,8 +1247,8 @@ export class Studio implements vscode.Disposable {
     if (await this.isIncomplete(active)) await this.load(active);
   }
 
-  private async showPage(url: string) {
-    await this.pages.show(url);
+  private async showPage(url: string, here = false) {
+    await this.pages.show(url, here);
   }
 
   /** Opens what the authors wrote about the round, which gives the problem away. */
@@ -2113,7 +2116,7 @@ export class Studio implements vscode.Disposable {
       if (await this.pages.signOut(handle).catch(() => false)) return;
       const open = 'Open Codeforces';
       const message = `VS Code's browser may still be signed in to Codeforces as ${handle}. You can sign out there.`;
-      if ((await vscode.window.showWarningMessage(message, open)) === open) await this.showPage(HOME);
+      if ((await vscode.window.showWarningMessage(message, open)) === open) await this.showPage(HOME, true);
     });
   }
 

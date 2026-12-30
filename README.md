@@ -8,6 +8,8 @@ Browse, solve, test and submit Codeforces problems without leaving VS Code.
 - **Tests**: samples arrive on their own. Add your own, run everything with `Ctrl+Alt+T`, and see exactly which values differ.
 - **Contests**: live and upcoming rounds with countdowns. Load a whole round at once and switch between its problems with one press.
 - **Submit** with `Ctrl+Alt+S`. It happens in the background, and the verdict appears beside your tests. If your tests fail, you are asked first.
+- **Failed tests come back**: after a verdict such as “Wrong answer on test 7”, that test is added to yours, so the next run shows the failure. Codeforces shortens long tests and hides them during a round; those are not added.
+- **Editorial and accepted solutions** are in the `…` menu of the Solve view and of the statement once the round is over. If you haven't solved the problem yet, you are asked before the editorial opens.
 - **Notes** are Markdown files next to your solutions: `2301/C.md` beside `2301/C.cpp`. Edit them in the Solve view or as files.
 - **Accounts**: keep several and switch between them. With a saved password, submitting signs in to the right one by itself.
 

@@ -24,8 +24,8 @@ export interface PageState {
   error?: string;
   /** A form on this very page was sent, so another page is on its way. */
   sent: boolean;
-  /** The check in the form, if it has one. While that is unclear, one may still appear. */
-  proof: 'none' | 'unclear' | 'waiting' | 'passed';
+  /** The check in the form, if it has one. While that is unclear, one may still appear. It is loading until Cloudflare's script has run. */
+  proof: 'none' | 'unclear' | 'loading' | 'waiting' | 'passed';
   /** Codeforces turned a form down because of that check, so it did not take anything. */
   proofRefused: boolean;
   /** Newest submission in a list of one's own. */
@@ -98,6 +98,8 @@ const SCRIPTS_MS = 3_000;
 const PROOF_MS = 10_000;
 /** How long a check may take to appear in a form that may have none. */
 const APPEAR_MS = 5_000;
+/** After this long, the script of the check is not going to load any more. */
+const LOAD_MS = 30_000;
 /** Codeforces keeps the button of its form disabled for a while. */
 const BUTTON_MS = 15_000;
 const TRIES = 4;
@@ -244,7 +246,7 @@ async function sendOnce(visit: Visit, form: PageForm, pollMs: number, onCheck: O
     before = (await visit.state())?.error;
     // The page may be gone before it can answer. What comes next tells how it went.
     if ((await visit.run<boolean>('CodeforcesPage.press()').catch(() => true)) !== false) break;
-    if ((await visit.state())?.proof === 'waiting') continue;
+    if (['waiting', 'loading'].includes((await visit.state())?.proof ?? '')) continue;
     blocked ??= Date.now();
     if (Date.now() - blocked > BUTTON_MS) throw new NeedsPerson('The Submit button of Codeforces is disabled. Check the form and press Submit.');
   }
@@ -272,13 +274,16 @@ async function sendOnce(visit: Visit, form: PageForm, pollMs: number, onCheck: O
 }
 
 /** Waits until the check in the form has passed. With `expected`, Codeforces has already asked for one. */
-async function proven(visit: Visit, pollMs: number, onCheck: OnCheck, expected: boolean) {
+export async function proven(visit: Visit, pollMs: number, onCheck: OnCheck, expected: boolean, loadMs = LOAD_MS) {
   const started = Date.now();
   for (; ; await pause(pollMs)) {
     const proof = (await visit.state())?.proof ?? 'unclear';
     if (proof === 'passed') return;
     const mayAppear = proof === 'unclear' || (proof === 'none' && expected);
-    if (proof !== 'waiting' && !(mayAppear && Date.now() - started < APPEAR_MS)) return;
+    if (proof === 'loading' && Date.now() - started > loadMs) {
+      throw new PageError('The Cloudflare check of Codeforces did not load, so nothing was submitted. Check your connection and try again.');
+    }
+    if (proof !== 'waiting' && proof !== 'loading' && !(mayAppear && Date.now() - started < APPEAR_MS)) return;
     await onCheck(Date.now() - started);
   }
 }

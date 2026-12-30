@@ -43,6 +43,7 @@ export function read(): PageState {
   };
 }
 
+const isPending = (proof: PageState['proof']) => proof === 'waiting' || proof === 'loading';
 const PROOF_REFUSED = /anti-?bot verification/i;
 
 /**
@@ -63,7 +64,8 @@ function proof(): PageState['proof'] {
     const mayCome = named || document.querySelector('script[src*="challenges.cloudflare.com/turnstile"]');
     return mayCome && !named?.value ? 'unclear' : 'none';
   }
-  if (!field?.value) return 'waiting';
+  if (!field) return 'loading';
+  if (!field.value) return 'waiting';
   try {
     const { turnstile } = window as { turnstile?: { isExpired?(widget: Element | string): boolean } };
     if (turnstile?.isExpired?.(widget ?? made!.id.replace(/_response$/, ''))) return 'waiting';
@@ -221,7 +223,7 @@ export function signOut(): boolean {
 /** Sends the form that `fill` filled in. Not if it would be refused: the check may have expired just now. */
 export function press(): boolean {
   const button = submitButton();
-  if (!button || (button as HTMLInputElement).disabled || proof() === 'waiting') return false;
+  if (!button || (button as HTMLInputElement).disabled || isPending(proof())) return false;
   markSent();
   button.click();
   return true;

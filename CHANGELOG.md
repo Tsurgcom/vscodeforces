@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.15.2
+
+- Says so when the Cloudflare check does not load, instead of waiting for it.
+
 ## 0.15.1
 
 - Waits for the check that Codeforces really puts in its forms before it submits, and for the one on its sign-in page. If Codeforces still refuses it, nothing was submitted, so it waits for a new check and submits again.

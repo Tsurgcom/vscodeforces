@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { type Account, arrive, isFormAt, leave, NeedsCheck, NeedsPerson, type PageForm, type PageState, send, type Visit } from '../src/session';
+import { type Account, arrive, isFormAt, leave, NeedsCheck, NeedsPerson, type PageForm, type PageState, proven, send, type Visit } from '../src/session';
 
 const FORM = 'https://codeforces.com/problemset/submit/4/A';
 
@@ -168,6 +168,14 @@ test('sends again when Codeforces refuses the check, but not for ever', async ()
   never.refusals = 99;
   await assert.rejects(send(never, form, 1), /nothing was submitted/);
   assert.equal(never.log.filter(entry => entry === 'press').length, 4);
+});
+
+test('a check that never loads does not hold things up for ever', async () => {
+  const site = new Site('me');
+  site.proof = 'loading';
+  await assert.rejects(proven(site, 1, () => {}, false, 20), /did not load/);
+  setTimeout(() => (site.proof = 'passed'), 10);
+  await proven(site, 1, () => {}, false, 5000);
 });
 
 test('the form of another contest does not do', async () => {

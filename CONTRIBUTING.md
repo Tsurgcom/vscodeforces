@@ -13,7 +13,7 @@ Press `F5` in VS Code to start a second window with the extension in it. After a
 npm run check      # types
 npm test           # tests
 npm run package    # makes the .vsix
-code --install-extension vscodeforces-*.vsix
+code --install-extension codeforces-*.vsix
 ```
 
 Tests of a language are skipped if its compiler is not installed.

@@ -1,7 +1,7 @@
 import katex from 'katex';
 import { KATEX, forKatex } from '../webview/tex';
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, readFile, readdir, rm, stat, symlink, utimes, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, realpath, rm, stat, symlink, utimes, writeFile } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
@@ -194,7 +194,7 @@ test('solutions are recognised through a linked folder', async () => {
   await symlink(join(folder, 'real'), join(folder, 'link'), 'junction');
   const store = await Store.open(join(folder, 'link'));
   await store.save(problem('4A', { source: '4/A.py' }));
-  assert.equal(store.findByFile(join(folder, 'real', '4', 'A.py'))?.id, '4A');
+  assert.equal(store.findByFile(join(await realpath(join(folder, 'real')), '4', 'A.py'))?.id, '4A');
   assert.equal(store.findByFile(join(folder, 'link', '4', 'A.py'))?.id, '4A');
 });
 

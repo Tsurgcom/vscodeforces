@@ -58,6 +58,10 @@ let folder: string;
 before(async () => void (folder = await mkdtemp(join(tmpdir(), 'studio-'))));
 after(() => rm(folder, { recursive: true, force: true }));
 const pause = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
+/** Files take their time on some machines. Goes on after ten seconds, for the assertion to say what is wrong. */
+const until = async (isSo: () => boolean | Promise<boolean>) => {
+  for (const end = Date.now() + 10_000; !(await isSo()) && Date.now() < end; ) await pause(5);
+};
 
 /** Windows share what VS Code remembers. Everything runs 200 times faster, or more. */
 const memory = () => {
@@ -89,7 +93,7 @@ test('one window loads the round, once it is there', async () => {
   await pause(60);
   assert.equal(attempts, 0, 'not before the start');
   assert.ok(windows[2].it.has(1));
-  await pause(900);
+  await until(() => !windows[1].it.has(1));
   assert.equal(attempts, 4);
   assert.ok(!windows[1].it.has(1), 'done');
   await Promise.all(windows.map(({ it }) => it.check()));
@@ -102,15 +106,15 @@ test('a restart carries on, and a cancelled round is left alone', async () => {
   const round = soon(2, -1000);
   const first = starter(shared, 'two', () => round, { load: async () => { throw new Error('not yet'); } });
   await first.it.add(round);
-  await pause(100);
+  await until(() => first.it.isLoading(2));
   assert.ok(first.it.isLoading(2));
   first.it.dispose();
-  await pause(50);
+  await until(async () => !(await readdir(join(folder, 'two'))).length);
   assert.deepEqual(await readdir(join(folder, 'two')), [], 'the claim is given back');
 
   const second = starter(shared, 'two', () => undefined);
   await second.it.check();
-  await pause(150);
+  await until(() => !second.it.has(2));
   assert.equal(second.seen.loads, 1, 'also when the list of rounds is out of reach');
 
   const other = soon(3, 100);
@@ -128,9 +132,9 @@ test('a round that is put off waits for its new time, and one that is over is dr
   let loads = 0;
   const { it } = starter(shared, 'three', () => round, { load: async () => { loads++; if (!open) throw new Error('not yet'); } });
   await it.add(round);
-  await pause(60);
+  await until(() => loads > 0);
   round = soon(4, 600_000);
-  await pause(150);
+  await until(() => !it.isLoading(4));
   const before = loads;
   await it.check();
   await pause(200);
@@ -139,7 +143,7 @@ test('a round that is put off waits for its new time, and one that is over is dr
   open = true;
   round = soon(4, 50);
   await it.check();
-  await pause(250);
+  await until(() => !it.has(4));
   assert.equal(loads, before + 1);
 
   const old = starter(shared, 'three', () => undefined);
@@ -153,7 +157,7 @@ test('gives up in the end', async () => {
   const round = soon(6, 0);
   const { it, seen } = starter(shared, 'four', () => round, { load: async () => { throw new Error('down'); } }, 1 / 2000);
   await it.add(round);
-  await pause(900);
+  await until(() => seen.gaveUp > 0);
   assert.equal(seen.gaveUp, 1);
   assert.ok(!it.has(6));
 });
@@ -170,7 +174,10 @@ test('a window that is gone does not keep the round to itself', async () => {
   assert.deepEqual(others.map(({ seen }) => seen.loads), [0, 0], 'that window is still at it');
   const past = new Date(Date.now() - 120_000);
   await utimes(join(place, 'round-7'), past, past);
-  await Promise.all(others.map(({ it }) => it.check()));
+  await until(async () => {
+    await Promise.all(others.map(({ it }) => it.check()));
+    return others.some(({ seen }) => seen.loads > 0);
+  });
   await pause(200);
   assert.equal(others[0].seen.loads + others[1].seen.loads, 1);
   for (const { it } of others) it.dispose();

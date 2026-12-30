@@ -215,6 +215,8 @@ export class Pages implements vscode.Disposable {
 export function explain(state: PageState): string {
   const { path, signedOut } = state;
   if (path.startsWith('/enter')) return 'You need to sign in to Codeforces to see this.';
+  // Where Codeforces leads for rounds whose statements are also in a file.
+  if (path.endsWith('/attachments')) return 'Codeforces has no page with all problems of this round. Open them one at a time.';
   const reason = 'Codeforces showed no problem here. It may not exist, or the round may not have started.';
   return orFailure(state, signedOut ? `${reason} Some problems also need you to sign in.` : reason);
 }

@@ -52,7 +52,8 @@ body { font-variant-numeric: tabular-nums; }
   align-items: center;
   gap: 8px;
   min-height: 34px;
-  padding: 0 var(--gap);
+  /* The last button is right above those of the tests. */
+  padding: 0 3px 0 var(--gap);
   color: var(--muted);
 }
 .tests-head > :first-child { flex: 1; min-width: 0; overflow-wrap: anywhere; }

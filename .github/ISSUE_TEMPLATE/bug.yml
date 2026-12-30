@@ -19,7 +19,7 @@ body:
     attributes:
       label: Versions
       description: This extension, VS Code and your operating system.
-      placeholder: Extension 0.13.7, VS Code 1.151.1, Windows 11
+      placeholder: Extension 0.13.8, VS Code 1.151.1, Windows 11
     validations:
       required: true
   - type: input

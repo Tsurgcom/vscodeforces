@@ -9,6 +9,8 @@ header .heading { flex: 1 1 16em; }
 .facts { margin-top: 8px; color: var(--muted); }
 /* The same height with and without a selection, so that nothing moves. */
 .line { display: flex; align-items: center; justify-content: space-between; gap: 12px; height: 28px; margin-top: 24px; }
+/* In line with the ratings. */
+.line .toolbar { margin-right: 6px; }
 .solved-count { flex: 1; min-width: 0; overflow: hidden; padding-left: 12px; color: var(--muted); white-space: nowrap; text-overflow: ellipsis; }
 
 table { width: 100%; margin-top: 12px; border-spacing: 0; }

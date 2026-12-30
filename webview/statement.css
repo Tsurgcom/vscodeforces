@@ -20,8 +20,6 @@ html { scrollbar-gutter: stable; }
 }
 .bar.scrolled { border-color: var(--line); }
 .bar nav { display: flex; }
-.bar .button { min-height: 24px; padding: 1px 10px; white-space: nowrap; }
-.bar .button + .button { margin-left: 2px; }
 .bar .icon-button { flex: none; width: 28px; height: 24px; }
 .bar-title {
   flex: 1 1 0;
@@ -37,6 +35,11 @@ html { scrollbar-gutter: stable; }
 .scrolled .bar-title { opacity: 1; }
 
 .page { max-width: 780px; margin: 0 auto; padding: 14px clamp(16px, 5vw, 40px) 64px; }
+.top { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 10px 16px; }
+.names { flex: 1 1 14em; min-width: 0; }
+.actions { display: flex; gap: 6px; }
+/* As wide while the tests run, so that the other button stays where it is. */
+.actions .primary { min-width: 86px; }
 .facts { margin: 6px 0 0; color: var(--muted); }
 
 /* The numbers that decide which algorithm is fast enough, those in the text included. */

@@ -35,11 +35,26 @@ function Bar({ state }: { state: StatementState }) {
       <span class="bar-title" aria-hidden="true">
         {problemHeading(problem)}
       </span>
-      {!problem.source && (
-        <Button primary onClick={() => send({ type: 'start' })}>
-          Start solving
-        </Button>
-      )}
+    </>
+  );
+}
+
+/** What there is to do with a problem, with the same main action as in the sidebar. */
+function Actions({ problem, run }: StatementState) {
+  const busy = run.phase === 'compiling' || run.phase === 'running';
+  if (!problem.source) {
+    return (
+      <Button primary onClick={() => send({ type: 'start' })}>
+        Start solving
+      </Button>
+    );
+  }
+  return (
+    <>
+      <Button onClick={() => send({ type: 'submit' })}>Submit</Button>
+      <Button primary disabled={!busy && !problem.tests.length} onClick={() => (busy ? command('stop') : send({ type: 'run' }))}>
+        {busy ? 'Stop' : 'Run tests'}
+      </Button>
     </>
   );
 }
@@ -48,15 +63,22 @@ function Heading({ state, limits, files }: { state: StatementState; limits: Arti
   const { problem, status, saved } = state;
   return (
     <>
-      <Title text={problemHeading(problem)}>
-        <Star saved={saved} onClick={() => send({ type: 'save' })} />
-        <PageLink onClick={() => command('openPage')} />
-      </Title>
-      <p class="facts">
-        <button class="link" title="Show all problems of this contest" onClick={() => send({ type: 'contest' })}>
-          {problem.contestName ?? `Contest ${problem.contestId}`}
-        </button>
-      </p>
+      <div class="top">
+        <div class="names">
+          <Title text={problemHeading(problem)}>
+            <Star saved={saved} onClick={() => send({ type: 'save' })} />
+            <PageLink onClick={() => command('openPage')} />
+          </Title>
+          <p class="facts">
+            <button class="link" title="Show all problems of this contest" onClick={() => send({ type: 'contest' })}>
+              {problem.contestName ?? `Contest ${problem.contestId}`}
+            </button>
+          </p>
+        </div>
+        <div class="actions">
+          <Actions {...state} />
+        </div>
+      </div>
       <dl class="details">
         {status === 'solved' && <Fact name="Status">Solved</Fact>}
         {problem.rating && (

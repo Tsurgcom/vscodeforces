@@ -164,6 +164,7 @@ export type StatementMessage =
   | { type: 'save' }
   /** Runs one test, or all of them. */
   | { type: 'run'; id?: string }
+  | { type: 'submit' }
   | FilterChange
   /** `base` is what the notes were before, as far as the page knows. */
   | { type: 'notes'; id: string; text: string; base: string };

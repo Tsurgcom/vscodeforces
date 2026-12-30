@@ -873,6 +873,10 @@ export class Studio implements vscode.Disposable {
         // With a tab for each problem, the button may be pressed before its question is known to be in front.
         await this.onQuestion(problem);
         return this.runTests(message.id === undefined ? undefined : [message.id]);
+      case 'submit':
+        await this.syncing;
+        await this.onQuestion(problem);
+        return this.submit();
       case 'filter':
         await vscode.commands.executeCommand('codeforces.problems.focus', { preserveFocus: true });
         return this.problemsView.send({ type: 'filter', tag: message.tag, on: message.on });

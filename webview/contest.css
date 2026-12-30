@@ -44,3 +44,4 @@ tr:hover .star .icon-button, .star:focus-within .icon-button, .list:focus .curre
   /* It is in the menu as well. */
   .actions .button:not(.primary) { display: none; }
 }
+@media (max-width: 340px) { .actions .button { display: none; } }

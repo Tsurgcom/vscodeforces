@@ -199,7 +199,6 @@ function Tests({ state, tests }: { state: SolveState; tests: TestCase[] }) {
           name={names.get(test.id)!}
           result={results[test.id]}
           pending={run.phase === 'running' && run.pending.includes(test.id)}
-          limit={state.problem?.timeLimitMs}
           found={run.phase === 'done' && run.stress?.found?.test === test.id}
           debug={state.debug}
         />
@@ -214,19 +213,18 @@ interface TestProps {
   name: string;
   result?: TestResult;
   pending: boolean;
-  limit?: number;
   /** A stress test has just ended with it. */
   found: boolean;
   debug?: boolean;
 }
 
-const took = ({ outcome, ms }: TestResult, limit = 2000) =>
-  outcome === 'stopped' ? undefined : `Ran for ${seconds(ms)}${outcome === 'timeout' ? `, the limit is ${inSeconds(limit)}` : ''}`;
+const took = ({ outcome, ms, limitMs = 0 }: TestResult) =>
+  outcome === 'stopped' ? undefined : `Ran for ${seconds(ms)}${outcome === 'timeout' ? `, the limit is ${inSeconds(limitMs)}` : ''}`;
 
 /** What makes one result differ from the next. Every update brings new copies of the same ones. */
 const signature = (result?: TestResult) => result && JSON.stringify([result.outcome, result.ms, result.stdout.length, result.exit]);
 
-function Test({ problem, test, name, result, pending, limit, found, debug }: TestProps) {
+function Test({ problem, test, name, result, pending, found, debug }: TestProps) {
   const failed = isFailure(result);
   const latest = signature(result);
   const remembered = folds()[test.id];
@@ -263,7 +261,7 @@ function Test({ problem, test, name, result, pending, limit, found, debug }: Tes
           <Icon name={icon} spin={pending} />
           <span class="test-name">{name}</span>
           {result && (
-            <span class="outcome" title={took(result, limit)}>
+            <span class="outcome" title={took(result)}>
               {result.outcome === 'passed' ? seconds(result.ms) : OUTCOMES[result.outcome]}
             </span>
           )}

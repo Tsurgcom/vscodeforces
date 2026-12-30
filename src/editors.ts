@@ -1,5 +1,6 @@
 import * as vscode from 'vscode';
 import { type EditorLayout, type Group, type Side, codeColumn, columnAfter, dragged, nextMove, opposite, places, questionColumn, sideOf } from './layout';
+import { settings } from './settings';
 
 /** The types of our tabs: the question and the contest, each as a page of its own and as the editor of a file. */
 export const STATEMENT_PANEL = 'codeforces.statement';
@@ -31,7 +32,7 @@ const activeFile = () => vscode.window.activeTextEditor?.document.uri.fsPath;
 export const allGroups = () => [...vscode.window.tabGroups.all].sort((a, b) => a.viewColumn - b.viewColumn);
 export const allTabs = () => allGroups().flatMap(({ tabs }) => tabs);
 
-export const questionSide = () => vscode.workspace.getConfiguration('codeforces').get<Side>('questionSide', 'left');
+export const questionSide = (): Side => (settings().get('questionSide') === 'right' ? 'right' : 'left');
 
 interface Host {
   isSolution(file: string): boolean;
@@ -109,8 +110,10 @@ export class Editors implements vscode.Disposable {
     return isQuestion(tab) || (file !== undefined && this.host.isSolution(file));
   }
 
-  hasProblems() {
-    return allTabs().some(tab => this.isProblem(tab));
+  /** Whether any question or solution is open, not counting one file. */
+  hasProblems(except?: vscode.Uri) {
+    const isOther = ({ input }: vscode.Tab) => !(input instanceof vscode.TabInputCustom) || input.uri.toString() !== except?.toString();
+    return allTabs().some(tab => this.isProblem(tab) && isOther(tab));
   }
 
   /** The next problem may be on its way already. */
@@ -127,7 +130,7 @@ export class Editors implements vscode.Disposable {
       if (this.busy) return;
       const { side, halfway } = dragged(this.before, groups);
       if (!halfway) this.before = groups;
-      if (side && side !== questionSide()) await vscode.workspace.getConfiguration('codeforces').update('questionSide', side, vscode.ConfigurationTarget.Global);
+      if (side && side !== questionSide()) await settings().update('questionSide', side, vscode.ConfigurationTarget.Global);
     }, 150);
   }
 

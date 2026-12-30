@@ -79,6 +79,8 @@ export interface TestResult {
   ms: number;
   stdout: string;
   stderr: string;
+  /** The time it had. */
+  limitMs?: number;
   /** Exit code or signal, when the program did not end cleanly. */
   exit?: string;
   /** The answer is a real number, compared with a tolerance. */

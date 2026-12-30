@@ -206,6 +206,11 @@
         "category": "Codeforces"
       },
       {
+        "command": "codeforces.openSettings",
+        "title": "Open Settings",
+        "category": "Codeforces"
+      },
+      {
         "command": "codeforces.stressTest",
         "title": "Stress Test",
         "category": "Codeforces"
@@ -336,6 +341,11 @@
           "command": "codeforces.changeFolder",
           "when": "view == codeforces.problems",
           "group": "2_setup@2"
+        },
+        {
+          "command": "codeforces.openSettings",
+          "when": "view == codeforces.problems",
+          "group": "2_setup@3"
         },
         {
           "command": "codeforces.stressTest",
@@ -651,6 +661,9 @@
             "additionalProperties": {
               "type": "object",
               "properties": {
+                "name": {
+                  "type": "string"
+                },
                 "extension": {
                   "type": "string"
                 },
@@ -808,7 +821,7 @@
           "codeforces.testBeforeSubmitting": {
             "type": "boolean",
             "default": true,
-            "markdownDescription": "Run the tests before submitting, and ask first if any of them fail.",
+            "markdownDescription": "Run the tests before submitting, and ask first if any of them fail. Turn this off to submit without running or asking, even if your last run failed.",
             "order": 1
           }
         }
@@ -821,8 +834,14 @@
             "type": "integer",
             "default": 7,
             "minimum": 0,
-            "markdownDescription": "Days until a hard problem you solved is suggested again. `0` never suggests one again.",
+            "markdownDescription": "Suggest a problem again this many days after you solved it, if it took you three or more wrong tries or the editorial. When you solve it again, the next waits are 3 and 9 times as long. `0` turns this off.",
             "order": 0
+          },
+          "codeforces.confirmEditorial": {
+            "type": "boolean",
+            "default": true,
+            "markdownDescription": "Ask before opening the editorial of a problem you haven't solved.",
+            "order": 1
           }
         }
       }

@@ -1,11 +1,11 @@
 import * as vscode from 'vscode';
 import type { Api, ApiUser } from './api';
 import { plain } from './model';
+import { settings } from './settings';
 
 const KNOWN = 'accounts';
 const OPTED_OUT = 'withoutAccount';
 
-const settings = () => vscode.workspace.getConfiguration('codeforces');
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 
 type Pick = vscode.QuickPickItem & { user?: ApiUser; action?: 'add' | 'none' };

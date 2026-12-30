@@ -1,6 +1,7 @@
 import * as vscode from 'vscode';
 import { CONTEST_EDITOR, allGroups, allTabs, isContest, isPage, until } from './editors';
 import type { ContestMessage, ContestState } from './messages';
+import { settings } from './settings';
 import { isSingle } from './statement';
 import { CONTEST_TITLE, contestTitle } from './titles';
 import { setUpWebview } from './webview';
@@ -38,7 +39,7 @@ export class ContestPages {
   }
 
   private titleOf(contestId: number) {
-    return contestTitle(vscode.workspace.getConfiguration('codeforces').get('contestTitle', CONTEST_TITLE), contestId, this.host.state(contestId).name);
+    return contestTitle(settings().get('contestTitle', CONTEST_TITLE), contestId, this.host.state(contestId).name);
   }
 
   /** The tabs that no page here belongs to yet. */
@@ -125,13 +126,14 @@ export class ContestPages {
   async show(contestId: number, place: (create: (column: vscode.ViewColumn) => void) => Promise<void>) {
     this.dismissed.delete(contestId);
     if (this.isAsleep) this.wake(isSingle() ? [contestId] : undefined);
-    if (!this.find(contestId)) await place(column => this.create(contestId, column));
+    if (!this.find(contestId)) {
+      await place(column => this.create(contestId, column));
+      await until(() => this.find(contestId)?.[0].visible ?? true);
+    }
     const open = this.find(contestId);
     if (!open) return;
     this.retarget(open, contestId);
-    const [panel] = open;
-    await until(() => panel.visible);
-    panel.reveal(panel.viewColumn);
+    open[0].reveal(open[0].viewColumn);
   }
 
   private create(contestId: number, viewColumn: vscode.ViewColumn) {

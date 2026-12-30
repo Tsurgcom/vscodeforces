@@ -43,6 +43,8 @@ import { ReviewList } from './review';
 import { describeProblem } from './rounds';
 import { bringBack } from './protocol';
 import { CompileError, build, runAll, runTest } from './runner';
+import { settings } from './settings';
+import { resized, within } from './values';
 import { testVerdict } from './verdict';
 import { RoundStarter } from './starter';
 import { expandHome, inspectFolder } from './paths';
@@ -54,14 +56,10 @@ import { SubmissionTracker } from './submissions';
 import { SidebarView } from './webview';
 
 const DEFAULT_TIME_LIMIT = 2000;
-const TEXT_SIZE = 'statementTextSize';
-const TEXT_SIZES = [0.9, 1, 1.12, 1.25, 1.4, 1.6];
-const DEFAULT_TEXT_SIZE = 1.12;
 const OUTPUT_SCHEME = 'codeforces-output';
 /** Someone who has done nothing in VS Code for this long is not in the middle of something. */
 const IDLE_MS = 10 * 60_000;
 
-const settings = () => vscode.workspace.getConfiguration('codeforces');
 const setContext = (key: string, value: unknown) =>
   void vscode.commands.executeCommand('setContext', `codeforces.${key}`, value);
 
@@ -89,7 +87,7 @@ export class Studio implements vscode.Disposable {
   private tested?: { id: string; code: string };
   /** Programs for testing that stand beside the active solution. */
   private helpers: Helpers = {};
-  /** The checker or judge behind the shown results, and what was in it. */
+  /** What the shown results depend on besides the code: the checker or judge with what was in it, and the time limit. */
   private judgedBy = '';
   /** Files that a stress test is running. Editing one ends it. */
   private stressing = new Set<string>();
@@ -197,6 +195,7 @@ export class Studio implements vscode.Disposable {
         this.library.invalidate();
         this.problemsView.update();
       },
+      () => settings().get('reviewAfterDays', 7),
     );
     this.library = new Library(
       context.globalState,
@@ -312,9 +311,16 @@ export class Studio implements vscode.Disposable {
       }),
       vscode.workspace.onDidChangeWorkspaceFolders(() => void this.guard(() => this.openStore())),
       vscode.workspace.onDidChangeConfiguration(event => {
-        if (event.affectsConfiguration('codeforces.folder')) void this.guard(() => this.openStore());
-        void this.guard(() => this.onLayoutChange(name => event.affectsConfiguration(`codeforces.${name}`)));
-        if (!event.affectsConfiguration('codeforces.handle')) return;
+        const changed = (name: string) => event.affectsConfiguration(`codeforces.${name}`);
+        if (changed('folder')) void this.guard(() => this.openStore());
+        void this.guard(() => this.onLayoutChange(changed));
+        if (changed('textSize')) this.statement.update();
+        if (changed('timeLimitFactor')) void this.guard(() => this.syncHelpers());
+        if (changed('reviewAfterDays')) {
+          this.library.invalidate();
+          this.problemsView.update();
+        }
+        if (!changed('handle')) return;
         this.showAccount();
         void this.catalog.loadProgress(true);
       }),
@@ -337,12 +343,13 @@ export class Studio implements vscode.Disposable {
       command('signIn', () => (this.accounts.handle ? this.signIn(this.accounts.handle) : this.accounts.addAndSignIn())),
       command('save', () => this.active && this.toggleSaved(this.active.id)),
       command('unsave', () => this.active && this.toggleSaved(this.active.id)),
-      command('largerText', () => this.resizeText(1)),
-      command('smallerText', () => this.resizeText(-1)),
+      command('largerText', () => this.resizeText(true)),
+      command('smallerText', () => this.resizeText(false)),
       command('refresh', () => {
         this.contests.refresh();
         return vscode.window.withProgress({ location: { viewId: 'codeforces.problems' } }, () => this.catalog.load(true));
       }),
+      command('openSettings', () => vscode.commands.executeCommand('workbench.action.openSettings', `@ext:${this.context.extension.id}`)),
       command('changeLanguage', () => this.changeLanguage()),
       command('changeFolder', () => this.changeFolder()),
       command('stressTest', () => this.stressTest()),
@@ -637,10 +644,15 @@ export class Studio implements vscode.Disposable {
     setContext('hasAccount', Boolean(handle));
   }
 
-  private async resizeText(step: number) {
-    const size = TEXT_SIZES.indexOf(this.context.globalState.get(TEXT_SIZE, DEFAULT_TEXT_SIZE)) + step;
-    await this.context.globalState.update(TEXT_SIZE, TEXT_SIZES[Math.max(0, Math.min(TEXT_SIZES.length - 1, size))]);
-    this.statement.update();
+  /** Of questions, in percent. */
+  private get textSize() {
+    return within(settings().get('textSize', 112), 80, 200);
+  }
+
+  private async resizeText(larger: boolean) {
+    // A size that a project sets for itself would hide one in the user settings.
+    const inProject = settings().inspect('textSize')?.workspaceValue !== undefined;
+    await settings().update('textSize', resized(this.textSize, larger), inProject ? vscode.ConfigurationTarget.Workspace : vscode.ConfigurationTarget.Global);
   }
 
   /** Repaints everything that shows the active problem. */
@@ -667,7 +679,7 @@ export class Studio implements vscode.Disposable {
       status: this.catalog.status(problem),
       previous: neighbour(-1),
       next: neighbour(1),
-      textSize: this.context.globalState.get(TEXT_SIZE, DEFAULT_TEXT_SIZE),
+      textSize: this.textSize / 100,
     };
   }
 
@@ -805,12 +817,14 @@ export class Studio implements vscode.Disposable {
       const now = this.find(problem.id);
       if (now && now.id !== this.active?.id) this.activate(now);
     };
-    if (isFileOpen(uri) && (await this.store?.findQuestion(problem))?.path === uri.fsPath) {
+    const isKnown = (await this.store?.findQuestion(problem))?.path === uri.fsPath;
+    if (isFileOpen(uri) && (isKnown || (!problem.source && this.editors.hasProblems(uri)))) {
       // Its place is beside the code, and not over it.
       activate();
       await this.editors.arrange(async () => {
         await this.editors.withdraw(panel);
         if (this.active?.id !== problem.id) return;
+        if (!isKnown) this.statement.keepNotes(problem, { path: uri.fsPath, notes });
         await this.statement.show(this.active, true);
         await this.revealSolution(problem);
       });
@@ -1072,7 +1086,7 @@ export class Studio implements vscode.Disposable {
 
   private async template(key: string, language: Language): Promise<string> {
     const path = settings().get<Record<string, string>>('templates', {})[key];
-    if (!path) return language.template;
+    if (!path || typeof path !== 'string') return language.template;
     const file = isAbsolute(path) || path.startsWith('~') ? expandHome(path) : join(this.store!.root, path);
     return readFile(file, 'utf8').catch(() => {
       throw new Error(`Couldn't read the template ${file}. Check codeforces.templates in your settings.`);
@@ -1130,7 +1144,7 @@ export class Studio implements vscode.Disposable {
   /** Opens what the authors wrote about the round, which gives the problem away. */
   private async openEditorial(problem: Problem) {
     if (!isOver(await this.contests.find(problem.contestId))) throw new Error('The editorial comes after the round.');
-    if (this.catalog.status(problem) !== 'solved') {
+    if (this.catalog.status(problem) !== 'solved' && settings().get('confirmEditorial', true)) {
       const open = 'Open Editorial';
       const detail = 'The editorial explains the solution.';
       const choice = await vscode.window.showWarningMessage(`You haven't solved ${problem.id} yet.`, { modal: true, detail }, open);
@@ -1325,13 +1339,19 @@ export class Studio implements vscode.Disposable {
   /** The way tests of a problem are run and judged: by its judge, its checker, or a comparison. */
   private async solver(problem: Problem, command: string[], file: string, helpers: Helpers, real: boolean, signal: AbortSignal) {
     const cwd = dirname(file);
-    const limit = problem.timeLimitMs ?? DEFAULT_TIME_LIMIT;
+    const limit = Math.round((problem.timeLimitMs ?? DEFAULT_TIME_LIMIT) * this.timeLimitFactor);
     const judge = helpers.judge && (await this.buildHelper(helpers.judge, signal));
     const checker = !judge && helpers.checker ? await this.buildHelper(helpers.checker, signal) : undefined;
-    return (test: Pick<TestCase, 'input' | 'expected'>, stop: AbortSignal): Promise<TestResult> =>
-      judge
+    return async (test: Pick<TestCase, 'input' | 'expected'>, stop: AbortSignal): Promise<TestResult> => ({
+      ...(await (judge
         ? interact(command, judge, test, cwd, limit, stop)
-        : runTest(command, test, cwd, limit, stop, real, checker && (output => check(checker, test, output, cwd, stop)));
+        : runTest(command, test, cwd, limit, stop, real, checker && (output => check(checker, test, output, cwd, stop))))),
+      limitMs: limit,
+    });
+  }
+
+  private get timeLimitFactor() {
+    return within(settings().get('timeLimitFactor', 1), 0.1, 10);
   }
 
   private async buildHelper(file: string, signal: AbortSignal): Promise<Program> {
@@ -1343,7 +1363,7 @@ export class Studio implements vscode.Disposable {
     }
   }
 
-  /** The helpers of a solution, saved, with a mark that changes when the checker or judge does. */
+  /** The helpers of a solution, saved, with a mark that changes when the checker, the judge or the time limit does. */
   private async readyHelpers(file: string): Promise<Helpers & { stamp: string }> {
     const helpers = await findHelpers(file, Object.values(this.languages()));
     for (const helper of Object.values(helpers)) await this.saveOpen(helper);
@@ -1352,10 +1372,11 @@ export class Studio implements vscode.Disposable {
 
   private async stamp({ judge, checker }: Helpers): Promise<string> {
     const file = judge ?? checker;
-    return file ? `${file}\n${await readFile(file, 'utf8').catch(() => '')}` : '';
+    const judging = file ? `${file}\n${await readFile(file, 'utf8').catch(() => '')}` : '';
+    return `${this.timeLimitFactor}\n${judging}`;
   }
 
-  /** Notices helpers that came, went or changed. Results from an older checker or judge no longer count. */
+  /** Notices helpers that came, went or changed. Results from an older checker, judge or time limit no longer count. */
   private async syncHelpers() {
     const { active } = this;
     const file = active && this.store?.sourcePath(active);
@@ -1761,7 +1782,7 @@ export class Studio implements vscode.Disposable {
     if (this.sending.has(id) || this.checking.has(id)) return;
     this.checking.add(id);
     try {
-      const doubt = await this.doubt(problem, values.code);
+      const doubt = settings().get('testBeforeSubmitting', true) ? await this.doubt(problem, values.code) : undefined;
       const submit = 'Submit Anyway';
       if (doubt && (await vscode.window.showWarningMessage(doubt, { modal: true }, submit)) !== submit) return;
     } finally {
@@ -1954,7 +1975,7 @@ export class Studio implements vscode.Disposable {
     const name = `${state.problemId} ${submission.problem.name}`;
     if (state.phase === 'accepted') void vscode.window.showInformationMessage(plain(`${state.text}: ${name}`));
     else void vscode.window.showWarningMessage(plain(`${state.text}: ${name}`));
-    const number = failedTest(submission);
+    const number = settings().get('addFailedTests', true) ? failedTest(submission) : undefined;
     if (number && handle) void this.fetchFailedTest(state.problemId, submission.id, number, handle);
   }
 

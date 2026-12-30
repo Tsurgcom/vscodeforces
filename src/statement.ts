@@ -2,11 +2,11 @@ import * as vscode from 'vscode';
 import { type Editors, STATEMENT_PANEL, allTabs, isPage, isQuestion, until } from './editors';
 import type { StatementContext, StatementMessage, StatementState } from './messages';
 import type { Problem } from './model';
+import { settings } from './settings';
 import type { Store } from './store';
 import { QUESTION_TITLE, questionTitle } from './titles';
 import { setUpWebview } from './webview';
 
-const settings = () => vscode.workspace.getConfiguration('codeforces');
 /** One tab that shows the active problem, and not a tab for each. */
 export const isSingle = () => settings().get('questionTabs') !== 'perProblem';
 const isPinned = () => isSingle() && settings().get('pinQuestion', true);
@@ -21,6 +21,12 @@ interface Host {
   onFocus(problem: Problem): void;
 }
 
+/** The file of a question that no solution is known for, and the notes in it. */
+interface QuestionFile {
+  path: string;
+  notes: string;
+}
+
 /** One page with a statement on it. */
 class StatementView {
   problem?: Problem;
@@ -32,14 +38,14 @@ class StatementView {
   constructor(
     private readonly host: Host,
     readonly panel: vscode.WebviewPanel,
-    /** The file this page was opened from, and the notes that were in it. */
-    private readonly file?: { path: string; notes: string },
+    private readonly fileOf: (problemId: string) => QuestionFile | undefined,
   ) {
     panel.webview.onDidReceiveMessage((message: StatementMessage) => {
       if (message.type === 'ready') {
         this.ready = true;
         this.update();
       } else if (this.problem) {
+        const file = fileOf(message.type === 'notes' ? message.id : this.problem.id);
         if (message.type === 'notes' && file) file.notes = message.text;
         host.onMessage(message, this.problem, file?.path);
       }
@@ -69,7 +75,7 @@ class StatementView {
     this.retitle();
     if (!this.ready) return;
     // The file of a problem that has no solution here only has its own notes.
-    const notes = problem.source ? (problem.notes ?? '') : this.file?.notes;
+    const notes = problem.source ? (problem.notes ?? '') : this.fileOf(problem.id)?.notes;
     const state: StatementState = { problem, html, notes, ...this.host.context(problem) };
     void panel.webview.postMessage(state);
   }
@@ -87,6 +93,8 @@ class StatementView {
 export class Statements {
   private readonly tabs = new Set<StatementView>();
   private readonly files = new Set<StatementView>();
+  /** Files that were opened as one of the tabs, by problem. */
+  private readonly loose = new Map<string, QuestionFile>();
   /** Tabs from before a restart that VS Code has not handed over yet, because nobody has looked at them. */
   private asleep = allTabs().filter(tab => isQuestion(tab) && isPage(tab)).length;
 
@@ -152,7 +160,7 @@ export class Statements {
 
   private add(problem: Problem, panel: vscode.WebviewPanel) {
     panel.iconPath = vscode.Uri.joinPath(this.host.extensionUri, 'media', 'tab.svg');
-    const view = new StatementView(this.host, panel);
+    const view = new StatementView(this.host, panel, id => this.loose.get(id));
     view.problem = problem;
     this.tabs.add(view);
     panel.onDidDispose(() => this.tabs.delete(view));
@@ -178,7 +186,8 @@ export class Statements {
 
   /** Fills the tab of a `.problem` file. */
   async open(problem: Problem, panel: vscode.WebviewPanel, path: string, notes = '') {
-    const view = new StatementView(this.host, panel, { path, notes });
+    const file = { path, notes };
+    const view = new StatementView(this.host, panel, () => file);
     this.files.add(view);
     panel.onDidDispose(() => this.files.delete(view));
     await view.load(problem);
@@ -198,6 +207,11 @@ export class Statements {
     await until(() => allTabs().length <= count);
     if (old.length) await vscode.window.tabGroups.close(old, true);
     this.asleep = 0;
+  }
+
+  /** Shows the notes of a file with the question of a problem that has no solution. */
+  keepNotes({ id }: Problem, file: QuestionFile) {
+    this.loose.set(id, file);
   }
 
   /** Brings the questions together in one group. Returns whether any moved. */

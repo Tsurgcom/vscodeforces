@@ -41,6 +41,8 @@ Click Codeforces in the activity bar, open a problem and press **Start solving**
 
 `codeforces.filePattern`, `codeforces.questionFile` and `codeforces.contestFile` set the names of new files. Existing files can have any name: they are recognised by the address in them.
 
+**Codeforces: Open Settings** shows these and all other settings.
+
 ## Account and privacy
 
 An account is optional. With your handle, the extension loads your public submissions and rating, also in the background. When you submit, your code goes to Codeforces.

@@ -18,10 +18,10 @@ const send = (id: string, verdict: string, daysAgo: number): ApiSubmission => ({
   programmingLanguage: '', passedTestCount: 0, timeConsumedMillis: 0, memoryConsumedBytes: 0,
 });
 const wrong = (id: string, count: number, daysAgo: number) => Array.from({ length: count }, () => send(id, 'WRONG_ANSWER', daysAgo));
-const review = (submissions: ApiSubmission[], editorials: number[] = []) => {
+const review = (submissions: ApiSubmission[], editorials: number[] = [], firstDays = 7) => {
   const progress = emptyProgress('me');
   addSubmissions(progress, submissions, resolve);
-  const found = reviewOf(progress.problems['1A'], editorials.map(ago), NOW);
+  const found = reviewOf(progress.problems['1A'], editorials.map(ago), NOW, firstDays);
   return found && { inDays: Math.round((found.due - NOW) / DAY), reason: found.reason };
 };
 
@@ -48,11 +48,29 @@ test('each solve buys more time', () => {
   );
 });
 
-const list = (editorials: Record<string, number[]> = {}) => {
+test('the waits follow the setting', () => {
+  const bad = [...wrong('1A', 3, 100), send('1A', 'OK', 100)];
+  assert.equal(review(bad, [], 30)?.inDays, -70);
+  assert.equal(review([...bad, send('1A', 'OK', 60)], [], 30)?.inDays, 30, 'three times as long');
+  assert.equal(review([...bad, send('1A', 'OK', 60)], [], 50)?.inDays, -10, 'too soon to count');
+
+  let days = 7;
+  const { reviews } = list({ '1A': [ago(8)] }, () => days);
+  const due = () => reviews.due(emptyProgress('me'), () => false, '', NOW).length;
+  assert.equal(due(), 1);
+  days = 9;
+  assert.equal(due(), 0);
+  days = 0;
+  assert.equal(due(), 0);
+  days = -3;
+  assert.equal(due(), 0);
+});
+
+const list = (editorials: Record<string, number[]> = {}, firstDays = () => 7) => {
   let stored: unknown = editorials;
   const memory = { get: () => stored, update: async (_: string, value: unknown) => void (stored = value) } as unknown as Memento;
   let changes = 0;
-  return { stored: () => stored, changes: () => changes, reviews: new ReviewList(memory, id => (id === '2A' ? '1C' : id), () => changes++) };
+  return { stored: () => stored, changes: () => changes, reviews: new ReviewList(memory, id => (id === '2A' ? '1C' : id), () => changes++, firstDays) };
 };
 const problem = (id: string, rating: number): CatalogProblem => ({
   id, contestId: parseInt(id, 10), index: id.replace(/^\d+/, ''), name: id, rating, tags: ['dp'], solvedCount: 1000,

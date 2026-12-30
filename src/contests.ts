@@ -3,6 +3,7 @@ import { type Api, type ApiContest, type RoundProblem, isStale } from './api';
 import type { Catalog } from './catalog';
 import type { Problem } from './model';
 import { clockRound, describeProblem, isRunning, openRounds } from './rounds';
+import { isRecent } from './values';
 
 const RECENT = 40;
 /** How old the counts of a round may get while someone looks at them. */
@@ -106,7 +107,7 @@ export class ContestTree implements vscode.TreeDataProvider<Node> {
     const { id } = contest;
     const running = isRunning(contest, Date.now() / 1000);
     const old = this.rounds.get(id);
-    if (old && Date.now() - old.at < (old.failed ? RETRY_AGE : running ? LIVE_AGE : OVER_AGE)) return old.problems;
+    if (old && isRecent(old.at, old.failed ? RETRY_AGE : running ? LIVE_AGE : OVER_AGE)) return old.problems;
     const problems = this.api.contestProblems(id).catch(error => {
       if (old?.latest) return old.latest;
       throw error;

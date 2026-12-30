@@ -1,7 +1,7 @@
 import DOMPurify from 'dompurify';
 import katex from 'katex';
 import { casesOfOutput } from './cases';
-import { type Limit, type Token, findLimits, htmlToTex, variableOf } from './limits';
+import { type Limit, type Token, findLimits, htmlToTex, limitsFor } from './limits';
 import { attachPopover } from './popover';
 import { KATEX, forKatex } from './tex';
 
@@ -220,11 +220,10 @@ function cloneAll(nodes: Node[]) {
   return fragment;
 }
 
-/** Hovering a variable anywhere shows what is known about its size. */
+/** Hovering a formula anywhere shows what is known about the size of its variables. */
 function linkVariables(container: HTMLElement, limits: Limit[]) {
   for (const node of container.querySelectorAll<HTMLElement>('.formula')) {
-    const name = variableOf(node.dataset.tex!);
-    const matches = name ? limits.filter(limit => limit.about.includes(name)) : [];
+    const matches = limitsFor(node.dataset.tex!, limits);
     if (!matches.length) continue;
     attachPopover(node, () => element('div', 'popover-limits', ...matches.map(limitElement)), false);
   }

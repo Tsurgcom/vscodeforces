@@ -65,6 +65,7 @@ const IDLE_MS = 10 * 60_000;
 
 /** Submissions without a verdict yet, so that a restart does not lose it. */
 const JUDGING = 'codeforces.judging';
+const FILTER_TAGS = 'filterTags';
 /** After this long, a verdict is no news. */
 const NEWS_MS = 3600_000;
 
@@ -706,7 +707,7 @@ export class Studio implements vscode.Disposable {
   private async onProblemsClosed() {
     const what = settings().get('contestWithoutProblems');
     if (what === 'unpin') this.contestPages.unpin();
-    else if (what !== 'keep') await this.contestPages.close();
+    else if (what === 'close') await this.contestPages.close();
   }
 
   /** A solution that is not known, for instance because `.codeforces` was deleted. The question beside it tells. */
@@ -795,6 +796,7 @@ export class Studio implements vscode.Disposable {
       previous: neighbour(-1),
       next: neighbour(1),
       textSize: this.textSize / 100,
+      filterTags: this.filterTags,
     };
   }
 
@@ -816,6 +818,9 @@ export class Studio implements vscode.Disposable {
         // With a tab for each problem, the button may be pressed before its question is known to be in front.
         await this.onQuestion(problem);
         return this.runTests(message.id === undefined ? undefined : [message.id]);
+      case 'filter':
+        await vscode.commands.executeCommand('codeforces.problems.focus', { preserveFocus: true });
+        return this.problemsView.send({ type: 'filter', tag: message.tag, on: message.on });
       case 'notes': {
         // Sent after a pause, when another problem may already be on show.
         const target = this.store?.get(message.id);
@@ -1225,7 +1230,6 @@ export class Studio implements vscode.Disposable {
     if (!id) {
       const text = await vscode.window.showInputBox({
         title: 'Import contest',
-        prompt: 'Loads every problem of a round.',
         placeHolder: '2301 or https://codeforces.com/contest/2301',
         validateInput: value =>
           !value.trim() || parseContestId(value) ? undefined : 'Enter a contest number, or paste its address.',
@@ -1885,7 +1889,16 @@ export class Studio implements vscode.Disposable {
       case 'shuffle':
         this.library.shuffle();
         return this.problemsView.update();
+      case 'tags':
+        if (message.tags.join() === this.filterTags.join()) return;
+        await this.context.workspaceState.update(FILTER_TAGS, message.tags);
+        return this.statement.update();
     }
+  }
+
+  /** The tags that the problem list is filtered by, which it may keep from before a restart. */
+  private get filterTags() {
+    return this.context.workspaceState.get<string[]>(FILTER_TAGS, []);
   }
 
   private async pickLevel() {

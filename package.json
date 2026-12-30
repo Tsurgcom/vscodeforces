@@ -876,7 +876,7 @@
               "Leave it open, and unpin it if it is pinned.",
               "Do nothing."
             ],
-            "default": "close",
+            "default": "keep",
             "markdownDescription": "What happens to the contest when you close the last of its problems.",
             "order": 6
           },

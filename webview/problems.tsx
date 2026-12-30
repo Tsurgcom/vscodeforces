@@ -1,6 +1,6 @@
 import { type ComponentChildren, render } from 'preact';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
-import type { CatalogData, CatalogRow, ProblemsMessage, ProblemsState, ProgressStatus } from '../src/messages';
+import type { CatalogData, CatalogRow, FilterChange, ProblemsMessage, ProblemsState, ProgressStatus } from '../src/messages';
 import { parseProblemRef, problemId } from '../src/model';
 import { Icon, IconButton, Rating, vscode } from './shared';
 import './problems.css';
@@ -150,6 +150,11 @@ function App({ catalog, state }: { catalog: CatalogData; state: ProblemsState })
     vscode.setState({ ...vscode.getState(), filters: next });
     setFilters(next);
   };
+  filterBy = ({ tag, on }) => {
+    const others = filters.tags.filter(other => other !== tag);
+    change({ tags: on ? [...others, tag] : others });
+  };
+  useEffect(() => send({ type: 'tags', tags: filters.tags }), [filters.tags]);
   const toggle = (section: SectionId) => {
     const next = closed.includes(section) ? closed.filter(id => id !== section) : [...closed, section];
     vscode.setState({ ...vscode.getState(), closed: next });
@@ -459,8 +464,10 @@ const Tools = ({ children }: { children: ComponentChildren }) => (
 const root = document.getElementById('root')!;
 let catalog: CatalogData = { type: 'catalog', rows: [], tags: [] };
 let state: ProblemsState | undefined;
+let filterBy = (_: FilterChange) => {};
 window.addEventListener('message', event => {
-  const message = event.data as CatalogData | ProblemsState;
+  const message = event.data as CatalogData | ProblemsState | FilterChange;
+  if (message.type === 'filter') return filterBy(message);
   if (message.type === 'catalog') catalog = message;
   else state = message;
   if (state) render(<App catalog={catalog} state={state} />, root);

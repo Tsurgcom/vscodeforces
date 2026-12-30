@@ -87,10 +87,17 @@ const Row = ({ name, children }: { name: string; children: ComponentChildren }) 
   </>
 );
 
-const Topics = ({ tags }: { tags: string[] }) => (
+const Topics = ({ tags, chosen }: { tags: string[]; chosen: string[] }) => (
   <details class="topics">
     <summary>Topics</summary>
-    {tags.join(', ')}
+    {tags.map(tag => {
+      const on = chosen.includes(tag);
+      return (
+        <button key={tag} class="topic" aria-pressed={on} title={on ? 'Remove from the filters' : 'Filter problems by this topic'} onClick={() => send({ type: 'filter', tag, on: !on })}>
+          {tag}
+        </button>
+      );
+    })}
   </details>
 );
 
@@ -200,7 +207,7 @@ function update(next: StatementState) {
   if (!article) render(<Missing page={next.page} />, body);
   render(
     <>
-      {article && problem.tags?.length ? <Topics tags={problem.tags} /> : null}
+      {article && problem.tags?.length ? <Topics tags={problem.tags} chosen={next.filterTags} /> : null}
       {next.notes !== undefined && <Notes text={next.notes} onSave={(text, base) => send({ type: 'notes', id: problem.id, text, base })} />}
     </>,
     footer,

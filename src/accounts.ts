@@ -60,20 +60,18 @@ export class Accounts {
     await this.secrets.delete(passwordKey(handle));
   }
 
-  /** Asks for a password. `refusal` is what Codeforces said about the last one. */
+  /** Asks for a password, which can be left out. `refusal` is what Codeforces said about the last one. */
   askPassword(handle: string, refusal?: string): Promise<string | undefined> {
     const input = vscode.window.createInputBox();
-    input.title = `Sign in to Codeforces as ${handle}`;
-    input.placeholder = 'Password';
-    input.prompt = 'Saved encrypted on this computer and sent only to codeforces.com.';
+    input.title = `Sign in as ${handle}`;
+    input.placeholder = 'Password (optional)';
     input.password = true;
     input.ignoreFocusOut = true;
     input.validationMessage = refusal;
     return new Promise(resolve => {
       input.onDidChangeValue(() => (input.validationMessage = undefined));
       input.onDidAccept(() => {
-        if (!input.value) return;
-        resolve(input.value);
+        resolve(input.value || undefined);
         input.hide();
       });
       input.onDidHide(() => {
@@ -119,8 +117,7 @@ export class Accounts {
   async askToAdd(): Promise<string | undefined> {
     const input = vscode.window.createInputBox();
     input.title = 'Add Codeforces account';
-    input.placeholder = 'Handle, such as tourist';
-    input.prompt = 'You can sign in with your password next, or skip that.';
+    input.placeholder = 'Handle';
     let hidden = false;
     return new Promise(resolve => {
       input.onDidChangeValue(() => (input.validationMessage = undefined));

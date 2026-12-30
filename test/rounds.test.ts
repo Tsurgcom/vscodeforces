@@ -41,7 +41,7 @@ test('problems of a round in words', () => {
   const row = (...points: number[]) => ({ problemResults: points.map(points => ({ points })) });
   const [a, b] = withSolved([{ index: 'A', name: 'One', tags: [] }, { index: 'B', name: 'Two', tags: [], rating: 1200 }], [row(500, 0), row(480, 900), row(0, 0)]);
   assert.deepEqual([a.solvedCount, b.solvedCount], [2, 1]);
-  assert.deepEqual(describeProblem(a, 'tried', 2), { description: '2 solved · 2 tries', tooltip: 'A. One\nSolved by 2 in the round\nYou have 2 wrong tries' });
+  assert.deepEqual(describeProblem(a, 'tried', 2), { description: '2 solved', tooltip: 'A. One\nSolved by 2 in the round\nYou have 2 wrong tries' });
   assert.deepEqual(describeProblem(a, undefined, 0), { description: '2 solved', tooltip: 'A. One\nSolved by 2 in the round' });
   assert.equal(describeProblem(b, 'solved', 1).description, '1200');
   assert.match(describeProblem(b, 'solved', 1).tooltip, /You solved it after 1 wrong try$/);

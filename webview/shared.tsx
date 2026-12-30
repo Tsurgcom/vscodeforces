@@ -64,6 +64,30 @@ export const IconButton = (props: {
   </button>
 );
 
+/** A fact and its name, in a `dl` of the class `details`. */
+export const Fact = ({ name, children }: { name: string; children: ComponentChildren }) => (
+  <>
+    <dt>{name}</dt>
+    <dd>{children}</dd>
+  </>
+);
+
+/** A title with buttons, which stay on the line of its last word. Being out of sight, they would leave an empty line otherwise. */
+export function Title({ text, children }: { text: string; children: ComponentChildren }) {
+  const at = text.lastIndexOf(' ') + 1;
+  // A word that may have to be broken itself is left alone.
+  const last = text.length - at > 20 ? '' : text.slice(at);
+  return (
+    <h1 class="title" aria-label={text}>
+      {text.slice(0, text.length - last.length)}
+      <span class="title-end">
+        {last}
+        <span class="title-tools">{children}</span>
+      </span>
+    </h1>
+  );
+}
+
 /** Beside a title, where it stays out of sight like the star until it is wanted. */
 export const PageLink = ({ onClick }: { onClick: () => void }) => (
   <button class="icon-button page-link" title="Open in Codeforces" aria-label="Open in Codeforces" onClick={onClick}>

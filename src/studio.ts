@@ -6,7 +6,7 @@ import { Api, type ApiContest, type RoundProblem, type ApiSubmission, UNREACHABL
 import { filesOf, merge } from './bundle';
 import { Catalog } from './catalog';
 import { ContestPages } from './contestPages';
-import { ContestTree, contestIdOf, duration, isOver } from './contests';
+import { ContestTree, contestIdOf, duration, isOver, dateOf } from './contests';
 import { CONTEST_EDITOR, Editors, QUESTION_EDITOR, STATEMENT_PANEL, isFileOpen, isHidden } from './editors';
 import { chooseFolder } from './folder';
 import { asksForReals } from './checker';
@@ -1092,7 +1092,7 @@ export class Studio implements vscode.Disposable {
       id,
       complete: record !== undefined,
       name: record?.name ?? this.contests.nameOf(id) ?? known.find(problem => problem.contestName)?.contestName ?? `Contest ${id}`,
-      time: record?.over && start ? new Date(start * 1000).toLocaleDateString(undefined, { dateStyle: 'medium' }) : this.contests.timeOf(id),
+      time: record?.over && start ? { name: 'Date', value: dateOf(start) } : this.contests.timeOf(id),
       page: this.recordLoads.get(id),
       problems: problems.map(({ index, name, rating, solvedCount }) => {
         const ref = { contestId: id, index, name };

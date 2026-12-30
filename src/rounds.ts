@@ -37,7 +37,7 @@ export function describeProblem(
   // Ratings only come days after the round.
   const count = solvedCount === undefined ? undefined : `${solvedCount.toLocaleString('en')} solved`;
   return {
-    description: [rating ?? count, status === 'tried' && (tries === 1 ? '1 try' : `${tries} tries`)].filter(Boolean).join(' · '),
+    description: String(rating ?? count ?? ''),
     tooltip: [
       `${index}. ${name}`,
       rating && `Rated ${rating}`,

@@ -189,7 +189,7 @@ export interface ContestState {
   id: number;
   name: string;
   /** When it was, or how long it still goes on. */
-  time?: string;
+  time?: { name: string; value: string };
   problems: ContestRow[];
   /** All problems of the contest are listed, and not only those that were opened. */
   complete: boolean;

@@ -23,7 +23,7 @@ body { font-variant-numeric: tabular-nums; }
   padding: 8px var(--gap);
 }
 .notice .codicon { flex: none; margin-top: 1px; }
-.notice .detail { color: var(--muted); }
+.notice .detail { display: block; color: var(--muted); }
 .notice .note { display: block; margin-top: 4px; color: var(--vscode-foreground); overflow-wrap: anywhere; }
 .notice.accepted { color: var(--good-text); }
 .notice.rejected { color: var(--bad-text); }

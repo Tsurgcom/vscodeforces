@@ -4,7 +4,7 @@ import type { ContestMessage, ContestRow, ContestState, PickedProblems } from '.
 import { CheckBox, Count, ProblemTools, useChoosing } from './operations';
 import { isPlain, isRemoval, offerMenu, openMenu, press, type } from './picking';
 import { type Selection, follow, move, rowsOf, startWith, targets } from './selection';
-import { Button, Icon, PageLink, Rating, Star, vscode } from './shared';
+import { Button, Fact, Icon, PageLink, Rating, Star, Title, vscode } from './shared';
 import './contest.css';
 
 const send = (message: ContestMessage) => vscode.postMessage(message);
@@ -140,18 +140,21 @@ function Problems({ problems }: { problems: ContestRow[] }) {
 function Contest({ id, name, time, problems, complete, page }: ContestState) {
   const solved = problems.filter(({ status }) => status === 'solved').length;
   const submittable = problems.filter(({ started, status }) => started && status !== 'solved').map(({ id }) => id);
-  const facts = [time, complete && problems.length > 0 && `${solved} of ${problems.length} solved`].filter(Boolean);
   return (
     <>
       <header>
         <div class="heading">
-          <div class="title">
-            <h1>{name}</h1>
-            <span class="title-tools">
-              <PageLink onClick={() => send({ type: 'browse-contest' })} />
-            </span>
-          </div>
-          {facts.length > 0 && <p class="facts">{facts.join(' · ')}</p>}
+          <Title text={name}>
+            <PageLink onClick={() => send({ type: 'browse-contest' })} />
+          </Title>
+          <dl class="details">
+            {time && <Fact name={time.name}>{time.value}</Fact>}
+            {complete && problems.length > 0 && (
+              <Fact name="Solved">
+                {solved} of {problems.length}
+              </Fact>
+            )}
+          </dl>
         </div>
           <Button disabled={!submittable.length} title={submittable.length ? undefined : 'Nothing to submit'} onClick={() => send({ type: 'submit', ids: submittable })}>
             Submit All

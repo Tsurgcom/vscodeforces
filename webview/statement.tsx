@@ -1,11 +1,11 @@
-import { type ComponentChildren, render } from 'preact';
+import { render } from 'preact';
 import { markOutput } from '../src/checker';
 import type { PageLoad, StatementMessage, StatementState } from '../src/messages';
 import { type RunState, type TestResult, problemHeading, testNames } from '../src/model';
 import { type Article, type Sample, buildArticle, copyButton, element, limitElement } from './article';
 import { Notes } from './notes';
 import { hide } from './popover';
-import { Button, Icon, IconButton, OUTCOMES, PageLink, Rating, Star, inSeconds, isFailure, vscode } from './shared';
+import { Button, Fact, Icon, IconButton, OUTCOMES, PageLink, Rating, Star, Title, inSeconds, isFailure, vscode } from './shared';
 import './statement.css';
 
 const send = (message: StatementMessage) => vscode.postMessage(message);
@@ -48,47 +48,37 @@ function Heading({ state, limits, files }: { state: StatementState; limits: Arti
   const { problem, status, saved } = state;
   return (
     <>
-      <div class="title">
-        <h1>{problemHeading(problem)}</h1>
-        <span class="title-tools">
-          <Star saved={saved} onClick={() => send({ type: 'save' })} />
-          <PageLink onClick={() => command('openPage')} />
-        </span>
-      </div>
+      <Title text={problemHeading(problem)}>
+        <Star saved={saved} onClick={() => send({ type: 'save' })} />
+        <PageLink onClick={() => command('openPage')} />
+      </Title>
       <p class="facts">
         <button class="link" title="Show all problems of this contest" onClick={() => send({ type: 'contest' })}>
           {problem.contestName ?? `Contest ${problem.contestId}`}
         </button>
-        {status === 'solved' && ' · Solved'}
       </p>
-      <dl class="limits">
+      <dl class="details">
+        {status === 'solved' && <Fact name="Status">Solved</Fact>}
         {problem.rating && (
-          <Row name="Rating">
+          <Fact name="Rating">
             <Rating value={problem.rating} />
-          </Row>
+          </Fact>
         )}
-        {problem.timeLimitMs && <Row name="Time limit">{inSeconds(problem.timeLimitMs)}</Row>}
-        {problem.memoryLimitMb && <Row name="Memory limit">{problem.memoryLimitMb} MB</Row>}
-        {files.input && <Row name="Input file">{files.input}</Row>}
-        {files.output && <Row name="Output file">{files.output}</Row>}
+        {problem.timeLimitMs && <Fact name="Time limit">{inSeconds(problem.timeLimitMs)}</Fact>}
+        {problem.memoryLimitMb && <Fact name="Memory limit">{problem.memoryLimitMb} MB</Fact>}
+        {files.input && <Fact name="Input file">{files.input}</Fact>}
+        {files.output && <Fact name="Output file">{files.output}</Fact>}
         {limits.length > 0 && (
-          <Row name="Input limits">
+          <Fact name="Input limits">
             {limits.map(limit => (
               <span key={limit.tex} class="limit" ref={node => node?.replaceChildren(limitElement(limit))} />
             ))}
-          </Row>
+          </Fact>
         )}
       </dl>
     </>
   );
 }
-
-const Row = ({ name, children }: { name: string; children: ComponentChildren }) => (
-  <>
-    <dt>{name}</dt>
-    <dd>{children}</dd>
-  </>
-);
 
 const Topics = ({ tags, chosen }: { tags: string[]; chosen: string[] }) => (
   <details class="topics">

@@ -137,7 +137,7 @@ const Submission = ({ submission }: { submission: SubmissionState }) => (
     <Icon name={SUBMISSION_ICONS[submission.phase]} spin={submission.phase === 'judging'} />
     <p>
       {submission.text}
-      {submission.detail && <span class="detail"> · {submission.detail}</span>}
+      {submission.detail && (submission.phase === 'accepted' ? <span class="detail">{submission.detail}</span> : ` ${submission.detail}`)}
       {submission.note && <span class="note">{submission.note}</span>}
     </p>
   </div>

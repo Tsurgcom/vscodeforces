@@ -741,7 +741,7 @@
           "codeforces.openContestWithSolution": {
             "type": "boolean",
             "default": true,
-            "markdownDescription": "Open the contest behind the question when you open a solution.",
+            "markdownDescription": "Open the contest behind the question.",
             "order": 4
           },
           "codeforces.contestWithoutProblems": {

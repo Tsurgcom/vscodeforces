@@ -1,5 +1,5 @@
 import * as vscode from 'vscode';
-import { CONTEST_EDITOR, allGroups, allTabs, isContest, isPage, titlesOutside, until } from './editors';
+import { CONTEST_EDITOR, allGroups, allTabs, closePages, isContest, sleepingTabs, titlesOutside, until } from './editors';
 import type { ContestMessage, ContestState } from './messages';
 import { settings } from './settings';
 import { isSingle } from './statement';
@@ -42,15 +42,8 @@ export class ContestPages {
     return contestTitle(settings().get('contestTitle', CONTEST_TITLE), contestId, this.host.state(contestId).name);
   }
 
-  /** The tabs that no page here belongs to yet. */
   private sleeping() {
-    if (!this.asleep.size) return [];
-    const tabs = allTabs().filter(tab => isContest(tab) && isPage(tab));
-    for (const panel of this.pages.keys()) {
-      const index = tabs.findIndex(({ label }) => label === panel.title);
-      if (index >= 0) tabs.splice(index, 1);
-    }
-    return tabs;
+    return this.asleep.size ? sleepingTabs(isContest, this.pages.keys()) : [];
   }
 
   private remember() {
@@ -61,38 +54,32 @@ export class ContestPages {
     return [...this.pages].find(([, page]) => isSingle() || page.contestId === contestId);
   }
 
-  private retarget([panel, page]: [vscode.WebviewPanel, Page], contestId: number) {
-    if (page.contestId === contestId) return;
-    page.contestId = contestId;
-    this.remember();
-    this.update();
-    if (panel.visible) this.host.load(contestId);
-  }
-
   /** Changes to another contest along with the question, if there is one tab for all. */
   follow(contestId: number) {
-    const open = isSingle() && this.find(contestId);
-    if (open) this.retarget(open, contestId);
+    for (const [panel, page] of isSingle() ? this.pages : []) {
+      if (page.contestId === contestId) continue;
+      page.contestId = contestId;
+      this.remember();
+      this.update();
+      if (panel.visible) this.host.load(contestId);
+    }
   }
 
-  /** Opens a contest that belongs to a question, unless the user closed it. Returns whether it covers the question now. */
-  accompany(contestId: number, viewColumn: vscode.ViewColumn): boolean {
-    const old = this.sleeping();
-    if (this.asleep.has(contestId)) {
-      if (old.length) return false;
+  /** Whether a contest is not open, but not because the user closed it. */
+  isMissing(contestId: number) {
+    const { isAsleep } = this;
+    if (this.asleep.has(contestId) && !isAsleep) {
       // It was closed without ever being looked at.
       this.asleep.delete(contestId);
       this.dismissed.add(contestId);
     }
-    if (this.dismissed.has(contestId)) return false;
-    const open = this.find(contestId);
-    if (open) {
-      this.retarget(open, contestId);
-      return false;
-    }
-    this.create(contestId, viewColumn);
-    if (isSingle()) this.drop(old);
-    return true;
+    const isOpen = this.find(contestId) || (isAsleep && (isSingle() || this.asleep.has(contestId)));
+    return !isOpen && !this.dismissed.has(contestId);
+  }
+
+  /** Opens a contest that belongs to a new question. */
+  accompany(contestId: number, viewColumn: vscode.ViewColumn) {
+    if (this.isMissing(contestId)) this.create(contestId, viewColumn);
   }
 
   get isOpen() {
@@ -103,23 +90,18 @@ export class ContestPages {
     return this.sleeping().length > 0;
   }
 
-  /** Whether the tab still shows another contest from before a restart. */
+  /** Whether the tab still has the title of another contest from before a restart. */
   isStale(contestId: number) {
-    return isSingle() && !this.asleep.has(contestId) && this.sleeping().length > 0;
+    return isSingle() && this.sleeping().some(({ label }) => label !== this.titleOf(contestId));
   }
 
   /** Puts pages in the place of those from before a restart. */
-  wake(contests = [...this.asleep]): boolean {
+  wake(contests = [...this.asleep]) {
     const old = this.sleeping();
     if (old.length) for (const contestId of contests) this.create(contestId, old[0].group.viewColumn);
-    this.drop(old);
-    return old.length > 0;
-  }
-
-  private drop(tabs: vscode.Tab[]) {
     this.asleep.clear();
     this.remember();
-    if (tabs.length) void vscode.window.tabGroups.close(tabs, true);
+    void closePages([], old);
   }
 
   /** Brings the page of a contest to the front, or opens one where `place` says. */
@@ -130,10 +112,8 @@ export class ContestPages {
       await place(column => this.create(contestId, column));
       await until(() => this.find(contestId)?.[0].visible ?? true);
     }
-    const open = this.find(contestId);
-    if (!open) return;
-    this.retarget(open, contestId);
-    open[0].reveal();
+    this.follow(contestId);
+    this.find(contestId)?.[0].reveal();
   }
 
   private create(contestId: number, viewColumn: vscode.ViewColumn) {
@@ -186,19 +166,16 @@ export class ContestPages {
 
   /** Closes all contests. */
   async close() {
-    const old = this.sleeping();
-    const count = allTabs().length - this.pages.size;
-    this.dispose([...this.pages.keys()]);
-    await until(() => allTabs().length <= count);
+    await this.dispose([...this.pages.keys()], this.sleeping());
     this.asleep.clear();
     this.remember();
-    if (old.length) await vscode.window.tabGroups.close(old, true);
   }
 
-  private dispose(panels: vscode.WebviewPanel[]) {
+  private async dispose(panels: vscode.WebviewPanel[], asleep: vscode.Tab[] = []) {
     this.closing = true;
-    for (const panel of panels) panel.dispose();
+    const closed = closePages(panels, asleep);
     this.closing = false;
+    await closed;
   }
 
   /** Takes the pins off. Only the active tab can lose its pin, so new tabs take over instead. */
@@ -219,7 +196,7 @@ export class ContestPages {
   private renew(titles: string[], viewColumn: vscode.ViewColumn): boolean {
     const old = [...this.pages].filter(([panel]) => titles.includes(panel.title));
     for (const [, { contestId }] of old) this.create(contestId, viewColumn);
-    this.dispose(old.map(([panel]) => panel));
+    void this.dispose(old.map(([panel]) => panel));
     return old.length > 0;
   }
 }

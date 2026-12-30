@@ -23,7 +23,7 @@ export interface Group {
   solutions: string[];
   /** How many tabs there are in all. */
   tabs: number;
-  /** Not known while there are floating windows. */
+  /** Not known in floating windows. */
   place?: Place;
 }
 
@@ -66,7 +66,8 @@ export function sideOf(place: Place | undefined, other: Place | undefined): Side
 }
 
 /** A group that is there for questions. A contest that is open on its own keeps their place. */
-const isAside = ({ questions, contests, tabs }: Group) => questions.length > 0 || (contests > 0 && contests === tabs);
+const isAside = (group: Group) => group.questions.length > 0 || isContestAlone(group);
+const isContestAlone = ({ contests, tabs }: Group) => contests > 0 && contests === tabs;
 
 /** The first group that passes the first test that any group passes. Columns count from 1. */
 function pick(groups: Group[], ...tests: ((group: Group) => boolean)[]): number | undefined {
@@ -98,6 +99,8 @@ export function questionColumn(groups: Group[]): number | undefined {
 /** Which way a group has to go next to get to a side of another one, and right beside it if it is new. */
 export function nextMove(all: Place[], moving: number, other: number, side: Side, isNew = false): Side | undefined {
   const [from, to] = [all[moving - 1], all[other - 1]];
+  // They are in different windows.
+  if (!from || !to) return undefined;
   const now = sideOf(from, to);
   if (now !== side) return side;
   const between = (place: Place) => sideOf(place, from) === opposite(side) && sideOf(place, to) === side;
@@ -139,4 +142,10 @@ export function dragged(before: Group[], after: Group[]): { side?: Side; halfway
   const [old, now] = [sides(before), sides(after)];
   const moved = [...now].find(([title, side]) => side && old.get(title) === opposite(side));
   return { side: moved?.[1], halfway: !moved && [...now].some(([title, side]) => !side && old.get(title)) };
+}
+
+/** Whether the user moved a question and left the contest that was behind it on its own. */
+export function isParted(before: Group[], after: Group[]): boolean {
+  const isTogether = ({ questions, contests }: Group) => questions.length > 0 && contests > 0;
+  return before.some(isTogether) && !after.some(isTogether) && after.some(isContestAlone) && after.some(({ active, questions }) => active && questions.length > 0);
 }

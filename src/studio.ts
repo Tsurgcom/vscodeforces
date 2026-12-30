@@ -137,6 +137,8 @@ export class Studio implements vscode.Disposable {
   private readonly starter: RoundStarter;
   private readonly clock = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 50);
   private readonly editors: Editors;
+  /** Settings about the tabs that have changed and are not applied yet. */
+  private readonly layoutChanges = new Set<string>();
   private readonly statement: Statements;
   private readonly tracker: SubmissionTracker;
   private readonly pages: Pages;
@@ -223,6 +225,13 @@ export class Studio implements vscode.Disposable {
       isSolution: file => this.isSolution(file),
       onEditor: () => this.onEditor(vscode.window.activeTextEditor),
       onDragged: side => void this.guard(() => changeSetting('questionSide', side)),
+      onParted: () =>
+        void this.guard(() =>
+          this.editors.arrange(async () => {
+            const column = await this.editors.questions();
+            if (column) await this.gather(column);
+          }),
+        ),
       onProblemsClosed: () => this.onProblemsClosed(),
     });
     this.statement = new Statements(
@@ -329,7 +338,7 @@ export class Studio implements vscode.Disposable {
       vscode.workspace.onDidChangeConfiguration(event => {
         const changed = (name: string) => event.affectsConfiguration(`codeforces.${name}`);
         if (changed('folder')) void this.guard(() => this.openStore());
-        void this.guard(() => this.onLayoutChange(changed));
+        this.onLayoutChange(changed);
         if (changed('textSize')) this.statement.update();
         if (changed('timeLimitFactor')) void this.guard(() => this.syncHelpers());
         if (changed('reviewAfterDays')) {
@@ -546,7 +555,7 @@ export class Studio implements vscode.Disposable {
       void this.guard(() => this.complete(problem));
     }
     // Only when it is opened. A question that was closed since then stays closed.
-    if (isSolution && this.editors.isNew(fsPath) && settings().get('openQuestionWithSolution', true)) void this.guard(() => this.showQuestion(problem));
+    if (isSolution && this.editors.isNew(fsPath) && settings().get('openQuestionWithSolution', true)) void this.guard(() => this.showQuestion(problem, true));
   }
 
   private isSolution(file: string) {
@@ -566,50 +575,62 @@ export class Studio implements vscode.Disposable {
     return this.editors.reveal(file => this.isSolution(file) && this.store!.findByFile(file)!.id === id);
   }
 
-  /** Shows the question of the active problem, and the contest behind it if there is a solution to go with them. */
-  private showQuestion({ id }: Problem) {
+  /** Shows the question of the active problem, with the contest behind it. */
+  private showQuestion({ id }: Problem, hasSolution = false) {
     return this.editors.arrange(async () => {
-      // Someone going through files quickly is somewhere else by now.
-      if (this.active?.id !== id) return;
-      const { source, contestId } = this.active;
-      const withContest = source !== undefined && settings().get('openContestWithSolution', true);
+      // Someone going through files quickly is somewhere else by now, or has closed them all.
+      if (this.active?.id !== id || (hasSolution && !this.editors.hasSolutions())) return;
+      const { contestId, source } = this.active;
+      const withContest = settings().get('openContestWithSolution', true);
+      // The user closed it along with everything that is not pinned. It can't get behind the open question, so there is a new one.
+      if (withContest && source && isSingle() && this.statement.isOpen && this.contestPages.isMissing(contestId)) await this.statement.close();
       await this.statement.show(this.active, false, column => withContest && this.contestPages.accompany(contestId, column));
     });
   }
 
-  /** Applies a setting about the tabs to those that are open. */
-  private async onLayoutChange(affects: (name: string) => boolean) {
-    if (affects('questionTitle') || affects('contestTitle')) {
-      this.statement.update();
-      this.contestPages.update();
-      if (this.contestPages.isAsleep) await this.wakeContests();
-    }
-    if (affects('questionSide')) {
+  /** Applies settings about the tabs to those that are open. */
+  private onLayoutChange(affects: (name: string) => boolean) {
+    if (affects('questionTitle')) this.statement.update();
+    if (affects('contestTitle')) this.contestPages.update();
+    for (const name of ['contestTitle', 'questionSide', 'questionTabs', 'pinQuestion']) if (affects(name)) this.layoutChanges.add(name);
+    if (this.layoutChanges.size) this.editors.whenInFront(() => void this.guard(() => this.applyLayout()));
+  }
+
+  private async applyLayout() {
+    const changes = new Set(this.layoutChanges);
+    this.layoutChanges.clear();
+    if (changes.has('contestTitle') && this.contestPages.isAsleep) await this.wakeContests();
+    if (changes.has('questionSide')) {
       await this.editors.arrange(async () => {
         const column = await this.editors.changeSide();
-        if (!column) return;
-        const moved = [await this.statement.gather(column), this.contestPages.gather(column)];
-        if (moved.includes(true) && this.active) this.statement.uncover(this.active);
-        await this.statement.repin();
+        if (column) await this.gather(column, await this.statement.gather(column));
       });
     }
-    if (affects('questionTabs') || (affects('pinQuestion') && isSingle())) {
-      await this.editors.arrange(async () => {
-        if (!this.statement.isOpen) return;
-        const withContest = this.contestPages.isOpen;
-        await this.statement.close();
-        await this.contestPages.close();
-        if (this.active) await this.statement.show(this.active, false, column => withContest && this.contestPages.accompany(this.active!.contestId, column));
-      });
-    }
+    if (changes.has('questionTabs') || (changes.has('pinQuestion') && isSingle())) await this.editors.arrange(() => this.renewTabs());
+  }
+
+  /** Opens the question and the contest anew. For use inside `arrange`. */
+  private async renewTabs() {
+    if (!this.statement.isOpen) return;
+    const withContest = this.contestPages.isOpen;
+    await this.statement.close();
+    await this.contestPages.close();
+    if (this.active) await this.statement.show(this.active, false, column => withContest && this.contestPages.accompany(this.active!.contestId, column));
   }
 
   /** Contest tabs from before a restart can't be changed until someone looks at them, so others take their place. */
   private wakeContests(contests?: number[]) {
     return this.editors.arrange(async () => {
-      if (this.active && this.statement.isOpen) await this.statement.show(this.active, false, () => this.contestPages.wake(contests));
-      else this.contestPages.wake(contests);
+      if (isSingle() && this.active && this.statement.isOpen) return this.renewTabs();
+      this.contestPages.wake(contests);
+      if (this.active) this.statement.uncover(this.active);
     });
+  }
+
+  /** Brings the contests to the questions. For use inside `arrange`. */
+  private async gather(column: number, areCovered = false) {
+    if ((this.contestPages.gather(column) || areCovered) && this.active) this.statement.uncover(this.active);
+    await this.statement.repin();
   }
 
   /** The last question or solution was closed. */
@@ -911,6 +932,8 @@ export class Studio implements vscode.Disposable {
   private async restoreContest(panel: vscode.WebviewPanel, id = this.active?.contestId) {
     if (!id) return panel.dispose();
     this.contestPages.restore(id, panel);
+    // The only tab there is goes with the active problem, even if nobody looked at it for a while.
+    if (this.switched && this.active) this.contestPages.follow(this.active.contestId);
   }
 
   /** Gets the list of problems, unless it is here and final. */
@@ -1098,14 +1121,16 @@ export class Studio implements vscode.Disposable {
     this.problemsView.update();
     const document = await vscode.workspace.openTextDocument(store.sourcePath(problem)!);
     if (!current()) return;
-    const editor = await this.editors.showCode(document, { preview: false });
+    await this.showAt(document, cursor);
     setContext('solutionActive', true);
     // Another problem was opened while this file was on its way.
-    if (!current()) return this.activate(this.wanted ? this.find(this.wanted) : undefined);
-    if (cursor !== undefined && cursor >= 0) {
-      const position = document.positionAt(cursor);
-      editor.selection = new vscode.Selection(position, position);
-    }
+    if (!current()) this.activate(this.wanted ? this.find(this.wanted) : undefined);
+  }
+
+  /** Opens a document with the cursor in place from the start, because the user may type at once. */
+  private showAt(document: vscode.TextDocument, cursor = -1) {
+    const start = document.positionAt(cursor);
+    return this.editors.showCode(document, { preview: false, selection: cursor < 0 ? undefined : new vscode.Range(start, start) });
   }
 
   private async template(key: string, language: Language): Promise<string> {
@@ -1156,9 +1181,12 @@ export class Studio implements vscode.Disposable {
   }
 
   private async showStatement() {
-    if (!this.active) return;
-    await this.showQuestion(this.active);
-    if (await this.isIncomplete(this.active)) await this.load(this.active);
+    const { active } = this;
+    if (!active) return;
+    await this.showQuestion(active);
+    // Also from behind a maximised group.
+    this.statement.uncover(active);
+    if (await this.isIncomplete(active)) await this.load(active);
   }
 
   private async showPage(url: string) {
@@ -1453,10 +1481,7 @@ export class Studio implements vscode.Disposable {
       await this.syncHelpers();
     }
     const document = await vscode.workspace.openTextDocument(path);
-    const editor = await this.editors.showCode(document, { preview: false });
-    if (cursor < 0) return;
-    const position = document.positionAt(cursor);
-    editor.selection = new vscode.Selection(position, position);
+    await this.showAt(document, cursor);
   }
 
   /** Runs random tests until the solution fails one, which then joins the tests of the problem. */

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { type Group, codeColumn, columnAfter, dragged, nextMove, places, questionColumn, sideOf } from '../src/layout';
+import { type Group, codeColumn, columnAfter, dragged, isParted, nextMove, places, questionColumn, sideOf } from '../src/layout';
 import type { Problem } from '../src/model';
 import { contestTitle, questionTitle } from '../src/titles';
 
@@ -65,11 +65,24 @@ test('groups move one at a time until they are in place', () => {
   assert.equal(nextMove(row(3), 3, 1, 'right'), undefined);
   // Above each other is on neither side.
   assert.equal(nextMove(places({ orientation: 1, groups: [{}, {}] }), 2, 1, 'right'), 'right');
+  // Groups in different windows have no sides, and would move forever.
+  assert.equal(nextMove(row(2), 3, 1, 'right'), undefined);
+  assert.equal(nextMove([], 1, 2, 'left'), undefined);
 });
 
 test('columns shift when a group moves past them', () => {
   assert.deepEqual([1, 2, 3, 4].map(column => columnAfter(column, 3, 1)), [2, 3, 1, 4]);
   assert.deepEqual([1, 2, 3, 4].map(column => columnAfter(column, 1, 3)), [3, 1, 2, 4]);
+});
+
+test('a contest only follows a question that was dragged away from it', () => {
+  assert.ok(isParted(groups('?A !', 'A.py*'), groups('!', 'A.py', '?A*')));
+  // The user moved the contest, or closed the question.
+  assert.ok(!isParted(groups('?A !', 'A.py*'), groups('?A', 'A.py', '!*')));
+  assert.ok(!isParted(groups('?A !', 'A.py*'), groups('!', 'A.py*')));
+  // They were apart before, or some question is still there.
+  assert.ok(!isParted(groups('?A', '!*', 'A.py'), groups('?A*', '!', 'A.py')));
+  assert.ok(!isParted(groups('?A ?B !*', 'A.py'), groups('?A !', 'A.py', '?B*')));
 });
 
 test('dragging a question to the other side counts', () => {

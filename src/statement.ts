@@ -1,5 +1,5 @@
 import * as vscode from 'vscode';
-import { type Editors, STATEMENT_PANEL, allTabs, isPage, isQuestion, titlesOutside, until } from './editors';
+import { type Editors, STATEMENT_PANEL, closePages, isQuestion, sleepingTabs, titlesOutside } from './editors';
 import type { StatementContext, StatementMessage, StatementState } from './messages';
 import type { Problem } from './model';
 import { settings } from './settings';
@@ -95,8 +95,8 @@ export class Statements {
   private readonly files = new Set<StatementView>();
   /** Files that were opened as one of the tabs, by problem. */
   private readonly loose = new Map<string, QuestionFile>();
-  /** Tabs from before a restart that VS Code has not handed over yet, because nobody has looked at them. */
-  private asleep = allTabs().filter(tab => isQuestion(tab) && isPage(tab)).length;
+  /** How many tabs were there before a restart that nobody has looked at since. */
+  private asleep = sleepingTabs(isQuestion, []).length;
 
   constructor(
     private readonly host: Host,
@@ -123,24 +123,22 @@ export class Statements {
     return isSingle() && !this.tabs.size && this.sleeping().some(({ isActive, label }) => !isActive && label !== titleOf(problem));
   }
 
-  private sleeping() {
-    const tabs = this.asleep ? allTabs().filter(tab => isQuestion(tab) && isPage(tab)) : [];
-    for (const { panel } of this.tabs) {
-      const index = tabs.findIndex(({ label }) => label === panel.title);
-      if (index >= 0) tabs.splice(index, 1);
-    }
-    return tabs;
+  private get panels() {
+    return [...this.tabs].map(({ panel }) => panel);
   }
 
-  /** Brings up a question, or opens it on its side of the code. `beforehand` may put something behind it. For use inside `arrange`. */
-  async show(problem: Problem, focus = false, beforehand = (_column: vscode.ViewColumn) => false) {
+  private sleeping() {
+    return this.asleep ? sleepingTabs(isQuestion, this.panels) : [];
+  }
+
+  /**
+   * Brings up a question, or opens it on its side of the code. `beforehand` may put something behind a new one, but
+   * not behind an open one: VS Code gives a question the keyboard when it gets covered. For use inside `arrange`.
+   */
+  async show(problem: Problem, focus = false, beforehand = (_column: vscode.ViewColumn) => {}) {
     await this.editors.separate();
     const open = this.find(problem);
     if (open) {
-      if (beforehand((await this.editors.questions()) ?? vscode.ViewColumn.Active)) {
-        this.uncover(problem);
-        if (!focus) await this.editors.refocus(() => open.panel.visible);
-      }
       open.reveal(focus);
       return open.load(problem);
     }
@@ -217,11 +215,7 @@ export class Statements {
 
   /** Closes all questions, but not those that belong to a file. */
   async close() {
-    const old = this.sleeping();
-    const count = allTabs().length - this.tabs.size;
-    this.dispose();
-    await until(() => allTabs().length <= count);
-    if (old.length) await vscode.window.tabGroups.close(old, true);
+    await closePages(this.panels, this.sleeping());
     this.asleep = 0;
   }
 

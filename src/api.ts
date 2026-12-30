@@ -137,13 +137,18 @@ const VERDICTS: Record<string, string> = {
 
 /** Turns a submission into words. `final` is false while Codeforces is still judging. */
 export function describeVerdict(submission: ApiSubmission): { final: boolean; accepted: boolean; text: string } {
-  const { verdict, passedTestCount, testset } = submission;
+  const { verdict, testset } = submission;
   if (!verdict || verdict === 'SUBMITTED') return { final: false, accepted: false, text: 'In queue' };
-  if (verdict === 'TESTING') return { final: false, accepted: false, text: `Running on test ${passedTestCount + 1}` };
+  if (verdict === 'TESTING') return { final: false, accepted: false, text: `Running on test ${submission.passedTestCount + 1}` };
   if (verdict === 'OK') return { final: true, accepted: true, text: testset === 'PRETESTS' ? 'Pretests passed' : 'Accepted' };
   const text = VERDICTS[verdict] ?? verdict.toLowerCase().replaceAll('_', ' ').replace(/^./, c => c.toUpperCase());
-  const failsOnTest = /ANSWER|LIMIT|RUNTIME|PRESENTATION/.test(verdict);
-  return { final: true, accepted: false, text: failsOnTest ? `${text} on test ${passedTestCount + 1}` : text };
+  const test = failedTest(submission);
+  return { final: true, accepted: false, text: test ? `${text} on test ${test}` : text };
+}
+
+/** The number of the test a submission failed, for verdicts that come from a test. */
+export function failedTest({ verdict, passedTestCount }: ApiSubmission): number | undefined {
+  return /ANSWER|LIMIT|RUNTIME|PRESENTATION/.test(verdict ?? '') ? passedTestCount + 1 : undefined;
 }
 
 const MINUTE = 60_000;

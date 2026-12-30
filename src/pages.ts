@@ -1,6 +1,8 @@
 import { readFile } from 'node:fs/promises';
 import * as vscode from 'vscode';
 import { type Account, arrive, HOME, PageError, type PageForm, type PageState, send, SETTLE_MS, signInUrl } from './session';
+import { readFailedTest } from './failed';
+import type { JudgedTest } from './protocol';
 import { type Tab, TabClosed, TabError, Tabs } from './tab';
 
 export { NeedsPerson, PageError, type PageForm, type PageState } from './session';
@@ -16,6 +18,7 @@ const LOAD_MS = 30_000;
 /** Checks usually pass by themselves. After this long, one may need a click. */
 const CHECK_MS = 6_000;
 const PERSON_MS = 10 * 60_000;
+const RETRY_MS = 5_000;
 
 const pause = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 
@@ -105,6 +108,18 @@ export class Pages implements vscode.Disposable {
     }
   }
 
+  /** The test a submission failed, from its page. Never comes to the front, and gives up instead. */
+  async failedTest(url: string, submissionId: number, number: number, account: Account): Promise<JudgedTest | undefined> {
+    const open = () => this.open(url, true, true, true);
+    // A tab that has only just opened, for another page, can be in the way.
+    const page = await open().catch(() => pause(RETRY_MS).then(open));
+    try {
+      return await readFailedTest(page, url, submissionId, number, account);
+    } finally {
+      await page.close();
+    }
+  }
+
   /**
    * Opens the submit page, waits for the user to sign in if needed, and fills in
    * the form. `beforeFilling` runs while nothing can have been submitted yet.
@@ -163,10 +178,10 @@ export class Pages implements vscode.Disposable {
     throw new PageError('Stopped waiting for the submit form.');
   }
 
-  private async open(url: string, background: boolean, account = !background): Promise<Page> {
+  private async open(url: string, background: boolean, account = !background, quiet = false): Promise<Page> {
     this.script ??= readFile(this.scriptPath, 'utf8');
     const script = await this.script;
-    return new Page(await friendly(this.tabs.open(url, background, account)), script);
+    return new Page(await friendly(this.tabs.open(url, background, account, quiet)), script);
   }
 }
 

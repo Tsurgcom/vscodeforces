@@ -135,6 +135,11 @@ export class ContestTree implements vscode.TreeDataProvider<Node> {
   }
 }
 
+/** Whether a round has ended. Rounds that are not in the list, such as those in the gym, never count as over. */
+export function isOver(contest: ApiContest | undefined, now = Date.now()): boolean {
+  return contest !== undefined && (contest.phase === 'FINISHED' || ((contest.startTimeSeconds ?? Infinity) + contest.durationSeconds) * 1000 <= now);
+}
+
 export const contestIdOf = (node: unknown): number | undefined => (node as { contest?: ApiContest })?.contest?.id;
 
 function describeTime(contest: ApiContest): string {

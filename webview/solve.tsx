@@ -154,6 +154,7 @@ const Submission = ({ submission }: { submission: SubmissionState }) => (
     <p>
       {submission.text}
       {submission.detail && <span class="detail"> · {submission.detail}</span>}
+      {submission.note && <span class="note">{submission.note}</span>}
     </p>
   </div>
 );
@@ -197,7 +198,7 @@ function Tests({ state, tests }: { state: SolveState; tests: TestCase[] }) {
   const names = new Map<string, string>();
   let samples = 0;
   let own = 0;
-  for (const test of tests) names.set(test.id, test.sample ? `Sample ${++samples}` : `My test ${++own}`);
+  for (const test of tests) names.set(test.id, test.sample ? `Sample ${++samples}` : test.judgeTest ? `Codeforces test ${test.judgeTest}` : `My test ${++own}`);
 
   return (
     <section>

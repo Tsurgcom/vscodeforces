@@ -76,14 +76,17 @@ export class Tabs implements vscode.Disposable {
     for (const disposable of this.disposables) disposable.dispose();
   }
 
-  /** Opens an address. `account` says that it matters who is signed in. One at a time, because a new tab is told apart by being blank. */
-  open(url: string, background: boolean, account = !background): Promise<Tab> {
-    const opening = this.queue.then(() => this.openNow(url, background, account));
+  /**
+   * Opens an address. `account` says that it matters who is signed in, which now and then
+   * takes a tab in front; `quiet` would rather fail. One at a time, because a new tab is told apart by being blank.
+   */
+  open(url: string, background: boolean, account = !background, quiet = false): Promise<Tab> {
+    const opening = this.queue.then(() => this.openNow(url, background, account, quiet));
     this.queue = opening.catch(() => {});
     return opening;
   }
 
-  private async openNow(url: string, background: boolean, account: boolean): Promise<Tab> {
+  private async openNow(url: string, background: boolean, account: boolean, quiet: boolean): Promise<Tab> {
     if (!vscode.extensions.getExtension(DEBUGGER)) {
       throw new TabError('Turn on the built-in extension “JavaScript Debugger” to load Codeforces pages.');
     }
@@ -119,6 +122,7 @@ export class Tabs implements vscode.Disposable {
         } else {
           // Tabs that show a file forget who is signed in, so this one has to be a new one.
           // The debugger can only open those in front.
+          if (quiet) throw new TabError('Another blank browser tab is open.');
           target = { request: 'launch', url: 'about:blank' };
         }
       }

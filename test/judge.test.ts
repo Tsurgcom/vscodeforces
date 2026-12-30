@@ -6,9 +6,10 @@ import { after, before, test } from 'node:test';
 import { helperTemplate } from '../src/helper-templates';
 import { HelperError, findHelpers, helperPath, parseHelper } from '../src/helpers';
 import { type Program, check, interact } from '../src/judging';
-import { builtinLanguages, isInstalled, toolOf } from '../src/languages';
+import { builtinLanguages, fillTemplate, isInstalled, toolOf } from '../src/languages';
 import type { TestCase } from '../src/model';
 import { build, execute, runTest } from '../src/runner';
+import { type Shape, misfit } from '../src/shape';
 import { Store } from '../src/store';
 import { type StressOptions, stress } from '../src/stress';
 
@@ -267,16 +268,36 @@ test('a stress test runs until it is stopped', async () => {
 
 // Templates
 
+/** With all there is: limits by later numbers, numbers below zero, a repeated line, and words. */
+const FULL: Shape = {
+  steps: [
+    { kind: 'line', variables: [{ name: 't', low: 1, high: 100 }] },
+    {
+      kind: 'repeat',
+      count: 't',
+      tests: true,
+      steps: [
+        { kind: 'line', variables: [{ name: 'k', low: 2, high: 'n' }, { name: 'n', low: 2, high: 100000 }, { name: 'q', low: 1, high: 3 }] },
+        { kind: 'array', name: 'a', count: 'n', low: -1000000000, high: 1000000000 },
+        { kind: 'text', name: 's', low: 1, high: 'n', letters: 'a-z' },
+        { kind: 'text', name: 'u', low: 1, high: 100, letters: '01' },
+        { kind: 'text', name: 'v', low: 3, high: 100, letters: 'A-Z' },
+        { kind: 'repeat', count: 'q', tests: false, steps: [{ kind: 'line', variables: [{ name: 'l', low: 1, high: 'r' }, { name: 'r', low: 1, high: 'n' }] }] },
+      ],
+    },
+  ],
+  rules: ['It is guaranteed that \\u is not C:\\'],
+};
 const GUESS: Pick<TestCase, 'input' | 'expected'> = sample('42 1\n');
 for (const [key, language] of Object.entries(builtinLanguages)) {
   test(`the ${language.name} templates work`, async context => {
     if (!(await isInstalled(toolOf(language)!))) return context.skip(`${toolOf(language)} is not installed`);
-    const make = async (role: 'gen' | 'checker' | 'judge') => {
-      const file = join(folder, helperPath(`${key}.x`, role, language.extension));
-      await writeFile(file, helperTemplate(role, language.extension));
+    const make = async (role: 'gen' | 'checker' | 'judge', shape?: Shape) => {
+      const file = join(folder, helperPath(`${key}${shape ? '-full' : ''}.x`, role, language.extension));
+      await writeFile(file, fillTemplate(helperTemplate(role, language.extension, { shape })).text);
       return { file, command: (await build(language, file, join(folder, 'build'))).command };
     };
-    const [gen, checker, judge] = await Promise.all([make('gen'), make('checker'), make('judge')]);
+    const [gen, full, checker, judge] = await Promise.all([make('gen'), make('gen', FULL), make('checker'), make('judge')]);
     const generate = async (seed: number) => (await execute([...gen.command, String(seed)], { cwd: folder, timeoutMs: 10_000 })).stdout;
     const tests = await Promise.all([1, 2, 3, 4, 5, 6, 6].map(generate));
     for (const [i, text] of tests.entries()) {
@@ -285,6 +306,19 @@ for (const [key, language] of Object.entries(builtinLanguages)) {
     }
     assert.equal(tests[5], tests[6], 'the same seed, the same test');
     assert.ok(new Set(tests).size > 3);
+    const fitted = await Promise.all([1, 2, 3, 9, 30, 30].map(async seed => (await execute([...full.command, String(seed)], { cwd: folder, timeoutMs: 10_000 })).stdout));
+    for (const text of fitted) assert.equal(misfit(FULL.steps, text, true), undefined, text);
+    assert.equal(fitted[4], fitted[5]);
+    assert.notEqual(fitted[3], fitted[4]);
+
+    // Someone may start them by hand.
+    const alone = async ({ command }: Program) => execute(command, { cwd: folder, timeoutMs: 10_000 });
+    for (const generator of [gen, full]) assert.deepEqual([(await alone(generator)).code, (await alone(generator)).stderr], [0, '']);
+    for (const helper of [checker, judge]) {
+      const { code, stderr } = await alone(helper);
+      assert.equal(code, 1);
+      assert.match(stderr, /^Your tests start this with [^\n]+\.\r?\n$/);
+    }
 
     assert.equal((await check(checker, sample('', '1 2\n3'), '1 2 3\n', folder)).outcome, 'passed');
     for (const output of ['1 2', '1 2 4', '1 2 3 4', '']) assert.equal((await check(checker, sample('', '1 2\n3'), output, folder)).outcome, 'wrong', output);

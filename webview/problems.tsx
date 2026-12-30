@@ -62,7 +62,7 @@ type Row = SectionRow | ProblemRow;
 
 const keyOf = (row: Row) => ('section' in row ? row.section : `${row.within ?? ''}/${row.id}`);
 
-const firstLine = (notes?: string) => notes?.trim().split('\n')[0];
+const firstLine = (notes?: string) => notes?.trim().split('\n')[0].slice(0, 200);
 const fromCatalog = ([id, name, rating, , solvedCount]: CatalogRow, state: ProblemsState): ProblemRow => ({
   id,
   name,
@@ -211,7 +211,18 @@ function App({ catalog, state }: { catalog: CatalogData; state: ProblemsState })
           </span>
           <div>
             {rows.length > 1 && <button class="link" onClick={openRandom}>Open random</button>}
-            {filtered && <button class="link" onClick={() => change({ ...DEFAULTS, text })}>Clear filters</button>}
+            {filtered && (
+              <button
+                class="link"
+                onClick={() => {
+                  change({ ...DEFAULTS, text });
+                  // The button is gone now, and would take the keyboard with it.
+                  box.current?.focus();
+                }}
+              >
+                Clear filters
+              </button>
+            )}
           </div>
         </div>
       )}
@@ -255,7 +266,15 @@ function FilterForm({ filters, tags, onChange }: FilterFormProps) {
           {tags.filter(tag => !filters.tags.includes(tag)).map(tag => <option value={tag}>{tag}</option>)}
         </select>
         {filters.tags.map(tag => (
-          <button class="tag" key={tag} aria-label={`Remove tag ${tag}`} onClick={() => onChange({ tags: filters.tags.filter(t => t !== tag) })}>
+          <button
+            class="tag"
+            key={tag}
+            aria-label={`Remove tag ${tag}`}
+            onClick={() => {
+              onChange({ tags: filters.tags.filter(t => t !== tag) });
+              document.getElementById('tags')!.focus();
+            }}
+          >
             {tag}
             <Icon name="close" />
           </button>

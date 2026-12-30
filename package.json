@@ -596,6 +596,7 @@
         "codeforces.templates": {
           "type": "object",
           "default": {},
+          "scope": "machine",
           "additionalProperties": {
             "type": "string"
           },
@@ -605,6 +606,7 @@
         "codeforces.languages": {
           "type": "object",
           "default": {},
+          "scope": "machine",
           "markdownDescription": "Override or add languages. Commands are argument lists, not shell strings. Variables: `${file}`, `${out}` (binary path), `${outDir}`. `submitAs` lists regular expressions tried in order against the language menu on Codeforces. `debug` takes settings for the debugger, as in a `launch.json`, with `${input}` for the file that holds the input.\n\n```json\n{ \"cpp\": { \"compile\": [\"clang++\", \"-std=c++23\", \"-O2\", \"-o\", \"${out}\", \"${file}\"] } }\n```",
           "additionalProperties": {
             "type": "object",
@@ -725,6 +727,9 @@
     "playwright-core": "^1.66.1",
     "preact": "^11.3.0",
     "typescript": "^7.1.2"
+  },
+  "overrides": {
+    "minimatch": "^11.0.25"
   },
   "repository": {
     "type": "git",

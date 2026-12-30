@@ -1,0 +1,469 @@
+{
+  "name": "codeforces-studio",
+  "displayName": "Codeforces Studio",
+  "description": "Browse, solve, test and submit Codeforces problems without leaving the editor.",
+  "version": "0.7.0",
+  "publisher": "tsurg",
+  "license": "MIT",
+  "private": true,
+  "engines": {
+    "vscode": "^1.151.0"
+  },
+  "categories": [
+    "Education",
+    "Testing",
+    "Other"
+  ],
+  "keywords": [
+    "codeforces",
+    "competitive programming",
+    "algorithms",
+    "contest",
+    "judge"
+  ],
+  "icon": "media/icon.png",
+  "main": "./dist/extension.js",
+  "extensionKind": [
+    "workspace"
+  ],
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": false,
+      "description": "Running tests compiles and executes code from the workspace."
+    },
+    "virtualWorkspaces": false
+  },
+  "contributes": {
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "codeforces",
+          "title": "Codeforces",
+          "icon": "media/activity.svg"
+        }
+      ]
+    },
+    "views": {
+      "codeforces": [
+        {
+          "id": "codeforces.solve",
+          "name": "Solve",
+          "type": "webview",
+          "icon": "media/activity.svg",
+          "when": "codeforces.hasProblem",
+          "initialSize": 5
+        },
+        {
+          "id": "codeforces.problems",
+          "name": "Problemset",
+          "type": "webview",
+          "icon": "media/activity.svg",
+          "initialSize": 7
+        },
+        {
+          "id": "codeforces.contests",
+          "name": "Contests",
+          "icon": "media/activity.svg",
+          "visibility": "collapsed",
+          "initialSize": 2
+        }
+      ]
+    },
+    "commands": [
+      {
+        "command": "codeforces.open",
+        "title": "Open Problem…",
+        "category": "Codeforces",
+        "icon": "$(go-to-file)"
+      },
+      {
+        "command": "codeforces.run",
+        "title": "Run Tests",
+        "category": "Codeforces",
+        "icon": "$(run-all)"
+      },
+      {
+        "command": "codeforces.stop",
+        "title": "Stop Running Tests",
+        "category": "Codeforces",
+        "icon": "$(debug-stop)"
+      },
+      {
+        "command": "codeforces.submit",
+        "title": "Submit Solution",
+        "category": "Codeforces",
+        "icon": "$(cloud-upload)"
+      },
+      {
+        "command": "codeforces.showStatement",
+        "title": "Show Statement",
+        "category": "Codeforces",
+        "icon": "$(book)"
+      },
+      {
+        "command": "codeforces.openPage",
+        "title": "Open on Codeforces",
+        "category": "Codeforces",
+        "icon": "$(link-external)"
+      },
+      {
+        "command": "codeforces.importContest",
+        "title": "Import Contest…",
+        "category": "Codeforces",
+        "icon": "$(cloud-download)"
+      },
+      {
+        "command": "codeforces.importRound",
+        "title": "Import All Problems",
+        "category": "Codeforces",
+        "icon": "$(cloud-download)"
+      },
+      {
+        "command": "codeforces.contestPage",
+        "title": "Open on Codeforces",
+        "category": "Codeforces",
+        "icon": "$(link-external)"
+      },
+      {
+        "command": "codeforces.accounts",
+        "title": "Switch Account…",
+        "category": "Codeforces",
+        "icon": "$(account)"
+      },
+      {
+        "command": "codeforces.refresh",
+        "title": "Refresh",
+        "category": "Codeforces",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "codeforces.addAccount",
+        "title": "Add Account…",
+        "category": "Codeforces",
+        "icon": "$(account)"
+      },
+      {
+        "command": "codeforces.signIn",
+        "title": "Sign In…",
+        "category": "Codeforces"
+      },
+      {
+        "command": "codeforces.save",
+        "title": "Save Problem",
+        "category": "Codeforces",
+        "icon": "$(star-empty)"
+      },
+      {
+        "command": "codeforces.unsave",
+        "title": "Remove from Saved",
+        "category": "Codeforces",
+        "icon": "$(star-full)"
+      },
+      {
+        "command": "codeforces.largerText",
+        "title": "Larger Text",
+        "category": "Codeforces"
+      },
+      {
+        "command": "codeforces.smallerText",
+        "title": "Smaller Text",
+        "category": "Codeforces"
+      },
+      {
+        "command": "codeforces.changeLanguage",
+        "title": "Change Language…",
+        "category": "Codeforces"
+      },
+      {
+        "command": "codeforces.changeFolder",
+        "title": "Change Solutions Folder…",
+        "category": "Codeforces"
+      }
+    ],
+    "menus": {
+      "view/title": [
+        {
+          "command": "codeforces.importContest",
+          "when": "view == codeforces.contests",
+          "group": "navigation@1"
+        },
+        {
+          "command": "codeforces.accounts",
+          "when": "view == codeforces.problems && codeforces.hasAccount",
+          "group": "navigation@1"
+        },
+        {
+          "command": "codeforces.addAccount",
+          "when": "view == codeforces.problems && !codeforces.hasAccount",
+          "group": "navigation@1"
+        },
+        {
+          "command": "codeforces.refresh",
+          "when": "view == codeforces.problems || view == codeforces.contests",
+          "group": "navigation@2"
+        },
+        {
+          "command": "codeforces.open",
+          "when": "view == codeforces.problems",
+          "group": "1_open"
+        },
+        {
+          "command": "codeforces.showStatement",
+          "when": "view == codeforces.solve",
+          "group": "navigation@1"
+        },
+        {
+          "command": "codeforces.openPage",
+          "when": "view == codeforces.solve",
+          "group": "navigation@2"
+        },
+        {
+          "command": "codeforces.save",
+          "when": "view == codeforces.solve && !codeforces.saved",
+          "group": "navigation@3"
+        },
+        {
+          "command": "codeforces.unsave",
+          "when": "view == codeforces.solve && codeforces.saved",
+          "group": "navigation@3"
+        },
+        {
+          "command": "codeforces.changeLanguage",
+          "when": "view == codeforces.problems || view == codeforces.solve",
+          "group": "2_setup@1"
+        },
+        {
+          "command": "codeforces.changeFolder",
+          "when": "view == codeforces.problems",
+          "group": "2_setup@2"
+        }
+      ],
+      "view/item/context": [
+        {
+          "command": "codeforces.importRound",
+          "when": "view == codeforces.contests && viewItem == contest.open",
+          "group": "inline@1"
+        },
+        {
+          "command": "codeforces.contestPage",
+          "when": "view == codeforces.contests && viewItem =~ /^contest/",
+          "group": "inline@2"
+        }
+      ],
+      "editor/title/run": [
+        {
+          "command": "codeforces.run",
+          "when": "codeforces.solutionActive && !codeforces.running && !activeWebviewPanelId",
+          "group": "navigation@0"
+        }
+      ],
+      "editor/title": [
+        {
+          "command": "codeforces.stop",
+          "when": "codeforces.solutionActive && codeforces.running && !activeWebviewPanelId",
+          "group": "navigation@0"
+        },
+        {
+          "command": "codeforces.showStatement",
+          "when": "codeforces.solutionActive && !activeWebviewPanelId",
+          "group": "navigation@1"
+        },
+        {
+          "command": "codeforces.submit",
+          "when": "codeforces.solutionActive && !activeWebviewPanelId",
+          "group": "navigation@2"
+        },
+        {
+          "command": "codeforces.save",
+          "when": "activeWebviewPanelId == 'codeforces.statement' && !codeforces.saved",
+          "group": "navigation@1"
+        },
+        {
+          "command": "codeforces.unsave",
+          "when": "activeWebviewPanelId == 'codeforces.statement' && codeforces.saved",
+          "group": "navigation@1"
+        },
+        {
+          "command": "codeforces.openPage",
+          "when": "activeWebviewPanelId == 'codeforces.statement'",
+          "group": "1_open"
+        },
+        {
+          "command": "codeforces.largerText",
+          "when": "activeWebviewPanelId == 'codeforces.statement'",
+          "group": "2_text@1"
+        },
+        {
+          "command": "codeforces.smallerText",
+          "when": "activeWebviewPanelId == 'codeforces.statement'",
+          "group": "2_text@2"
+        }
+      ],
+      "commandPalette": [
+        {
+          "command": "codeforces.run",
+          "when": "codeforces.hasProblem"
+        },
+        {
+          "command": "codeforces.stop",
+          "when": "codeforces.running"
+        },
+        {
+          "command": "codeforces.submit",
+          "when": "codeforces.hasProblem"
+        },
+        {
+          "command": "codeforces.showStatement",
+          "when": "codeforces.hasProblem"
+        },
+        {
+          "command": "codeforces.openPage",
+          "when": "codeforces.hasProblem"
+        },
+        {
+          "command": "codeforces.contestPage",
+          "when": "false"
+        },
+        {
+          "command": "codeforces.accounts",
+          "when": "codeforces.hasAccount"
+        },
+        {
+          "command": "codeforces.addAccount",
+          "when": "!codeforces.hasAccount"
+        },
+        {
+          "command": "codeforces.save",
+          "when": "codeforces.hasProblem && !codeforces.saved"
+        },
+        {
+          "command": "codeforces.unsave",
+          "when": "codeforces.hasProblem && codeforces.saved"
+        },
+        {
+          "command": "codeforces.importRound",
+          "when": "false"
+        }
+      ]
+    },
+    "keybindings": [
+      {
+        "command": "codeforces.run",
+        "key": "ctrl+alt+t",
+        "mac": "cmd+alt+t",
+        "when": "codeforces.hasProblem"
+      },
+      {
+        "command": "codeforces.submit",
+        "key": "ctrl+alt+s",
+        "mac": "cmd+alt+s",
+        "when": "codeforces.hasProblem"
+      }
+    ],
+    "configuration": {
+      "title": "Codeforces Studio",
+      "properties": {
+        "codeforces.folder": {
+          "type": "string",
+          "default": "",
+          "scope": "machine",
+          "markdownDescription": "The folder for all solutions, whatever project is open. You are asked the first time.",
+          "order": 0
+        },
+        "codeforces.handle": {
+          "type": "string",
+          "default": "",
+          "markdownDescription": "The Codeforces handle in use. Change it with **Codeforces: Switch Account…**, which also remembers your other accounts.",
+          "order": 1
+        },
+        "codeforces.language": {
+          "type": "string",
+          "default": "",
+          "markdownDescription": "Language for new solutions: `cpp`, `c`, `python`, `java`, `kotlin`, `rust`, `go`, `javascript`, or a key you add in `#codeforces.languages#`. You are asked the first time.",
+          "order": 2
+        },
+        "codeforces.filePattern": {
+          "type": "string",
+          "default": "${contest}/${index}",
+          "markdownDescription": "Where new solutions go inside the solutions folder, without the extension. Notes go beside them as `.md`. Variables: `${contest}`, `${index}`, `${slug}`, `${rating}`.",
+          "order": 3
+        },
+        "codeforces.templates": {
+          "type": "object",
+          "default": {},
+          "additionalProperties": {
+            "type": "string"
+          },
+          "markdownDescription": "Template file per language, for example `{ \"cpp\": \"~/cp/template.cpp\" }`. `${cursor}` in the file marks where the cursor lands.",
+          "order": 4
+        },
+        "codeforces.languages": {
+          "type": "object",
+          "default": {},
+          "markdownDescription": "Override or add languages. Commands are argument lists, not shell strings. Variables: `${file}`, `${out}` (binary path), `${outDir}`. `submitAs` lists regular expressions tried in order against the language menu on Codeforces.\n\n```json\n{ \"cpp\": { \"compile\": [\"clang++\", \"-std=c++23\", \"-O2\", \"-o\", \"${out}\", \"${file}\"] } }\n```",
+          "additionalProperties": {
+            "type": "object",
+            "properties": {
+              "extension": {
+                "type": "string"
+              },
+              "compile": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "run": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "submitAs": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "order": 5
+        },
+        "codeforces.runTestsOnSave": {
+          "type": "boolean",
+          "default": false,
+          "description": "Run the tests every time a solution is saved.",
+          "order": 6
+        },
+        "codeforces.submitDirectly": {
+          "type": "boolean",
+          "default": true,
+          "description": "Submit in the background. Turn this off to look at the Codeforces form and press Submit there yourself.",
+          "order": 7
+        }
+      }
+    }
+  },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "watch": "node scripts/build.mjs --watch",
+    "check": "tsc --noEmit",
+    "test": "node scripts/build.mjs --tests && node --test dist-test/*.test.js",
+    "package": "npm run check && node scripts/build.mjs --production && vsce package --no-dependencies --allow-missing-repository"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.8",
+    "@types/vscode": "^1.100.0",
+    "@vscode/codicons": "^0.0.46-24",
+    "@vscode/vsce": "^4.1.1",
+    "dompurify": "^3.5.2",
+    "esbuild": "^0.28.2",
+    "katex": "^0.19.5",
+    "playwright-core": "^1.66.1",
+    "preact": "^11.3.0",
+    "typescript": "^7.1.2"
+  }
+}

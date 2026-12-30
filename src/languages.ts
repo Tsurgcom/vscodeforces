@@ -1,0 +1,173 @@
+import { constants } from 'node:fs';
+import { access } from 'node:fs/promises';
+import { delimiter, isAbsolute, join } from 'node:path';
+
+export interface Language {
+  name: string;
+  extension: string;
+  /** Argument list. Leave out for interpreted languages. */
+  compile?: string[];
+  run: string[];
+  /** Regular expressions tried in order against the language menu on Codeforces. */
+  submitAs: string[];
+  template: string;
+}
+
+const python = process.platform === 'win32' ? 'python' : 'python3';
+
+export const builtinLanguages: Record<string, Language> = {
+  cpp: {
+    name: 'C++',
+    extension: '.cpp',
+    compile: ['g++', '-std=c++23', '-O2', '-Wall', '-Wextra', '-DLOCAL', '-o', '${out}', '${file}'],
+    run: ['${out}'],
+    // The menu says "G++", other pages say "C++". "Clang++ Diagnostics" is neither.
+    submitAs: ['\\b[CG]\\+\\+23', '\\b[CG]\\+\\+20', '\\b[CG]\\+\\+17'],
+    template: `#include <bits/stdc++.h>
+using namespace std;
+
+int main() {
+    ios::sync_with_stdio(false);
+    cin.tie(nullptr);
+
+    \${cursor}
+}
+`,
+  },
+  c: {
+    name: 'C',
+    extension: '.c',
+    compile: ['gcc', '-std=c11', '-O2', '-Wall', '-Wextra', '-DLOCAL', '-o', '${out}', '${file}', '-lm'],
+    run: ['${out}'],
+    submitAs: ['GNU C11', 'GNU GCC C'],
+    template: `#include <stdio.h>
+
+int main(void) {
+    \${cursor}
+    return 0;
+}
+`,
+  },
+  python: {
+    name: 'Python',
+    extension: '.py',
+    run: [python, '${file}'],
+    submitAs: ['PyPy 3.*64', 'PyPy 3', 'Python 3'],
+    template: `import sys
+
+input = sys.stdin.readline
+
+
+def main():
+    \${cursor}pass
+
+
+main()
+`,
+  },
+  rust: {
+    name: 'Rust',
+    extension: '.rs',
+    compile: ['rustc', '--edition', '2021', '-O', '-o', '${out}', '${file}'],
+    run: ['${out}'],
+    submitAs: ['Rust.*2021', 'Rust'],
+    template: `use std::io::{self, Read};
+
+fn main() {
+    let mut input = String::new();
+    io::stdin().read_to_string(&mut input).unwrap();
+    let mut tokens = input.split_ascii_whitespace();
+    \${cursor}
+}
+`,
+  },
+  java: {
+    name: 'Java',
+    extension: '.java',
+    compile: ['javac', '-d', '${outDir}', '${classFile}'],
+    run: ['java', '-Xss256m', '-cp', '${outDir}', '${mainClass}'],
+    submitAs: ['Java 21', 'Java 17', 'Java'],
+    template: `import java.util.*;
+import java.io.*;
+
+class Main {
+    public static void main(String[] args) throws IOException {
+        BufferedReader in = new BufferedReader(new InputStreamReader(System.in));
+        \${cursor}
+    }
+}
+`,
+  },
+  kotlin: {
+    name: 'Kotlin',
+    extension: '.kt',
+    compile: ['kotlinc', '${file}', '-include-runtime', '-d', '${outDir}/main.jar'],
+    run: ['java', '-Xss256m', '-jar', '${outDir}/main.jar'],
+    submitAs: ['Kotlin 2', 'Kotlin'],
+    template: `fun main() {
+    \${cursor}
+}
+`,
+  },
+  javascript: {
+    name: 'JavaScript',
+    extension: '.js',
+    run: ['node', '${file}'],
+    submitAs: ['Node\\.js'],
+    template: `const lines = require('fs').readFileSync(0, 'utf8').split('\\n');
+
+\${cursor}
+`,
+  },
+  go: {
+    name: 'Go',
+    extension: '.go',
+    compile: ['go', 'build', '-o', '${out}', '${file}'],
+    run: ['${out}'],
+    submitAs: ['^Go '],
+    template: `package main
+
+import (
+	"bufio"
+	"fmt"
+	"os"
+)
+
+func main() {
+	in := bufio.NewReader(os.Stdin)
+	var n int
+	fmt.Fscan(in, &n)
+	\${cursor}
+}
+`,
+  },
+};
+
+/** Built-in languages with the user's overrides laid on top. */
+export function resolveLanguages(overrides: Record<string, Partial<Language>>): Record<string, Language> {
+  const result: Record<string, Language> = { ...builtinLanguages };
+  for (const [key, override] of Object.entries(overrides)) {
+    const base = result[key] ?? { name: key, extension: `.${key}`, run: [], submitAs: [], template: '${cursor}' };
+    result[key] = { ...base, ...override };
+  }
+  return result;
+}
+
+/** The program a language needs before anything else can happen. */
+export const toolOf = (language: Language): string | undefined => (language.compile ?? language.run)[0];
+
+/** Whether a program can be started by its name alone. */
+export async function isInstalled(program: string): Promise<boolean> {
+  const endings = process.platform === 'win32' ? ['.exe', '.cmd', '.bat', ''] : [''];
+  const folders = isAbsolute(program) ? [''] : (process.env.PATH ?? '').split(delimiter);
+  const found = await Promise.all(
+    folders.flatMap(folder => endings.map(ending => access(join(folder, program + ending), constants.X_OK).then(() => true, () => false))),
+  );
+  return found.includes(true);
+}
+
+/** Two languages may share an extension, such as two versions of C++. The preferred one wins. */
+export const languageForFile = (languages: Record<string, Language>, file: string, preferred = '') =>
+  [...Object.values(languages), ...(languages[preferred] ? [languages[preferred]] : [])].findLast(language =>
+    file.endsWith(language.extension),
+  );

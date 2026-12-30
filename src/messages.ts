@@ -1,0 +1,102 @@
+import type { Problem, RunState, SubmissionState } from './model';
+import type { Suggestion } from './suggest';
+
+export type ProgressStatus = 'solved' | 'tried';
+
+/** How getting a problem from Codeforces is going. Absent once it is there. */
+export type PageLoad = { phase: 'loading' } | { phase: 'failed'; text: string };
+
+export interface SolveState {
+  problem?: Problem;
+  page?: PageLoad;
+  run: RunState;
+  submission?: SubmissionState;
+  /** Imported problems of the same round, this one included. */
+  round: { id: string; index: string; name: string; status?: ProgressStatus }[];
+}
+
+export type SolveMessage =
+  | { type: 'ready' }
+  | { type: 'command'; command: string }
+  | { type: 'run-test'; id: string }
+  | { type: 'edit-test'; problem: string; id: string; input: string; expected: string }
+  | { type: 'add-test' }
+  | { type: 'delete-test'; id: string }
+  | { type: 'accept-output'; id: string }
+  | { type: 'diff'; id: string }
+  | { type: 'open'; id: string }
+  | { type: 'start' }
+  | { type: 'notes'; id: string; text: string }
+  | { type: 'open-notes' };
+
+/** id, name, rating (0 when unrated), tag positions, number of people who solved it */
+export type CatalogRow = [string, string, number, number[], number];
+
+/** Large and rarely new, so it travels apart from the rest. */
+export interface CatalogData {
+  type: 'catalog';
+  rows: CatalogRow[];
+  tags: string[];
+}
+
+export interface CatalogState {
+  progress: Record<string, ProgressStatus>;
+  loading: boolean;
+  error?: string;
+}
+
+export interface LibraryItem {
+  id: string;
+  name: string;
+  rating?: number;
+  group: 'started' | 'saved' | 'solved';
+  /** Opened, saved or solved, in milliseconds. 0 when unknown. */
+  at: number;
+  notes?: string;
+  reason?: string;
+  /** Has files in the open folder. */
+  local: boolean;
+}
+
+export interface LibraryState {
+  saved: string[];
+  mine: LibraryItem[];
+  /** The rating suggestions are picked around. */
+  level: number;
+  suggested: Suggestion[];
+}
+
+export type ProblemsState = CatalogState & LibraryState & { type: 'state' };
+
+export type ProblemsMessage =
+  | { type: 'ready' }
+  | { type: 'open'; id: string }
+  | { type: 'save'; id: string }
+  | { type: 'dismiss'; id: string }
+  | { type: 'remove'; id: string }
+  | { type: 'pick-level' }
+  | { type: 'shuffle' };
+
+export interface StatementContext {
+  page?: PageLoad;
+  run: RunState;
+  status?: ProgressStatus;
+  /** Neighbours among the imported problems of the round. */
+  previous?: { id: string; name: string };
+  next?: { id: string; name: string };
+  textSize: number;
+}
+
+export interface StatementState extends StatementContext {
+  problem: Problem;
+  /** Empty when the statement has not been imported. */
+  html: string;
+}
+
+export type StatementMessage =
+  | { type: 'ready' }
+  | { type: 'copy'; text: string }
+  | { type: 'link'; url: string }
+  | { type: 'command'; command: string }
+  | { type: 'open'; id: string }
+  | { type: 'start' };

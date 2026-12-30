@@ -1,0 +1,78 @@
+import { type Api, type ApiSubmission, describeVerdict } from './api';
+import type { Problem, SubmissionState } from './model';
+
+/** Follows submissions from before Submit is pressed to their final verdict, one for each problem. */
+export class SubmissionTracker {
+  private readonly following = new Map<string, AbortController>();
+
+  constructor(
+    private readonly api: Pick<Api, 'submissions'>,
+    private readonly onUpdate: (state: SubmissionState, submission?: ApiSubmission, handle?: string) => void,
+    private readonly pollMs = 3000,
+    /** How long someone may look at the filled form before pressing Submit. */
+    private readonly patienceMs = 2 * 3600_000,
+    private readonly judgingMs = 30 * 60_000,
+  ) {}
+
+  /** Id of the newest submission so far; anything above it is the new one. */
+  async baseline(handle: string): Promise<number> {
+    return (await this.api.submissions(handle, 1))[0]?.id ?? 0;
+  }
+
+  /** Whether something newer than the baseline has been submitted for a problem. */
+  async find(problem: Problem, handle: string, baseline: number): Promise<number | undefined> {
+    return newer(problem, baseline, await this.api.submissions(handle, 10))?.id;
+  }
+
+  /** `sent` says that the submission is known to exist already. */
+  async follow(problem: Problem, handle: string, baseline: number, sent = false) {
+    this.stop(problem.id);
+    const controller = new AbortController();
+    this.following.set(problem.id, controller);
+    const { signal } = controller;
+    const started = Date.now();
+    let deadline = started + (sent ? this.judgingMs : this.patienceMs);
+    let seen = false;
+    const detail = `as ${handle}`;
+    this.onUpdate(
+      sent
+        ? { problemId: problem.id, phase: 'judging', text: 'Submitted', detail }
+        : { problemId: problem.id, phase: 'waiting', text: 'Press Submit on the Codeforces page', detail },
+    );
+
+    while (!signal.aborted && Date.now() < deadline) {
+      // Ask less often when nothing has been sent for a while.
+      const idle = !seen && Date.now() - started > 100 * this.pollMs;
+      await new Promise(resolve => setTimeout(resolve, idle ? 5 * this.pollMs : this.pollMs));
+      if (signal.aborted) return;
+      const recent = await this.api.submissions(handle, 10).catch(() => undefined);
+      if (signal.aborted) return;
+      const submission = recent && newer(problem, baseline, recent);
+      if (!submission) continue;
+      if (!seen) deadline = Date.now() + this.judgingMs;
+      seen = true;
+      const { final, accepted, text } = describeVerdict(submission);
+      const phase = final ? (accepted ? 'accepted' : 'rejected') : 'judging';
+      const memory = `${Math.round(submission.memoryConsumedBytes / 1048576)} MB`;
+      const detail = final ? `${submission.timeConsumedMillis} ms, ${memory}` : undefined;
+      this.onUpdate({ problemId: problem.id, phase, text, detail, submissionId: submission.id }, submission, handle);
+      if (final) return;
+    }
+    if (!signal.aborted) {
+      const text = seen || sent ? 'Still being judged. See Codeforces for the verdict.' : 'No submission seen';
+      this.onUpdate({ problemId: problem.id, phase: 'gave-up', text });
+    }
+  }
+
+  stop(problemId: string) {
+    this.following.get(problemId)?.abort();
+    this.following.delete(problemId);
+  }
+
+  dispose() {
+    for (const id of [...this.following.keys()]) this.stop(id);
+  }
+}
+
+const newer = (problem: Problem, baseline: number, recent: ApiSubmission[]) =>
+  recent.find(s => s.id > baseline && s.problem.contestId === problem.contestId && s.problem.index === problem.index);

@@ -1,0 +1,162 @@
+/** The public Codeforces API. It allows one call every two seconds, so calls queue up here. */
+
+const BASE = 'https://codeforces.com/api/';
+const SPACING = 2100;
+
+export interface ApiProblem {
+  contestId?: number;
+  index: string;
+  name: string;
+  rating?: number;
+  tags: string[];
+}
+
+export interface ApiContest {
+  id: number;
+  name: string;
+  phase: 'BEFORE' | 'CODING' | 'PENDING_SYSTEM_TEST' | 'SYSTEM_TEST' | 'FINISHED';
+  durationSeconds: number;
+  startTimeSeconds?: number;
+}
+
+export interface ApiSubmission {
+  id: number;
+  contestId?: number;
+  creationTimeSeconds: number;
+  author?: { participantType: string };
+  problem: ApiProblem;
+  programmingLanguage: string;
+  verdict?: string;
+  /** `PRETESTS` while a round is running. The full tests come after it. */
+  testset?: string;
+  passedTestCount: number;
+  timeConsumedMillis: number;
+  memoryConsumedBytes: number;
+}
+
+export interface ApiUser {
+  handle: string;
+  rating?: number;
+  rank?: string;
+  maxRating?: number;
+  titlePhoto?: string;
+}
+
+export class ApiError extends Error {}
+
+export class Api {
+  private tail: Promise<unknown> = Promise.resolve();
+  private last = 0;
+
+  private call<T>(method: string, params: Record<string, string | number> = {}): Promise<T> {
+    const next = this.tail.then(async () => {
+      const wait = this.last + SPACING - Date.now();
+      if (wait > 0) await new Promise(resolve => setTimeout(resolve, wait));
+      this.last = Date.now();
+      return this.request<T>(method, params);
+    });
+    this.tail = next.catch(() => {});
+    return next;
+  }
+
+  private async request<T>(method: string, params: Record<string, string | number>): Promise<T> {
+    const url = new URL(method, BASE);
+    for (const [key, value] of Object.entries(params)) url.searchParams.set(key, String(value));
+    let response: Response;
+    let text: string;
+    try {
+      response = await fetch(url, { signal: AbortSignal.timeout(60_000) });
+      text = await response.text();
+    } catch {
+      throw new ApiError("Couldn't reach Codeforces. Check your connection.");
+    }
+    let body: { status: 'OK'; result: T } | { status: 'FAILED'; comment: string } | undefined;
+    try {
+      body = JSON.parse(text);
+    } catch {
+      // Not JSON when Codeforces is down: an error page.
+    }
+    if (body?.status === 'OK') return body.result;
+    throw new ApiError(body?.comment ?? `Codeforces answered with an error (${response.status}).`);
+  }
+
+  async problemset() {
+    const { problems, problemStatistics } = await this.call<{
+      problems: ApiProblem[];
+      problemStatistics: { contestId?: number; index: string; solvedCount: number }[];
+    }>('problemset.problems');
+    const solved = new Map(problemStatistics.map(s => [`${s.contestId}${s.index}`, s.solvedCount]));
+    return problems
+      .filter(p => p.contestId !== undefined)
+      .map(p => ({
+        id: `${p.contestId}${p.index}`,
+        contestId: p.contestId!,
+        index: p.index,
+        name: p.name,
+        rating: p.rating,
+        tags: p.tags.filter(tag => !tag.startsWith('*')),
+        solvedCount: solved.get(`${p.contestId}${p.index}`) ?? 0,
+      }));
+  }
+
+  contests() {
+    return this.call<ApiContest[]>('contest.list', { gym: 'false' });
+  }
+
+  async contestProblems(contestId: number) {
+    // Codeforces refuses this call if it asks for fewer rows, so the whole table comes along.
+    const { problems } = await this.call<{ problems: ApiProblem[] }>('contest.standings', { contestId });
+    return problems;
+  }
+
+  submissions(handle: string, count?: number) {
+    return this.call<ApiSubmission[]>('user.status', { handle, ...(count ? { from: 1, count } : {}) });
+  }
+
+  async user(handle: string) {
+    return (await this.call<ApiUser[]>('user.info', { handles: handle }))[0];
+  }
+}
+
+export type CatalogProblem = Awaited<ReturnType<Api['problemset']>>[number];
+
+const VERDICTS: Record<string, string> = {
+  OK: 'Accepted',
+  WRONG_ANSWER: 'Wrong answer',
+  TIME_LIMIT_EXCEEDED: 'Time limit exceeded',
+  MEMORY_LIMIT_EXCEEDED: 'Memory limit exceeded',
+  IDLENESS_LIMIT_EXCEEDED: 'Idleness limit exceeded',
+  RUNTIME_ERROR: 'Runtime error',
+  COMPILATION_ERROR: 'Compilation error',
+  PRESENTATION_ERROR: 'Presentation error',
+  CHALLENGED: 'Hacked',
+  PARTIAL: 'Partially correct',
+  SKIPPED: 'Skipped',
+  REJECTED: 'Rejected',
+};
+
+/** Turns a submission into words. `final` is false while Codeforces is still judging. */
+export function describeVerdict(submission: ApiSubmission): { final: boolean; accepted: boolean; text: string } {
+  const { verdict, passedTestCount, testset } = submission;
+  if (!verdict || verdict === 'SUBMITTED') return { final: false, accepted: false, text: 'In queue' };
+  if (verdict === 'TESTING') return { final: false, accepted: false, text: `Running on test ${passedTestCount + 1}` };
+  if (verdict === 'OK') return { final: true, accepted: true, text: testset === 'PRETESTS' ? 'Pretests passed' : 'Accepted' };
+  const text = VERDICTS[verdict] ?? verdict.toLowerCase().replaceAll('_', ' ').replace(/^./, c => c.toUpperCase());
+  const failsOnTest = /ANSWER|LIMIT|RUNTIME|PRESENTATION/.test(verdict);
+  return { final: true, accepted: false, text: failsOnTest ? `${text} on test ${passedTestCount + 1}` : text };
+}
+
+const MINUTE = 60_000;
+
+/** Whether a contest list is out of date: old, or a round in it has started or ended since. */
+export function isStale(contests: ApiContest[], fetchedAt: number, now: number): boolean {
+  const age = now - fetchedAt;
+  if (age > 30 * MINUTE) return true;
+  if (age < MINUTE) return false;
+  return contests.some(({ phase, startTimeSeconds: start = 0, durationSeconds }) => {
+    if (phase === 'FINISHED') return false;
+    const moments = [start * 1000, (start + durationSeconds) * 1000];
+    // After the end come system tests, whose own end is not announced.
+    return moments.some(moment => moment > fetchedAt && moment <= now) || (moments[1] <= now && age > 5 * MINUTE);
+  });
+}

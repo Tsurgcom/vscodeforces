@@ -1,0 +1,122 @@
+@import './common.css';
+
+.solve { padding: 0; }
+.head { padding: 10px var(--gap) var(--gap); }
+.head-row { display: flex; align-items: flex-start; gap: 8px; }
+.head h1 {
+  flex: 1;
+  margin: 0;
+  font-size: 1.1em;
+  font-weight: 600;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+.head .meta { margin-top: 2px; color: var(--muted); font-size: 0.92em; }
+.actions { display: flex; align-items: center; gap: 6px; margin-top: 10px; }
+.actions .button { flex: 1; }
+
+.notice {
+  display: flex;
+  gap: 8px;
+  padding: 8px var(--gap);
+  border-top: 1px solid var(--line);
+}
+.notice .codicon { flex: none; margin-top: 1px; }
+.notice .detail { color: var(--muted); }
+.notice.accepted { color: var(--good); }
+.notice.rejected { color: var(--bad); }
+.notice .link { margin: 4px 12px 0 0; }
+
+.compiler { border-top: 1px solid var(--line); padding: 8px var(--gap); }
+.compiler summary { cursor: pointer; }
+.compiler.error > strong { color: var(--bad); }
+
+.tests-head {
+  display: flex;
+  align-items: center;
+  min-height: 28px;
+  padding: 0 6px 0 var(--gap);
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+}
+.tests-head span { flex: 1; }
+.tests-head .all-passed { color: var(--good); }
+.tests-head .some-failed { color: var(--bad); }
+
+.test-title {
+  display: flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 6px 0 2px;
+}
+.test-title:hover { background: var(--vscode-list-hoverBackground); }
+.test-toggle {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 4px;
+  height: 100%;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  text-align: left;
+  cursor: pointer;
+}
+.test-name { flex: none; }
+.test-toggle .outcome { flex: 0 1 auto; min-width: 0; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.test-toggle .time { flex: none; margin-left: auto; white-space: nowrap; padding-right: 6px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.passed .codicon-pass-filled { color: var(--good); }
+.failed .codicon-error { color: var(--bad); }
+.failed .outcome { color: var(--bad); }
+.test-tools { display: none; }
+.test-title:hover .test-tools, .test-title:focus-within .test-tools { display: flex; }
+
+.test-body { padding: 4px var(--gap) var(--gap) 22px; }
+.field { margin-top: 8px; }
+.field:first-child { margin-top: 0; }
+.field-label { display: flex; align-items: center; min-height: 22px; color: var(--muted); font-size: 0.92em; }
+.field-label span { flex: 1; }
+textarea, pre {
+  display: block;
+  width: 100%;
+  max-height: 260px;
+  margin: 0;
+  padding: 5px 7px;
+  overflow: auto;
+  border: 1px solid var(--vscode-input-border, var(--line));
+  border-radius: var(--radius);
+  background: var(--vscode-input-background);
+  color: var(--vscode-input-foreground);
+  font: var(--vscode-editor-font-size, 13px) / 1.45 var(--mono);
+  white-space: pre;
+  tab-size: 4;
+}
+textarea { field-sizing: content; min-height: 30px; resize: none; }
+.field .meta { margin-top: 4px; color: var(--muted); font-size: 0.92em; }
+pre.wrap { white-space: pre-wrap; overflow-wrap: anywhere; }
+pre mark {
+  border-radius: 2px;
+  background: var(--vscode-diffEditor-removedTextBackground, rgba(255, 90, 90, 0.3));
+  color: inherit;
+}
+
+/* Every problem of the round, one press away. */
+.round { display: flex; flex-wrap: wrap; gap: 2px; padding: 0 6px 8px; }
+.round button {
+  min-width: 24px;
+  height: 22px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: var(--radius);
+  background: none;
+  cursor: pointer;
+}
+.round button:hover { background: var(--vscode-list-hoverBackground); }
+.round .solved { color: var(--good); }
+.round .tried { color: var(--warn); }
+.round [aria-current='true'] { background: var(--vscode-list-inactiveSelectionBackground); font-weight: 600; }
+
+.notes { padding: 8px var(--gap) var(--gap); border-top: 1px solid var(--line); }
+.notes label { flex: 1; }
+.notes textarea { min-height: 52px; font-family: var(--vscode-font-family); white-space: pre-wrap; }

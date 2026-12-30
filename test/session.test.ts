@@ -1,0 +1,123 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { type Account, arrive, NeedsPerson, type PageForm, type PageState, send, type Visit } from '../src/session';
+
+const FORM = 'https://codeforces.com/problemset/submit/4/A';
+
+/** A little Codeforces: remembers who is signed in and where the visitor is. */
+class Site implements Visit {
+  log: string[] = [];
+  path = '/problemset/submit/4/A';
+  error?: string;
+  unproven = false;
+  language: string | undefined = 'PyPy';
+  after: 'taken' | 'refused' | 'form' = 'taken';
+  constructor(
+    public handle: string | undefined,
+    private readonly password = 'right',
+    /** Where Codeforces sends someone who may not see the form. */
+    private readonly elsewhere = '/',
+  ) {}
+
+  async state(): Promise<PageState> {
+    if (this.path.includes('submit') && !this.handle) this.path = this.elsewhere;
+    if (this.path === '/enter' && this.handle) this.path = '/';
+    const bare = this.path === '/contest/1/problems';
+    return {
+      ready: true, loaded: true, checking: false, sent: false, problems: [], unproven: this.unproven, error: this.error,
+      path: this.path, handle: bare ? undefined : this.handle, signedOut: !bare && !this.handle,
+      hasForm: this.path.includes('submit'), signInForm: this.path === '/enter', submissionId: this.path === '/my' ? 77 : undefined,
+    };
+  }
+  async go(url: string) {
+    this.path = new URL(url).pathname;
+    this.log.push(`go ${this.path}`);
+  }
+  async run<T>(expression: string): Promise<T> {
+    const [, name, argument] = /CodeforcesPage\.(\w+)\((.*)\)$/s.exec(expression)!;
+    this.log.push(name);
+    if (name === 'signOut') this.handle = undefined, (this.path = '/');
+    if (name === 'signIn') {
+      const { handle, password } = JSON.parse(argument);
+      this.error = password === this.password ? undefined : 'Invalid handle/email or password';
+      if (!this.error) this.handle = handle, (this.path = '/');
+    }
+    if (name === 'fill') return { language: this.language, exact: true } as T;
+    if (name === 'press') {
+      if (this.after === 'taken') this.path = '/my';
+      if (this.after === 'refused') this.error = 'You have submitted exactly the same code before';
+    }
+    return true as T;
+  }
+}
+
+const account = (...passwords: (string | undefined)[]) => {
+  const refusals: (string | undefined)[] = [];
+  const me: Account = { handle: 'me', password: async refusal => (refusals.push(refusal), passwords.shift()) };
+  return { me, refusals };
+};
+const go = (site: Site, me: Account) => arrive(site, FORM, me, true, 1);
+const form: PageForm = { contestId: 4, index: 'A', code: 'x', submitAs: ['PyPy'] };
+
+test('someone who is signed in is never asked for a password', async () => {
+  const { me, refusals } = account('right');
+  const site = new Site('Me');
+  assert.equal((await go(site, me)).hasForm, true);
+  assert.deepEqual([site.log, refusals], [[], []]);
+});
+
+test('signs in and comes back to the form', async () => {
+  const { me } = account('right');
+  const site = new Site(undefined);
+  assert.equal((await go(site, me)).handle, 'me');
+  assert.deepEqual(site.log, ['go /enter', 'signIn', 'go /problemset/submit/4/A']);
+});
+
+test('signs in from a page that does not say who is signed in', async () => {
+  const { me } = account('right');
+  assert.equal((await go(new Site(undefined, 'right', '/contest/1/problems'), me)).hasForm, true);
+});
+
+test('asks again after a wrong password, with the reason', async () => {
+  const { me, refusals } = account('wrong', 'right');
+  assert.equal((await go(new Site(undefined), me)).handle, 'me');
+  assert.deepEqual(refusals, [undefined, 'Invalid handle/email or password']);
+});
+
+test('switches accounts, but only with a password for the new one', async () => {
+  const site = new Site('other');
+  assert.equal((await go(site, account('right').me)).handle, 'me');
+  const kept = new Site('other');
+  await assert.rejects(go(kept, account(undefined).me), NeedsPerson);
+  assert.deepEqual([kept.handle, kept.log], ['other', []]);
+});
+
+test('gives up on a problem without a form', async () => {
+  const site = new Site('me');
+  site.path = '/';
+  site.go = async () => void site.log.push('go');
+  await assert.rejects(go(site, account().me), /no submit form/);
+});
+
+test('sends the form once and reports the submission', async () => {
+  const site = new Site('me');
+  assert.deepEqual(await send(site, form, 1), { id: 77 });
+  assert.deepEqual(site.log, ['fill', 'press']);
+});
+
+test('passes on why Codeforces refused, and never sends twice', async () => {
+  const site = new Site('me');
+  site.after = 'refused';
+  await assert.rejects(send(site, form, 1), /exactly the same code/);
+  assert.equal(site.log.filter(entry => entry === 'press').length, 1);
+});
+
+test('leaves an unknown language and odd forms to the user', async () => {
+  const site = new Site('me');
+  site.language = undefined;
+  await assert.rejects(send(site, form, 1), NeedsPerson);
+  assert.deepEqual(site.log, ['fill']);
+  const again = new Site('me');
+  again.after = 'form';
+  await assert.rejects(send(again, form, 1), NeedsPerson);
+});

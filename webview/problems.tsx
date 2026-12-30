@@ -1,0 +1,432 @@
+import { type ComponentChildren, render } from 'preact';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
+import type { CatalogData, CatalogRow, ProblemsMessage, ProblemsState, ProgressStatus } from '../src/messages';
+import { parseProblemRef, problemId } from '../src/model';
+import { Icon, IconButton, Rating, vscode } from './shared';
+import './problems.css';
+
+const send = (message: ProblemsMessage) => vscode.postMessage(message);
+
+const LOW = 800;
+const HIGH = 3500;
+const RATINGS = Array.from({ length: (HIGH - LOW) / 100 + 1 }, (_, i) => LOW + i * 100);
+/** The height of a row in VS Code's own lists. */
+const ROW = 22;
+
+type Progress = 'all' | 'unsolved' | 'tried' | 'solved' | 'saved';
+type Sort = 'newest' | 'popular' | 'easiest' | 'hardest';
+
+interface Filters {
+  text: string;
+  from: number;
+  to: number;
+  tags: string[];
+  progress: Progress;
+  sort: Sort;
+}
+
+const DEFAULTS: Filters = { text: '', from: LOW, to: HIGH, tags: [], progress: 'all', sort: 'newest' };
+
+const SORTS: Record<Sort, ((a: CatalogRow, b: CatalogRow) => number) | undefined> = {
+  newest: undefined,
+  popular: (a, b) => b[4] - a[4],
+  easiest: (a, b) => (a[2] || 9999) - (b[2] || 9999) || b[4] - a[4],
+  hardest: (a, b) => b[2] - a[2] || a[4] - b[4],
+};
+
+type SectionId = 'started' | 'suggested' | 'saved' | 'solved' | 'all';
+
+interface SectionRow {
+  section: SectionId;
+  title: string;
+  detail?: string;
+  open: boolean;
+}
+
+interface ProblemRow {
+  /** The section it is listed in. A problem can be in several. */
+  within?: SectionId;
+  id: string;
+  name: string;
+  rating?: number;
+  /** Follows the number, such as the first line of the user's notes. */
+  detail?: string;
+  tooltip?: string;
+  /** Left out where the section already says it. */
+  status?: ProgressStatus;
+  /** What taking the row off the list means. */
+  removal?: 'dismiss' | 'remove';
+}
+
+type Row = SectionRow | ProblemRow;
+
+const keyOf = (row: Row) => ('section' in row ? row.section : `${row.within ?? ''}/${row.id}`);
+
+const firstLine = (notes?: string) => notes?.trim().split('\n')[0];
+const fromCatalog = ([id, name, rating, , solvedCount]: CatalogRow, state: ProblemsState): ProblemRow => ({
+  id,
+  name,
+  rating,
+  status: state.progress[id],
+  tooltip: `Solved by ${solvedCount.toLocaleString()}`,
+});
+
+function sections(catalog: CatalogData, state: ProblemsState, closed: SectionId[]): Row[] {
+  const byId = new Map(catalog.rows.map(row => [row[0], row]));
+  const mine = (group: string) =>
+    state.mine
+      .filter(item => item.group === group)
+      .map(
+        (item): ProblemRow => ({
+          id: item.id,
+          name: item.name,
+          rating: item.rating,
+          detail: firstLine(item.notes),
+          tooltip: item.reason,
+          status: group === 'saved' ? state.progress[item.id] : undefined,
+          removal: item.local ? 'remove' : group === 'started' ? 'dismiss' : undefined,
+        }),
+      );
+  const suggested = state.suggested.flatMap(({ id, reason }): ProblemRow[] => {
+    const row = byId.get(id);
+    return row ? [{ ...fromCatalog(row, state), tooltip: reason, removal: 'dismiss' }] : [];
+  });
+  const all: [SectionId, string, () => ProblemRow[], number, string?][] = [
+    ['started', 'In Progress', () => mine('started'), mine('started').length],
+    ['suggested', 'Suggested', () => suggested, catalog.rows.length, `rated around ${state.level}`],
+    ['saved', 'Saved', () => mine('saved'), mine('saved').length],
+    ['solved', 'Solved', () => mine('solved'), mine('solved').length],
+    ['all', 'All Problems', () => catalog.rows.map(row => fromCatalog(row, state)), catalog.rows.length],
+  ];
+  return all
+    .filter(([, , , size]) => size > 0)
+    .flatMap(([section, title, rows, , detail]) => {
+      const open = !closed.includes(section);
+      return [{ section, title, detail, open }, ...(open ? rows().map(row => ({ ...row, within: section })) : [])];
+    });
+}
+
+function search(catalog: CatalogData, state: ProblemsState, filters: Filters): ProblemRow[] {
+  // A number or an address names one problem. It goes first, or alone if nothing else matches.
+  const ref = parseProblemRef(filters.text);
+  const exact = ref && problemId(ref);
+  const words = filters.text.toLowerCase().split(/\s+/).filter(Boolean);
+  const wanted = filters.tags.map(tag => catalog.tags.indexOf(tag));
+  const anyRating = filters.from === LOW && filters.to === HIGH;
+  const saved = new Set(state.saved);
+  const mine = new Map(state.mine.map(item => [item.id, item]));
+  const allowed = (id: string) => {
+    const status = state.progress[id];
+    if (filters.progress === 'all') return true;
+    if (filters.progress === 'saved') return saved.has(id);
+    return filters.progress === 'unsolved' ? status !== 'solved' : status === filters.progress;
+  };
+  // Gym problems and very new ones are not in the problemset, but may be in the user's folder.
+  const listed = new Set(catalog.rows.map(row => row[0]));
+  const unlisted = state.mine.filter(item => !listed.has(item.id)).map((item): CatalogRow => [item.id, item.name, item.rating ?? 0, [], 0]);
+  const rows = [...unlisted, ...catalog.rows].filter(([id, name, rating, tags]) => {
+    if (wanted.some(tag => !tags.includes(tag)) || !allowed(id)) return false;
+    if (!anyRating && (rating < filters.from || rating > filters.to)) return false;
+    const text = `${id} ${name} ${mine.get(id)?.notes ?? ''}`.toLowerCase();
+    return words.every(word => text.includes(word)) || id === exact;
+  });
+  const compare = SORTS[filters.sort];
+  if (compare) rows.sort(compare);
+  const found = rows.findIndex(([id]) => id === exact);
+  if (found > 0) rows.unshift(...rows.splice(found, 1));
+  return rows.map(row => ({ ...fromCatalog(row, state), detail: firstLine(mine.get(row[0])?.notes) }));
+}
+
+function App({ catalog, state }: { catalog: CatalogData; state: ProblemsState }) {
+  const [filters, setFilters] = useState<Filters>({ ...DEFAULTS, ...vscode.getState()?.filters });
+  const [closed, setClosed] = useState<SectionId[]>(vscode.getState()?.closed ?? []);
+  const [showFilters, setShowFilters] = useState(false);
+  const list = useRef<HTMLDivElement>(null);
+
+  const change = (part: Partial<Filters>) => {
+    const next = { ...filters, ...part };
+    vscode.setState({ ...vscode.getState(), filters: next });
+    setFilters(next);
+  };
+  const toggle = (section: SectionId) => {
+    const next = closed.includes(section) ? closed.filter(id => id !== section) : [...closed, section];
+    vscode.setState({ ...vscode.getState(), closed: next });
+    setClosed(next);
+  };
+
+  const { text, tags, ...rest } = filters;
+  const filtered = tags.length > 0 || Object.entries(rest).some(([key, value]) => DEFAULTS[key as keyof Filters] !== value);
+  const searching = filtered || text.trim() !== '';
+  const rows = useMemo(
+    () => (searching ? search(catalog, state, filters) : sections(catalog, state, closed)),
+    [catalog, state, filters, closed, searching],
+  );
+  const openRandom = () => {
+    const problems = rows as ProblemRow[];
+    const unsolved = problems.filter(row => row.status !== 'solved');
+    const pool = unsolved.length ? unsolved : problems;
+    send({ type: 'open', id: pool[Math.floor(Math.random() * pool.length)].id });
+  };
+
+  return (
+    <>
+      <div class="search">
+        <input
+          type="text"
+          aria-label="Search problems"
+          placeholder="Search problems"
+          value={text}
+          onInput={e => change({ text: e.currentTarget.value })}
+          onKeyDown={e => {
+            if (e.key === 'ArrowDown') list.current?.focus();
+            else if (e.key === 'Escape') change({ text: '' });
+            else if (e.key === 'Enter' && searching && rows[0]) send({ type: 'open', id: (rows[0] as ProblemRow).id });
+            else return;
+            e.preventDefault();
+          }}
+        />
+        <IconButton icon={filtered ? 'filter-filled' : 'filter'} label="Filter" pressed={showFilters} onClick={() => setShowFilters(!showFilters)} />
+      </div>
+      {showFilters && <FilterForm filters={filters} tags={catalog.tags} onChange={change} />}
+      {state.error && <p class="error" role="alert">{state.error}</p>}
+      {searching && (
+        <div class="results">
+          <span role="status">
+            {rows.length.toLocaleString()} {rows.length === 1 ? 'problem' : 'problems'}
+          </span>
+          {rows.length > 1 && <button class="link" onClick={openRandom}>Open random</button>}
+          <button class="link" onClick={() => change(DEFAULTS)}>Clear</button>
+        </div>
+      )}
+      {!catalog.rows.length && !state.error && <p class="empty">{state.loading ? 'Loading problems…' : 'No problems loaded.'}</p>}
+      <List key={String(searching)} element={list} rows={rows} saved={state.saved} filters={filters} onToggle={toggle} />
+    </>
+  );
+}
+
+interface FilterFormProps {
+  filters: Filters;
+  tags: string[];
+  onChange: (part: Partial<Filters>) => void;
+}
+
+function FilterForm({ filters, tags, onChange }: FilterFormProps) {
+  const ratings = (from: number, to: number) => RATINGS.filter(r => r >= from && r <= to).map(r => <option value={r}>{r}</option>);
+  return (
+    <div class="filters">
+      <label for="from">Rating</label>
+      <div class="between">
+        <select id="from" aria-label="Lowest rating" value={filters.from} onChange={e => onChange({ from: Number(e.currentTarget.value) })}>
+          {ratings(LOW, filters.to)}
+        </select>
+        to
+        <select aria-label="Highest rating" value={filters.to} onChange={e => onChange({ to: Number(e.currentTarget.value) })}>
+          {ratings(filters.from, HIGH)}
+        </select>
+      </div>
+      <label for="tags">Tags</label>
+      <div>
+        <select
+          id="tags"
+          value=""
+          onChange={e => {
+            onChange({ tags: [...filters.tags, e.currentTarget.value] });
+            e.currentTarget.value = '';
+          }}
+        >
+          <option value="">{filters.tags.length ? 'Add another' : 'Any'}</option>
+          {tags.filter(tag => !filters.tags.includes(tag)).map(tag => <option value={tag}>{tag}</option>)}
+        </select>
+        {filters.tags.map(tag => (
+          <button class="tag" key={tag} aria-label={`Remove tag ${tag}`} onClick={() => onChange({ tags: filters.tags.filter(t => t !== tag) })}>
+            {tag}
+            <Icon name="close" />
+          </button>
+        ))}
+      </div>
+      <label for="status">Status</label>
+      <select id="status" value={filters.progress} onChange={e => onChange({ progress: e.currentTarget.value as Progress })}>
+        <option value="all">Any</option>
+        <option value="unsolved">Not solved</option>
+        <option value="tried">Tried</option>
+        <option value="solved">Solved</option>
+        <option value="saved">Saved</option>
+      </select>
+      <label for="sort">Sort by</label>
+      <select id="sort" value={filters.sort} onChange={e => onChange({ sort: e.currentTarget.value as Sort })}>
+        <option value="newest">Newest</option>
+        <option value="popular">Most solved</option>
+        <option value="easiest">Easiest</option>
+        <option value="hardest">Hardest</option>
+      </select>
+    </div>
+  );
+}
+
+interface ListProps {
+  element: { current: HTMLDivElement | null };
+  rows: Row[];
+  saved: string[];
+  filters: Filters;
+  onToggle: (section: SectionId) => void;
+}
+
+/** Works like VS Code's own trees. Draws only the rows in view, since there are over ten thousand. */
+function List({ element, rows, saved, filters, onToggle }: ListProps) {
+  const [view, setView] = useState({ top: 0, height: 600 });
+  // By key, because rows come and go above it.
+  const [selected, setSelected] = useState<{ key: string; position: number } | undefined>();
+  const found = selected ? rows.findIndex(row => keyOf(row) === selected.key) : -1;
+  // If the selected row is gone, the one that took its place is next.
+  const current = !selected ? -1 : found >= 0 ? found : Math.min(selected.position, rows.length - 1);
+  const setCurrent = (position: number) => setSelected(rows[position] && { key: keyOf(rows[position]), position });
+  const savedIds = useMemo(() => new Set(saved), [saved]);
+
+  useEffect(() => {
+    const list = element.current!;
+    const observer = new ResizeObserver(() => setView({ top: list.scrollTop, height: list.clientHeight }));
+    observer.observe(list);
+    return () => observer.disconnect();
+  }, []);
+  useEffect(() => {
+    element.current!.scrollTop = 0;
+    setCurrent(-1);
+    // New progress must not throw the reader back to the top, so only new filters do.
+  }, [filters]);
+
+  // Rows added or removed above the ones in view must not move them.
+  const previous = useRef(rows);
+  useLayoutEffect(() => {
+    const list = element.current!;
+    const anchor = previous.current[Math.ceil(list.scrollTop / ROW)];
+    const before = Math.ceil(list.scrollTop / ROW);
+    const after = anchor && list.scrollTop > 0 ? rows.findIndex(row => keyOf(row) === keyOf(anchor)) : -1;
+    if (after >= 0 && after !== before) list.scrollTop += (after - before) * ROW;
+    previous.current = rows;
+  }, [rows]);
+
+  const act = (row: Row | undefined) => {
+    if (!row) return;
+    if ('section' in row) onToggle(row.section);
+    else send({ type: 'open', id: row.id });
+  };
+  const move = (to: number) => {
+    const next = Math.max(0, Math.min(rows.length - 1, to));
+    const list = element.current!;
+    setCurrent(next);
+    if (next * ROW < list.scrollTop) list.scrollTop = next * ROW;
+    else if ((next + 1) * ROW > list.scrollTop + list.clientHeight) list.scrollTop = (next + 1) * ROW - list.clientHeight;
+  };
+  const onKeyDown = (event: KeyboardEvent) => {
+    // Buttons inside a row handle their own keys.
+    if (event.target !== event.currentTarget) return;
+    const row = rows[current];
+    const page = Math.floor(view.height / ROW);
+    const moves: Record<string, number> = {
+      ArrowDown: current + 1,
+      ArrowUp: current - 1,
+      PageDown: current + page,
+      PageUp: current - page,
+      Home: 0,
+      End: rows.length - 1,
+    };
+    if (event.key in moves) move(moves[event.key]);
+    else if (event.key === 'Enter' || (event.key === ' ' && row && 'section' in row)) act(row);
+    else if (event.key === 'ArrowLeft' && row) {
+      if (!('section' in row)) move(rows.findLastIndex((other, i) => i < current && 'section' in other));
+      else if (row.open) onToggle(row.section);
+    } else if (event.key === 'ArrowRight' && row && 'section' in row) {
+      if (row.open) move(current + 1);
+      else onToggle(row.section);
+    } else if (event.key === 's' && row && !('section' in row)) send({ type: 'save', id: row.id });
+    else return;
+    event.preventDefault();
+  };
+
+  const first = Math.max(0, Math.floor(view.top / ROW) - 5);
+  const last = Math.min(rows.length, Math.ceil((view.top + view.height) / ROW) + 5);
+  return (
+    <div
+      class={`list${rows[0] && 'section' in rows[0] ? '' : ' flat'}`}
+      ref={element}
+      tabIndex={0}
+      role="tree"
+      aria-label="Problems"
+      aria-activedescendant={current >= 0 ? `row-${current}` : undefined}
+      onKeyDown={onKeyDown}
+      onFocus={e => e.target === e.currentTarget && current < 0 && setCurrent(first ? first + 5 : 0)}
+      onScroll={e => setView({ top: e.currentTarget.scrollTop, height: e.currentTarget.clientHeight })}
+    >
+      <div style={{ height: `${rows.length * ROW}px` }} />
+      {rows.slice(first, last).map((row, i) => {
+        const position = first + i;
+        const isSection = 'section' in row;
+        return (
+          <div
+            key={keyOf(row)}
+            id={`row-${position}`}
+            class={`row${isSection ? ' section' : ''}${position === current ? ' current' : ''}`}
+            role="treeitem"
+            aria-level={isSection ? 1 : 2}
+            aria-expanded={isSection ? row.open : undefined}
+            aria-selected={position === current}
+            style={{ top: `${position * ROW}px` }}
+            title={isSection ? undefined : [`${row.id}. ${row.name}`, row.tooltip].filter(Boolean).join('\n')}
+            // Set before focus arrives, so focusing the list does not pick another row.
+            onMouseDown={() => setCurrent(position)}
+            onClick={() => act(row)}
+          >
+            {isSection ? <SectionLine row={row} /> : <ProblemLine row={row} saved={savedIds.has(row.id)} />}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+const SectionLine = ({ row }: { row: SectionRow }) => (
+  <>
+    <Icon name={row.open ? 'chevron-down' : 'chevron-right'} />
+    <span>{row.title}</span>
+    <span class="detail note">{row.detail}</span>
+    {row.section === 'suggested' && (
+      <Tools>
+        <IconButton icon="settings" label="Change rating" onClick={() => send({ type: 'pick-level' })} />
+        <IconButton icon="refresh" label="Suggest others" onClick={() => send({ type: 'shuffle' })} />
+      </Tools>
+    )}
+  </>
+);
+
+const ProblemLine = ({ row, saved }: { row: ProblemRow; saved: boolean }) => (
+  <>
+    <span class="name">{row.name}</span>
+    <span class="detail">{row.id}</span>
+    <span class="detail note">{row.detail}</span>
+    <Tools>
+      <IconButton icon={saved ? 'star-full' : 'star-empty'} label={saved ? 'Remove from Saved' : 'Save'} pressed={saved} onClick={() => send({ type: 'save', id: row.id })} />
+      {row.removal === 'dismiss' && <IconButton icon="close" label="Don't show again" onClick={() => send({ type: 'dismiss', id: row.id })} />}
+      {row.removal === 'remove' && <IconButton icon="trash" label="Remove from folder" onClick={() => send({ type: 'remove', id: row.id })} />}
+    </Tools>
+    {row.status && <i class={`codicon codicon-${row.status === 'solved' ? 'check' : 'circle-small-filled'} ${row.status}`} role="img" aria-label={row.status} />}
+    {row.rating ? <Rating value={row.rating} /> : null}
+  </>
+);
+
+/** Actions for one row. They must not also open or fold it. */
+const Tools = ({ children }: { children: ComponentChildren }) => (
+  <span class="tools" onClick={event => event.stopPropagation()}>
+    {children}
+  </span>
+);
+
+const root = document.getElementById('root')!;
+let catalog: CatalogData = { type: 'catalog', rows: [], tags: [] };
+let state: ProblemsState | undefined;
+window.addEventListener('message', event => {
+  const message = event.data as CatalogData | ProblemsState;
+  if (message.type === 'catalog') catalog = message;
+  else state = message;
+  if (state) render(<App catalog={catalog} state={state} />, root);
+});
+send({ type: 'ready' });

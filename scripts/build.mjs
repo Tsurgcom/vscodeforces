@@ -1,0 +1,40 @@
+import { build, context } from 'esbuild';
+import { cp, mkdir, readdir, rm } from 'node:fs/promises';
+
+const production = process.argv.includes('--production');
+const common = { bundle: true, minify: production, sourcemap: production ? false : 'linked', logLevel: 'warning' };
+
+if (process.argv.includes('--tests')) {
+  const files = (await readdir('test')).filter(f => f.endsWith('.test.ts')).map(f => `test/${f}`);
+  await rm('dist-test', { recursive: true, force: true });
+  await build({ ...common, entryPoints: files, outdir: 'dist-test', platform: 'node', format: 'cjs' });
+  process.exit();
+}
+
+await rm('dist', { recursive: true, force: true });
+await mkdir('dist/codicons', { recursive: true });
+await Promise.all([
+  cp('node_modules/@vscode/codicons/dist/codicon.css', 'dist/codicons/codicon.css'),
+  cp('node_modules/@vscode/codicons/dist/codicon.ttf', 'dist/codicons/codicon.ttf'),
+]);
+
+const configs = [
+  { ...common, entryPoints: ['src/extension.ts'], outfile: 'dist/extension.js', platform: 'node', format: 'cjs', target: 'node20', external: ['vscode'] },
+  { ...common, entryPoints: ['page/page.ts'], outfile: 'dist/page.js', platform: 'browser', format: 'iife', globalName: 'CodeforcesPage', target: 'chrome128', sourcemap: false },
+  {
+    ...common,
+    entryPoints: ['webview/solve.tsx', 'webview/problems.tsx', 'webview/statement.tsx'],
+    outdir: 'dist',
+    platform: 'browser',
+    format: 'iife',
+    target: 'chrome128',
+    loader: { '.woff2': 'file', '.woff': 'empty', '.ttf': 'empty' },
+    assetNames: 'fonts/[name]',
+  },
+];
+
+if (process.argv.includes('--watch')) {
+  for (const config of configs) await (await context({ ...config, logLevel: 'info' })).watch();
+} else {
+  await Promise.all(configs.map(config => build(config)));
+}

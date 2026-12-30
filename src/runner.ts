@@ -1,0 +1,239 @@
+import { spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { mkdir, mkdtemp, open, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { availableParallelism, tmpdir } from 'node:os';
+import { basename, dirname, join, resolve } from 'node:path';
+import { sameOutput } from './checker';
+import { javaClasses } from './java';
+import { type Language, isInstalled } from './languages';
+import type { TestCase, TestResult } from './model';
+
+const OUTPUT_LIMIT = 8 * 1024 * 1024;
+const COMPILE_TIMEOUT = 60_000;
+/** Two parallel runs at most, so tests do not slow each other into a false time limit. */
+const PARALLEL = availableParallelism() >= 4 ? 2 : 1;
+
+interface Finished {
+  code: number | null;
+  signal: string | null;
+  stdout: string;
+  stderr: string;
+  ms: number;
+  ended: 'exit' | 'timeout' | 'overflow' | 'aborted';
+}
+
+interface ExecOptions {
+  cwd: string;
+  input?: string;
+  timeoutMs: number;
+  signal?: AbortSignal;
+}
+
+/** Runs a program without a shell, and takes its whole process tree down when it must stop. */
+export async function exec(command: string[], options: ExecOptions): Promise<Finished> {
+  // Input comes from a real file, the way the judge does it. Node connects its own
+  // pipes through sockets, and programs that open /dev/stdin fail on those.
+  const folder = await mkdtemp(join(tmpdir(), 'codeforces-studio-'));
+  try {
+    const file = join(folder, 'input');
+    await writeFile(file, options.input ?? '');
+    const input = await open(file, 'r');
+    try {
+      return await run(command, options, input.fd);
+    } finally {
+      await input.close();
+    }
+  } finally {
+    await rm(folder, { recursive: true, force: true });
+  }
+}
+
+function run(command: string[], options: ExecOptions, stdin: number): Promise<Finished> {
+  return new Promise((resolve, reject) => {
+    const posix = process.platform !== 'win32';
+    const started = performance.now();
+    const child = spawn(command[0], command.slice(1), {
+      cwd: options.cwd,
+      detached: posix,
+      windowsHide: true,
+      stdio: [stdin, 'pipe', 'pipe'],
+    });
+    let ended: Finished['ended'] = 'exit';
+    let size = 0;
+    const out: Buffer[] = [];
+    const err: Buffer[] = [];
+
+    const kill = (reason: Finished['ended']) => {
+      if (ended !== 'exit' || child.pid === undefined) return;
+      ended = reason;
+      if (posix) {
+        try {
+          process.kill(-child.pid, 'SIGKILL');
+        } catch {
+          child.kill('SIGKILL');
+        }
+      } else {
+        spawn('taskkill', ['/pid', String(child.pid), '/t', '/f'], { windowsHide: true }).on('error', () => child.kill());
+      }
+    };
+    const collect = (into: Buffer[]) => (chunk: Buffer) => {
+      size += chunk.length;
+      if (size > OUTPUT_LIMIT) kill('overflow');
+      else into.push(chunk);
+    };
+    const abort = () => kill('aborted');
+    const timer = setTimeout(() => kill('timeout'), options.timeoutMs);
+    const cleanup = () => {
+      clearTimeout(timer);
+      options.signal?.removeEventListener('abort', abort);
+    };
+
+    options.signal?.addEventListener('abort', abort);
+    if (options.signal?.aborted) abort();
+    child.stdout!.on('data', collect(out));
+    child.stderr!.on('data', collect(err));
+    child.on('error', (error: NodeJS.ErrnoException) => {
+      cleanup();
+      reject(error.code === 'ENOENT' ? notInstalled(command[0]) : error);
+    });
+    child.on('exit', () => {
+      // A process it left behind may hold the pipes open for as long as it likes.
+      const release = () => [child.stdout, child.stderr].forEach(pipe => pipe!.destroy());
+      setTimeout(release, ended === 'exit' ? 1_000 : 0).unref();
+    });
+    child.on('close', (code, signal) => {
+      cleanup();
+      resolve({
+        code,
+        signal,
+        ended,
+        stdout: Buffer.concat(out).toString('utf8'),
+        stderr: Buffer.concat(err).toString('utf8'),
+        ms: Math.round(performance.now() - started),
+      });
+    });
+  });
+}
+
+const notInstalled = (program: string) => new Error(`"${program}" is not installed or not on your PATH.`);
+
+export interface Built {
+  command: string[];
+  warnings: string;
+}
+
+export class CompileError extends Error {}
+
+/** The source with every local file it includes, so a change in any of them means a new build. */
+async function withIncludes(file: string, seen = new Set<string>()): Promise<string[]> {
+  if (seen.has(file)) return [];
+  seen.add(file);
+  const source = await readFile(file, 'utf8');
+  const parts = [source];
+  for (const [, name] of source.matchAll(/^[ \t]*#[ \t]*include[ \t]*"([^"\n]+)"/gm)) {
+    parts.push(...(await withIncludes(resolve(dirname(file), name), seen).catch(() => [])));
+  }
+  return parts;
+}
+
+/** Compiles a solution, or reuses the last build when neither the sources nor the command changed. */
+export async function build(language: Language, file: string, buildRoot: string, signal?: AbortSignal): Promise<Built> {
+  if (!language.run.length) throw new Error('This language has no "run" command. Add one in codeforces.languages.');
+  const sources = await withIncludes(file);
+  const hash = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex').slice(0, 16);
+  const owner = hash(file);
+  const outDir = join(buildRoot, `${owner}-${hash([language.compile, sources])}`);
+  const classes = javaClasses(sources[0]);
+  const fill = (dir: string) => (arg: string) =>
+    arg
+      .replaceAll('${file}', file)
+      .replaceAll('${classFile}', join(dir, `${classes.file}.java`))
+      .replaceAll('${mainClass}', classes.main)
+      .replaceAll('${outDir}', dir)
+      .replaceAll('${out}', join(dir, process.platform === 'win32' ? 'main.exe' : 'main'));
+  const command = language.run.map(fill(outDir));
+  if (!language.compile?.length) {
+    if (!(await isInstalled(command[0]))) throw notInstalled(command[0]);
+    return { command, warnings: '' };
+  }
+
+  const log = join(outDir, 'compiler.log');
+  if (await stat(log).catch(() => undefined)) return { command, warnings: await readFile(log, 'utf8') };
+
+  // Build next door and move into place, so an interrupted build is never mistaken for a good one.
+  // Every build has a folder of its own: another one of the same file may be running.
+  await mkdir(buildRoot, { recursive: true });
+  const temporary = await mkdtemp(join(buildRoot, 'new-'));
+  try {
+    // Java wants a file named after its public class, whatever yours is called.
+    if (language.compile.some(arg => arg.includes('${classFile}'))) await writeFile(fill(temporary)('${classFile}'), sources[0]);
+    const result = await exec(language.compile.map(fill(temporary)), { cwd: dirname(file), timeoutMs: COMPILE_TIMEOUT, signal });
+    const output = (result.stderr + result.stdout)
+      .trim()
+      .replaceAll(file, basename(file))
+      .replaceAll(fill(temporary)('${classFile}'), basename(file));
+    if (result.ended === 'timeout') throw new CompileError(`The compiler was stopped after ${COMPILE_TIMEOUT / 1000} s.`);
+    if (result.ended !== 'exit' || result.code !== 0) throw new CompileError(output || `The compiler exited with code ${result.code}.`);
+    await writeFile(join(temporary, 'compiler.log'), output);
+    try {
+      await rename(temporary, outDir);
+    } catch (error) {
+      // Another run of the same source may have got there first. Its build is as good.
+      if (!(await stat(log).catch(() => undefined))) throw error;
+    }
+    await removeOldBuilds(buildRoot, owner, basename(outDir));
+    return { command, warnings: output };
+  } finally {
+    await rm(temporary, { recursive: true, force: true });
+  }
+}
+
+/** Keeps one build per solution, and clears what interrupted builds left behind. */
+async function removeOldBuilds(buildRoot: string, owner: string, current: string) {
+  const day = 24 * 3600_000;
+  for (const name of await readdir(buildRoot)) {
+    const folder = join(buildRoot, name);
+    const age = Date.now() - ((await stat(folder).catch(() => undefined))?.mtimeMs ?? Date.now());
+    const replaced = name.startsWith(`${owner}-`) && name !== current;
+    const abandoned = !/^[0-9a-f]{16}-/.test(name) && age > day;
+    if (replaced || abandoned || age > 30 * day) await rm(folder, { recursive: true, force: true }).catch(() => {});
+  }
+}
+
+/** Codeforces gives solutions 256 MB of stack. Most systems give 8, too little for deep recursion. */
+const withBigStack = (command: string[]) =>
+  process.platform === 'win32'
+    ? command
+    : ['/bin/sh', '-c', 'ulimit -s 262144 2>/dev/null || ulimit -s "$(ulimit -H -s)" 2>/dev/null; exec "$@"', 'sh', ...command];
+
+export async function runTest(
+  command: string[],
+  test: Pick<TestCase, 'input' | 'expected'>,
+  cwd: string,
+  timeLimitMs: number,
+  signal?: AbortSignal,
+  real = false,
+): Promise<TestResult> {
+  // Let slow solutions run past the limit: "1.3 s of 1 s" says more than "too slow".
+  const result = await exec(withBigStack(command), { cwd, input: test.input, timeoutMs: timeLimitMs * 2 + 500, signal });
+  // The shell that starts it reports a missing program this way.
+  if (result.code === 127 && !(await isInstalled(command[0]))) throw notInstalled(command[0]);
+  const base = { ms: result.ms, stdout: result.stdout, stderr: result.stderr };
+  if (result.ended === 'aborted') return { ...base, outcome: 'stopped' };
+  if (result.ended === 'overflow') return { ...base, outcome: 'too-much-output' };
+  if (result.ended === 'timeout') return { ...base, outcome: 'timeout' };
+  if (result.code !== 0) {
+    return { ...base, outcome: 'crashed', exit: result.signal ?? `exit code ${result.code}` };
+  }
+  if (result.ms > timeLimitMs) return { ...base, outcome: 'timeout' };
+  if (!test.expected.trim()) return { ...base, outcome: 'finished' };
+  return { ...base, real, outcome: sameOutput(test.expected, result.stdout, real) ? 'passed' : 'wrong' };
+}
+
+export async function runAll<T extends TestCase>(tests: T[], each: (test: T) => Promise<void>): Promise<void> {
+  const queue = [...tests];
+  const worker = async () => {
+    for (let test = queue.shift(); test; test = queue.shift()) await each(test);
+  };
+  await Promise.all(Array.from({ length: PARALLEL }, worker));
+}

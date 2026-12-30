@@ -138,6 +138,8 @@ function run(command: string[], options: ExecOptions, stdin: number | 'pipe', on
     });
     child.on('close', (code, signal) => {
       cleanup();
+      // It may have left something behind that does not even hold the pipes.
+      if (!windows) killGroup();
       resolve({
         code,
         signal,
@@ -173,7 +175,7 @@ export async function build(language: Language, file: string, buildRoot: string,
   const owner = hash(file);
   // Other files may have changed as well, and there is no telling which ones count.
   const always = language.compile?.length && (await mayNeedOthers(file, sources[0])) ? randomUUID() : undefined;
-  const outDir = join(buildRoot, `${owner}-${hash([language.compile, sources, always])}`);
+  let outDir = join(buildRoot, `${owner}-${hash([language.compile, sources, always])}`);
   const classes = javaClasses(sources[0]);
   // Many compilers on Windows only find files whose path fits the language of the system. They run in its folder.
   const toCompile = windows && /[^\x00-\x7f]/.test(dirname(file)) ? basename(file) : file;
@@ -184,17 +186,18 @@ export async function build(language: Language, file: string, buildRoot: string,
       .replaceAll('${mainClass}', classes.main)
       .replaceAll('${outDir}', dir)
       .replaceAll('${out}', join(dir, windows ? 'main.exe' : 'main'));
-  const command = language.run.map(fill(outDir));
+  const command = () => language.run.map(fill(outDir));
   if (!language.compile?.length) {
-    if (!(await isInstalled(command[0]))) throw notInstalled(command[0]);
-    return { command, warnings: '' };
+    const [program] = command();
+    if (!(await isInstalled(program))) throw notInstalled(program);
+    return { command: command(), warnings: '' };
   }
 
-  const log = join(outDir, 'compiler.log');
-  if (await stat(log).catch(() => undefined)) {
+  const log = () => join(outDir, 'compiler.log');
+  if (await stat(log()).catch(() => undefined)) {
     // Builds nobody uses are removed by their date.
     await utimes(outDir, new Date(), new Date()).catch(() => {});
-    return { command, warnings: await readFile(log, 'utf8') };
+    return { command: command(), warnings: await readFile(log(), 'utf8') };
   }
 
   // Build next door and move into place, so an interrupted build is never mistaken for a good one.
@@ -212,10 +215,13 @@ export async function build(language: Language, file: string, buildRoot: string,
     if (result.ended === 'timeout') throw new CompileError(`The compiler was stopped after ${COMPILE_TIMEOUT / 1000} s.`);
     if (result.ended !== 'exit' || result.code !== 0) throw new CompileError(output || `The compiler exited with code ${result.code}.`);
     await writeFile(join(temporary, 'compiler.log'), output);
+    // Saved while it was compiled, so there is no telling which code this is. Nobody may find it again.
+    const after = await sourcesOf(file, language.compile).catch(() => []);
+    if (hash(after) !== hash(sources)) outDir = join(buildRoot, `${owner}-${hash(randomUUID())}`);
     // Another run of the same source may have got there first. Its build is as good.
-    await move(temporary, outDir, () => stat(log).then(() => true, () => false));
+    await move(temporary, outDir, () => stat(log()).then(() => true, () => false));
     await removeOldBuilds(buildRoot, owner, basename(outDir));
-    return { command, warnings: output };
+    return { command: command(), warnings: output };
   } finally {
     await discard(temporary);
   }
@@ -279,7 +285,7 @@ export async function runTest(
   cwd: string,
   timeLimitMs: number,
   signal?: AbortSignal,
-  real = false,
+  real?: number,
   check?: (output: string) => Promise<Partial<TestResult> & Pick<TestResult, 'outcome'>>,
 ): Promise<TestResult> {
   const result = await execute(command, { cwd, input: test.input, timeoutMs: killAfter(timeLimitMs), signal });

@@ -95,7 +95,7 @@ test('a checker that breaks is never a wrong answer', async () => {
 test('a run is judged by the checker, but only if it ended well', async () => {
   const solution = await program('sol.py', 'print(input()[::-1])');
   const seen: string[] = [];
-  const run = (input: string) => runTest(solution.command, sample(input, 'x'), folder, 5000, undefined, false, async output => (seen.push(output.trim()), { outcome: 'passed', by: 'checker' }));
+  const run = (input: string) => runTest(solution.command, sample(input, 'x'), folder, 5000, undefined, undefined, async output => (seen.push(output.trim()), { outcome: 'passed', by: 'checker' }));
   assert.equal((await run('abc')).outcome, 'passed');
   assert.equal((await run('')).outcome, 'crashed');
   assert.deepEqual(seen, ['cba']);

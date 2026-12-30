@@ -83,8 +83,8 @@ export interface TestResult {
   limitMs?: number;
   /** Exit code or signal, when the program did not end cleanly. */
   exit?: string;
-  /** The answer is a real number, compared with a tolerance. */
-  real?: boolean;
+  /** The answer is a real number, which may be off by this much. */
+  real?: number;
   /** Set when the user's own program decided, and not a comparison with the expected output. */
   by?: 'checker' | 'judge';
   /** What that program said. */

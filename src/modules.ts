@@ -86,6 +86,8 @@ function copes(lines: Line[], at: number): boolean {
 }
 
 interface Module {
+  /** Where it is, unless it is a plain folder. */
+  path?: string;
   source: string;
   package: boolean;
 }
@@ -112,7 +114,7 @@ class Modules {
       for (const { path, inside } of candidates) {
         const source = await readFile(path, 'utf8').catch(() => undefined);
         if (source === undefined) continue;
-        module = { source: source.replace(/^\uFEFF/, ''), package: inside !== undefined };
+        module = { path, source: source.replace(/^\uFEFF/, ''), package: inside !== undefined };
         next = inside ? [inside] : [];
         break;
       }
@@ -182,6 +184,7 @@ ${[...modules].map(([name, module]) => `        '${name}': (${module.package ? '
 
     def exec_module(self, module):
         name = module.__name__
+        module.__file__ = __file__
         exec(compile(self.sources[name][1], name + '.py', 'exec', dont_inherit=True), module.__dict__)
 
 
@@ -199,8 +202,7 @@ function firstStatement(source: string): number {
   return lines[i]?.start ?? source.length;
 }
 
-export async function mergeModules(file: string, env: NodeJS.ProcessEnv = process.env): Promise<Merged> {
-  const source = await readFile(file, 'utf8');
+async function findModules(file: string, source: string, env: NodeJS.ProcessEnv): Promise<Map<string, Module>> {
   const shared = (env.PYTHONPATH ?? '').split(delimiter).filter(path => path && !/[\\/](site|dist)-packages\b/.test(path));
   const added = [...source.matchAll(/^[^#\n]*\bsys\.path\.(?:append\(|insert\(\s*\d+\s*,)\s*r?(['"])(.+?)\1\s*\)/gm)].map(match => match[2]);
   // A path that is worked out, from `__file__` for instance, nearly always leads to a folder above.
@@ -208,18 +210,30 @@ export async function mergeModules(file: string, env: NodeJS.ProcessEnv = proces
   if (worked) added.push('..', join('..', '..'));
   const modules = new Modules([dirname(file), ...[...shared, ...added].map(path => resolve(dirname(file), path))]);
   await modules.follow(source, '');
-  if (!modules.found.size) return { source, code: source };
-  const at = firstStatement(source);
+  return modules.found;
+}
+
+/** The files of the user's own modules that a solution loads. */
+export const modulesOf = async (file: string, env: NodeJS.ProcessEnv = process.env): Promise<string[]> =>
+  [...(await findModules(file, await readFile(file, 'utf8'), env)).values()].flatMap(({ path }) => path ?? []);
+
+export async function mergeModules(file: string, env: NodeJS.ProcessEnv = process.env): Promise<Merged> {
+  const source = await readFile(file, 'utf8');
+  const modules = await findModules(file, source, env);
+  if (!modules.size) return { source, code: source };
+  // A byte order mark may only stand at the very beginning, and is not needed there.
+  const text = source.replace(/^\uFEFF/, '');
+  const at = firstStatement(text);
   const newline = source.includes('\r\n') ? '\r\n' : '\n';
-  const head = loader(modules.found).replace(/\r?\n/g, newline);
-  return { source, code: source.slice(0, at) + head + source.slice(at) };
+  const head = loader(modules).replace(/\r?\n/g, newline);
+  return { source, code: text.slice(0, at) + head + text.slice(at) };
 }
 
 /** Checks the grammar, which is all there is to compile. */
 export const SYNTAX_CHECK = `import sys
 path = sys.argv[1]
 try:
-    compile(open(path, encoding='utf-8').read(), path, 'exec', dont_inherit=True)
+    compile(open(path, encoding='utf-8-sig').read(), path, 'exec', dont_inherit=True)
 except SyntaxError as error:
     sys.exit('line %s: %s' % (error.lineno, error.msg))
 `;

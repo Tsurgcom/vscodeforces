@@ -2,9 +2,9 @@ import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { discard } from './files';
-import { MergeError, type Merged, judgeCommand, mergeIncludes } from './includes';
+import { MergeError, type Merged, includedBy, judgeCommand, mergeIncludes } from './includes';
 import type { Language } from './languages';
-import { SYNTAX_CHECK, isPython, mergeModules } from './modules';
+import { SYNTAX_CHECK, isPython, mergeModules, modulesOf } from './modules';
 import { CompileError, build, exec } from './runner';
 
 /** Codeforces takes no more than 64 KB. */
@@ -18,6 +18,12 @@ export async function merge(file: string, language: Language): Promise<Merged> {
   if (isPython(file)) return mergeModules(file);
   const source = await readFile(file, 'utf8');
   return { source, code: source };
+}
+
+/** The solution and the user's own files that go into it. */
+export async function filesOf(file: string, language: Language): Promise<string[]> {
+  if (isC(file)) return [...(await includedBy(file, language.compile)).keys()];
+  return isPython(file) ? [file, ...(await modulesOf(file))] : [file];
 }
 
 export function checkSize(code: string) {

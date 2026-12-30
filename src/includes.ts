@@ -173,24 +173,25 @@ async function findInclude(name: string, angled: boolean, from: string, folders:
   return undefined;
 }
 
-/** The source and every file of the user's that it may include, to notice a change in any of them. */
-export async function sourcesOf(file: string, compile?: string[]): Promise<string[]> {
+/** The source and every file of the user's that it may include, by path. */
+export async function includedBy(file: string, compile?: string[]): Promise<Map<string, string>> {
   const folders = includeFolders(compile, dirname(file));
-  const seen = new Set<string>();
-  const parts: string[] = [];
+  const found = new Map<string, string>();
   const visit = async (path: string) => {
-    if (seen.has(path)) return;
-    seen.add(path);
+    if (found.has(path)) return;
     const source = await readFile(path, 'utf8');
-    parts.push(source);
+    found.set(path, source);
     for (const [, quoted, angled] of source.matchAll(/^[ \t]*#[ \t]*include[ \t]*(?:"([^"\n]+)"|<([^>\n]+)>)/gm)) {
       const next = await findInclude(quoted ?? angled, !quoted, path, folders);
       if (next) await visit(next).catch(() => {});
     }
   };
   await visit(file);
-  return parts;
+  return found;
 }
+
+/** The texts of all these files, to notice a change in any of them. */
+export const sourcesOf = async (file: string, compile?: string[]) => [...(await includedBy(file, compile)).values()];
 
 /** The macros a compile command sets with `-D`. The judge does not have them. */
 function localMacros(compile: string[] = []): string[] {

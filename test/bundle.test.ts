@@ -2,11 +2,11 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, join, relative } from 'node:path';
 import { after, test } from 'node:test';
-import { checkSize, compileAlone, merge } from '../src/bundle';
+import { checkSize, compileAlone, filesOf, merge } from '../src/bundle';
 import { evaluate, judgeCommand, mergeIncludes, scan, sourcesOf } from '../src/includes';
-import { builtinLanguages, isInstalled } from '../src/languages';
+import { type Language, builtinLanguages, isInstalled } from '../src/languages';
 import { importsOf, mergeModules } from '../src/modules';
 import { loadedFile, mayNeedOthers } from '../src/others';
 
@@ -245,4 +245,38 @@ test('a library found by a path that is worked out goes along', async t => {
   assert.notEqual(code, source);
   const alone = await folder({ 'deep/er/A.py': code });
   assert.equal(execFileSync(python, [join(alone, 'deep/er/A.py')], { encoding: 'utf8' }).trim(), '7');
+});
+
+test('Python files that begin with a byte order mark, and modules that ask where they are', async t => {
+  const [python] = builtinLanguages.python.run;
+  if (!(await isInstalled(python))) return t.skip(`${python} is not installed`);
+  const root = await folder({
+    'a.py': '\uFEFFfrom lib import x\nprint(x)\n',
+    'lib.py': 'import os\nx = os.path.basename(os.path.abspath(__file__))[-3:]\n',
+  });
+  const path = join(root, 'a.py');
+  const { code } = await mergeModules(path, {});
+  assert.equal(await compileAlone(path, builtinLanguages.python, code), undefined);
+  assert.equal(await compileAlone(path, builtinLanguages.python, '\uFEFFx = 1\n'), undefined);
+  const alone = await folder({ 'a.py': code });
+  assert.equal(execFileSync(python, [join(alone, 'a.py')], { encoding: 'utf8' }).trim(), '.py');
+});
+
+test('the files that go into a solution are known, to save them first', async () => {
+  const root = await folder({
+    'a.cpp': '#ifdef LOCAL\n#include "dbg.h"\n#endif\n#include "lib/x.h"\n#include <vector>\n',
+    'dbg.h': '',
+    'lib/x.h': '#include "y.h"\n',
+    'lib/y.h': '',
+    'other.h': '',
+    'a.py': 'import m.n\n',
+    'm/n.py': '',
+    'm/__init__.py': '',
+    'other.py': '',
+    'a.js': '',
+  });
+  const names = async (name: string, language: Language) => (await filesOf(join(root, name), language)).map(path => relative(root, path).replaceAll('\\', '/')).sort();
+  assert.deepEqual(await names('a.cpp', builtinLanguages.cpp), ['a.cpp', 'dbg.h', 'lib/x.h', 'lib/y.h']);
+  assert.deepEqual(await names('a.py', builtinLanguages.python), ['a.py', 'm/__init__.py', 'm/n.py']);
+  assert.deepEqual(await names('a.js', builtinLanguages.javascript), ['a.js']);
 });

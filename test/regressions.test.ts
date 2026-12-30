@@ -94,13 +94,28 @@ test('languages are found on the submit menu and by extension', () => {
 
 test('real answers', () => {
   assert.ok(!sameOutput('5', '5.0'), 'a whole number was asked for');
-  assert.ok(sameOutput('0', '0.0000000000', true));
-  assert.ok(!sameOutput('5', '6', true));
-  assert.ok(asksForReals('if its absolute or relative error does not exceed 10^-6'));
-  assert.ok(!asksForReals('an absolute value'));
+  assert.ok(sameOutput('0', '0.0000000000', 1e-6));
+  assert.ok(!sameOutput('5', '6', 1e-6));
+  assert.equal(asksForReals('an absolute value'), undefined);
   const wrong = (expected: string, actual: string) => markOutput(expected, actual).flat().filter(p => p.wrong).map(p => p.text);
   assert.deepEqual(wrong('1 2 3', '1\n2\n4'), ['4']);
   assert.deepEqual(wrong('1\n2', '\n1\n2'), []);
+});
+
+test('real answers are as exact as the statement wants them', () => {
+  const asks = (text: string) => asksForReals(`Your answer is considered correct if its absolute or relative error ${text}`);
+  assert.equal(asks('does not exceed 10^-6.'), 1e-6);
+  assert.equal(asks('does not exceed $$$10^{-9}$$$. Formally, let your answer be $$$a$$$'), 1e-9);
+  assert.equal(asks('won\'t exceed <span class="tex-span">10<sup class="upper-index"> - 4</sup></span>.'), 1e-4);
+  assert.equal(asks('is at most 1e-7'), 1e-7);
+  assert.equal(asks('is small'), 1e-6);
+  // What `cout` prints without being told how many digits.
+  assert.ok(!sameOutput('0.333333333333', '0.333333', 1e-9));
+  assert.ok(sameOutput('0.333333333333', '0.3333333334', 1e-9));
+  assert.ok(sameOutput('0.33333', '0.33335', 1e-4));
+  // A sample may show fewer digits than are asked for.
+  assert.ok(sameOutput('0.333333', '0.333333333333', 1e-9));
+  assert.ok(!sameOutput('0.5', '0.54', 1e-9));
 });
 
 test('verdicts that change later', () => {
@@ -205,6 +220,27 @@ test('a program is timed until it ends, and takes what it started along', { skip
   assert.ok(result.ms < 500, String(result.ms));
   const left = await exec(['sh', '-c', 'ps -eo args | grep -c "^sleep 47[.]11"'], { cwd: folder, timeoutMs: 5000 });
   assert.equal(left.stdout.trim(), '0');
+});
+
+test('a program that ends well leaves nothing running', { skip: process.platform === 'win32' && 'Windows has no process groups' }, async () => {
+  const result = await runTest(['sh', '-c', 'sleep 48.12 <&- >&- 2>&- & echo 1'], { input: '', expected: '1' }, folder, 900);
+  assert.equal(result.outcome, 'passed');
+  const left = await exec(['sh', '-c', 'ps -eo args | grep -c "^sleep 48[.]12"'], { cwd: folder, timeoutMs: 5000 });
+  assert.equal(left.stdout.trim(), '0');
+});
+
+test('code saved during a compile is not taken for the code before it', { skip: process.platform === 'win32' && 'needs a shell' }, async t => {
+  if (!(await isInstalled('g++'))) return t.skip('g++ is not installed');
+  const code = (n: number) => `#include <cstdio>\nint main() { puts("${n}"); }\n`;
+  const path = await file('saved.cpp', code(1));
+  const root = join(folder, 'saved-builds');
+  const slow = { ...cpp, compile: ['sh', '-c', 'sleep 0.3; g++ -o "$0" "$1"', '${out}', '${file}'] };
+  const first = build(slow, path, root);
+  setTimeout(() => void file('saved.cpp', code(2)), 100);
+  await first;
+  await file('saved.cpp', code(1));
+  const { command } = await build(slow, path, root);
+  assert.equal((await exec(command, { cwd: folder, timeoutMs: 5000 })).stdout, '1\n');
 });
 
 test('another file that changed is compiled again', async t => {

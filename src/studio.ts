@@ -1343,7 +1343,7 @@ export class Studio implements vscode.Disposable {
   }
 
   /** The way tests of a problem are run and judged: by its judge, its checker, or a comparison. */
-  private async solver(problem: Problem, command: string[], file: string, helpers: Helpers, real: boolean, signal: AbortSignal) {
+  private async solver(problem: Problem, command: string[], file: string, helpers: Helpers, real: number | undefined, signal: AbortSignal) {
     const cwd = dirname(file);
     const limit = Math.round((problem.timeLimitMs ?? DEFAULT_TIME_LIMIT) * this.timeLimitFactor);
     const judge = helpers.judge && (await this.buildHelper(helpers.judge, signal));

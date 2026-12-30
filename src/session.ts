@@ -160,6 +160,22 @@ export async function arrive(visit: Visit, url: string, account: Account, form: 
   throw new PageError('Codeforces took too long to answer.');
 }
 
+/** Signs the given account out, from a page that says who is signed in. False if it is unclear whether that worked. */
+export async function leave(visit: Visit, handle: string, pollMs = 150): Promise<boolean> {
+  const deadline = Date.now() + ANSWER_MS;
+  let pressed = false;
+  for (; Date.now() < deadline; await pause(pollMs)) {
+    const state = await visit.state();
+    if (!state?.ready || state.sent) continue;
+    // Someone else may stay signed in.
+    if (state.signedOut || (state.handle && !same(state.handle, handle))) return true;
+    if (!state.handle) continue;
+    if (pressed || !(await visit.run<boolean>('CodeforcesPage.signOut()'))) return false;
+    pressed = true;
+  }
+  return false;
+}
+
 /**
  * Fills in the submit form and sends it. Returns the id of the new submission, if the
  * page tells, or nothing if it is unclear whether Codeforces took it.

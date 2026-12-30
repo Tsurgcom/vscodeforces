@@ -46,7 +46,7 @@ import { RoundStarter } from './starter';
 import { expandHome, inspectFolder } from './paths';
 import { QUESTION_EDITOR, STATEMENT_PANEL, Statements } from './statement';
 import { type ContestRecord, QUESTION, Store, isByContest, newTestId, parseQuestion, writeNotes } from './store';
-import type { Account, PageForm } from './session';
+import { type Account, HOME, type PageForm } from './session';
 import { stress } from './stress';
 import { SubmissionTracker } from './submissions';
 import { SidebarView } from './webview';
@@ -134,7 +134,7 @@ export class Studio implements vscode.Disposable {
       context.globalState,
       context.secrets,
       this.api,
-      handle => this.catalog.forget(handle),
+      handle => this.forget(handle),
       url => this.showPage(url),
       handle => this.signIn(handle),
     );
@@ -1796,6 +1796,18 @@ export class Studio implements vscode.Disposable {
     await this.accounts.savePassword(handle, password);
     void vscode.window.showInformationMessage(`Signed in to Codeforces as ${handle}.`);
     return true;
+  }
+
+  /** Removes what is left of an account, which includes being signed in: VS Code's browser would remember that. */
+  private async forget(handle: string) {
+    await this.catalog.forget(handle);
+    // Not waited for, or the list of accounts would seem stuck.
+    void this.guard(async () => {
+      if (await this.pages.signOut(handle).catch(() => false)) return;
+      const open = 'Open Codeforces';
+      const message = `VS Code's browser may still be signed in to Codeforces as ${handle}. You can sign out there.`;
+      if ((await vscode.window.showWarningMessage(message, open)) === open) await this.showPage(HOME);
+    });
   }
 
   /** Signing in to Codeforces in VS Code also says whose progress to show. */

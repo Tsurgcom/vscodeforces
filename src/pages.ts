@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import * as vscode from 'vscode';
-import { type Account, arrive, HOME, PageError, type PageForm, type PageState, isFormAt, send, SETTLE_MS, signInUrl } from './session';
+import { type Account, arrive, HOME, PageError, type PageForm, type PageState, isFormAt, leave, send, SETTLE_MS, signInUrl } from './session';
 import { readFailedTest } from './failed';
 import type { JudgedTest } from './protocol';
 import { type Tab, TabClosed, TabError, Tabs } from './tab';
@@ -88,6 +88,16 @@ export class Pages implements vscode.Disposable {
     const page = await this.open(HOME, true, true);
     try {
       await arrive(page, HOME, account, false, undefined, true);
+    } finally {
+      await page.close();
+    }
+  }
+
+  /** Signs an account out without showing Codeforces. False if it may still be signed in. */
+  async signOut(handle: string): Promise<boolean> {
+    const page = await this.open(HOME, true, true);
+    try {
+      return await leave(page, handle);
     } finally {
       await page.close();
     }

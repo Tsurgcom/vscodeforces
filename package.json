@@ -273,6 +273,36 @@
         "title": "Show Contest",
         "category": "Codeforces",
         "icon": "$(list-unordered)"
+      },
+      {
+        "command": "codeforces.runTest",
+        "title": "Run Test",
+        "category": "Codeforces"
+      },
+      {
+        "command": "codeforces.runSelectedTests",
+        "title": "Run Selected Tests",
+        "category": "Codeforces"
+      },
+      {
+        "command": "codeforces.debugTest",
+        "title": "Debug Test",
+        "category": "Codeforces"
+      },
+      {
+        "command": "codeforces.renameTest",
+        "title": "Rename…",
+        "category": "Codeforces"
+      },
+      {
+        "command": "codeforces.deleteTests",
+        "title": "Delete",
+        "category": "Codeforces"
+      },
+      {
+        "command": "codeforces.selectAllTests",
+        "title": "Select All Tests",
+        "category": "Codeforces"
       }
     ],
     "menus": {
@@ -585,6 +615,57 @@
         {
           "command": "codeforces.showContest",
           "when": "codeforces.hasProblem"
+        },
+        {
+          "command": "codeforces.runTest",
+          "when": "false"
+        },
+        {
+          "command": "codeforces.runSelectedTests",
+          "when": "false"
+        },
+        {
+          "command": "codeforces.debugTest",
+          "when": "false"
+        },
+        {
+          "command": "codeforces.renameTest",
+          "when": "false"
+        },
+        {
+          "command": "codeforces.deleteTests",
+          "when": "false"
+        },
+        {
+          "command": "codeforces.selectAllTests",
+          "when": "false"
+        }
+      ],
+      "webview/context": [
+        {
+          "command": "codeforces.runTest",
+          "when": "webviewId == 'codeforces.solve' && webviewSection == 'test' && codeforces.started && !several",
+          "group": "1_run@1"
+        },
+        {
+          "command": "codeforces.runSelectedTests",
+          "when": "webviewId == 'codeforces.solve' && webviewSection == 'test' && codeforces.started && several",
+          "group": "1_run@1"
+        },
+        {
+          "command": "codeforces.debugTest",
+          "when": "webviewId == 'codeforces.solve' && webviewSection == 'test' && canDebug",
+          "group": "1_run@2"
+        },
+        {
+          "command": "codeforces.renameTest",
+          "when": "webviewId == 'codeforces.solve' && webviewSection == 'test' && canRename",
+          "group": "2_edit@1"
+        },
+        {
+          "command": "codeforces.deleteTests",
+          "when": "webviewId == 'codeforces.solve' && webviewSection == 'test' && canDelete",
+          "group": "2_edit@2"
         }
       ]
     },
@@ -612,6 +693,23 @@
         "key": "ctrl+alt+s",
         "win": "ctrl+alt+enter",
         "when": "codeforces.hasProblem && editorTextFocus"
+      },
+      {
+        "command": "codeforces.renameTest",
+        "key": "f2",
+        "when": "codeforces.testFocused"
+      },
+      {
+        "command": "codeforces.deleteTests",
+        "key": "delete",
+        "mac": "cmd+backspace",
+        "when": "codeforces.testFocused"
+      },
+      {
+        "command": "codeforces.selectAllTests",
+        "key": "ctrl+a",
+        "mac": "cmd+a",
+        "when": "codeforces.testFocused"
       }
     ],
     "configuration": [

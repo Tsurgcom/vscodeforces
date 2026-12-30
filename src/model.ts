@@ -1,3 +1,5 @@
+import type { Role } from './helpers';
+
 export interface TestCase {
   id: string;
   input: string;
@@ -5,6 +7,8 @@ export interface TestCase {
   sample: boolean;
   /** Which test of Codeforces this is, if it came from a failed submission. */
   judgeTest?: number;
+  /** What the user calls it. Samples keep their names. */
+  name?: string;
 }
 
 export interface Problem {
@@ -49,11 +53,30 @@ export interface ImportedProblem {
   tests: { input: string; expected: string }[];
 }
 
-/** What the tests are called, by id. */
-export function testNames(tests: TestCase[]): Map<string, string> {
+/** What the tests are called, by id. A test with a name keeps its number, so that no other one changes its own. */
+export function testNames(tests: TestCase[], given = true): Map<string, string> {
   let samples = 0;
   let own = 0;
-  return new Map(tests.map(test => [test.id, test.sample ? `Sample ${++samples}` : test.judgeTest ? `Codeforces test ${test.judgeTest}` : `My test ${++own}`]));
+  return new Map(
+    tests.map(test => {
+      const usual = test.sample ? `Sample ${++samples}` : test.judgeTest ? `Codeforces test ${test.judgeTest}` : `My test ${++own}`;
+      return [test.id, (given && !test.sample && cleanName(test.name)) || usual];
+    }),
+  );
+}
+
+/** A name on one line. The file it comes from may have been written by someone else. */
+const cleanName = (name: unknown) => (typeof name === 'string' ? name.replace(/\s+/g, ' ').trim().slice(0, 100) : '');
+
+/** Gives a test a name, or its usual one back. Returns whether that changed anything. */
+export function renameTest(tests: TestCase[], id: string, name: string): boolean {
+  const test = tests.find(test => test.id === id);
+  if (!test || test.sample) return false;
+  const next = cleanName(name) === testNames(tests, false).get(id) ? undefined : cleanName(name) || undefined;
+  if (next === test.name) return false;
+  if (next) test.name = next;
+  else delete test.name;
+  return true;
 }
 
 export type Outcome =
@@ -99,7 +122,7 @@ export type RunState =
   /** `pending` are the tests that run next. */
   | { phase: 'compiling'; pending?: string[] }
   | { phase: 'compile-error'; output: string }
-  | { phase: 'helper-error'; title: string; output: string; input?: string }
+  | { phase: 'helper-error'; title: string; output: string; input?: string; advice?: string; file?: { role: Role; name: string } }
   | {
       phase: 'running' | 'done';
       results: Record<string, TestResult>;
@@ -107,7 +130,8 @@ export type RunState =
       warnings?: string;
       /** The code has changed since. */
       stale?: boolean;
-      stress?: { passed: number; found?: { seed: number; test: string } };
+      /** `changed` is the file that was saved meanwhile, which ends it. */
+      stress?: { passed: number; found?: { seed: number; test: string }; changed?: string };
     };
 
 /** Whether the solution failed, as far as the test can tell. */

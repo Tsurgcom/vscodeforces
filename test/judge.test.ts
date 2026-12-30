@@ -11,7 +11,7 @@ import type { TestCase } from '../src/model';
 import { build, execute, runTest } from '../src/runner';
 import { type Shape, misfit } from '../src/shape';
 import { Store } from '../src/store';
-import { type StressOptions, stress } from '../src/stress';
+import { type StressOptions, checkBrute, stress } from '../src/stress';
 
 let folder: string;
 before(async () => void (folder = await mkdtemp(join(tmpdir(), 'judge-'))));
@@ -191,7 +191,7 @@ test('floods end', async () => {
 // Stress tests
 
 const GEN = 'import sys; print(sys.argv[1])';
-const stressing = async (over: { gen?: string; brute?: string; solve?: StressOptions['solve']; signal?: AbortSignal; workers?: number }) => {
+const stressing = async (over: { gen?: string; brute?: string; solve?: StressOptions['solve']; signal?: AbortSignal; workers?: number; complain?: StressOptions['complain'] }) => {
   const counts: number[] = [];
   const find = await stress({
     generator: await program('s.gen.py', over.gen ?? GEN),
@@ -201,6 +201,7 @@ const stressing = async (over: { gen?: string; brute?: string; solve?: StressOpt
     signal: over.signal ?? new AbortController().signal,
     onCount: count => counts.push(count),
     workers: over.workers ?? 4,
+    complain: over.complain,
   });
   return { find, counts };
 };
@@ -250,6 +251,27 @@ test('a failing helper is named, and is not a find', async () => {
   await fails({ gen: 'print(1)' }, /^s\.gen\.py prints the same test every time$/, /seed/);
   const solve: StressOptions['solve'] = async () => ({ outcome: 'checker-failed', ms: 1, stdout: '', stderr: '', note: 'c.py crashed.', message: 'why' });
   await fails({ solve }, /^The checker failed on random test 1$/, /c\.py crashed\.\n\nwhy/);
+});
+
+test('a test that the problem does not allow is no find', async () => {
+  const complain = (input: string) => (Number(input) === 4 ? 'n is 4.' : undefined);
+  const error = await stressing({ complain }).then(() => undefined, error => error);
+  assert.deepEqual([error.message, error.output, error.input], ['s.gen.py prints a test that this problem does not allow', 'n is 4.', '4\n']);
+});
+
+test('the slow solution has to get the samples right', async () => {
+  const samples = [{ name: 'Sample 1', input: '2\n', expected: '4\n' }, { name: 'Sample 2', input: '3\n', expected: '6\n' }];
+  const { signal } = new AbortController();
+  const tried = async (source: string, checker?: string) =>
+    checkBrute(await program('b.brute.py', source), samples, { cwd: folder, signal, checker: checker === undefined ? undefined : await program('b.checker.py', checker) }).then(() => undefined, (error: HelperError) => error);
+  assert.equal(await tried('print(int(input()) * 2)'), undefined);
+  assert.equal((await tried('pass'))!.message, 'b.brute.py printed nothing on Sample 1');
+  assert.match((await tried('x = [][0]'))!.message, /^b\.brute\.py crashed \(exit code 1\) on Sample 1$/);
+  const wrong = (await tried('print(int(input()) ** 2)'))!;
+  assert.equal(wrong.message, 'b.brute.py gets Sample 2 wrong');
+  assert.match(wrong.output, /It printed:\n9\n\nExpected:\n6$/);
+  assert.match(wrong.advice!, /checker/);
+  assert.equal(await tried('print(int(input()) ** 2)', 'pass'), undefined, 'a checker may accept other answers');
 });
 
 test('a stress test runs until it is stopped', async () => {

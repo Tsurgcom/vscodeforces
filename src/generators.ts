@@ -281,6 +281,8 @@ function body(steps: Step[], writer: Writer): string[] {
   return write(steps, 0);
 }
 
+const isGiven = (rule: string) => /\bguaranteed\b/i.test(rule);
+
 /** Java looks for escapes even in comments, and C goes on behind a backslash. */
 const quote = (rule: string) => {
   const text = rule.replaceAll('\\', '');
@@ -293,7 +295,7 @@ export function generatorTemplate(extension: string, comment: string, shape?: Sh
   const notes = ['Stress Test runs this with 1, 2, 3 and so on, and expects another random test each time.'];
   if (!shape) notes.push(`This is only an example: change it to print the input of ${reader}, with small numbers.`);
   else if (!shape.rules.length) notes.push('It prints what the statement says about the input, with small numbers. Change it as you like.');
-  else notes.push('It has the right lines, but you may have to add a rule from the statement:', ...shape.rules.slice(0, 2).map(quote));
+  else notes.push('It has the right lines, but you may have to add a rule from the statement:', ...[...shape.rules].sort((a, b) => Number(isGiven(b)) - Number(isGiven(a))).slice(0, 2).map(quote));
   const [, before, indent] = /^([^]*?)([ \t]*)body$/m.exec(writer.frame)!;
   const code = body(shape?.steps ?? EXAMPLE, writer).map(line => indent + line).join('\n');
   return `${notes.map(note => `${comment} ${note}\n`).join('')}${before}${indent}\${cursor}${code.trimStart()}${writer.frame.slice(before.length + indent.length + 'body'.length)}`;

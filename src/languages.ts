@@ -10,6 +10,8 @@ export interface Language {
   run: string[];
   /** Regular expressions tried in order against the language menu on Codeforces. */
   submitAs: string[];
+  /** Settings for the debugger, as in a launch.json. */
+  debug?: Record<string, unknown>;
   template: string;
 }
 

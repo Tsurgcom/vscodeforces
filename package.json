@@ -186,6 +186,12 @@
         "command": "codeforces.showSubmission",
         "title": "Show Code to Submit",
         "category": "Codeforces"
+      },
+      {
+        "command": "codeforces.debug",
+        "title": "Debug Test…",
+        "category": "Codeforces",
+        "icon": "$(debug-alt)"
       }
     ],
     "menus": {
@@ -360,6 +366,10 @@
         {
           "command": "codeforces.showSubmission",
           "when": "codeforces.merges"
+        },
+        {
+          "command": "codeforces.debug",
+          "when": "codeforces.hasProblem"
         }
       ]
     },
@@ -417,7 +427,7 @@
         "codeforces.languages": {
           "type": "object",
           "default": {},
-          "markdownDescription": "Override or add languages. Commands are argument lists, not shell strings. Variables: `${file}`, `${out}` (binary path), `${outDir}`. `submitAs` lists regular expressions tried in order against the language menu on Codeforces.\n\n```json\n{ \"cpp\": { \"compile\": [\"clang++\", \"-std=c++23\", \"-O2\", \"-o\", \"${out}\", \"${file}\"] } }\n```",
+          "markdownDescription": "Override or add languages. Commands are argument lists, not shell strings. Variables: `${file}`, `${out}` (binary path), `${outDir}`. `submitAs` lists regular expressions tried in order against the language menu on Codeforces. `debug` takes settings for the debugger, as in a `launch.json`, with `${input}` for the file that holds the input.\n\n```json\n{ \"cpp\": { \"compile\": [\"clang++\", \"-std=c++23\", \"-O2\", \"-o\", \"${out}\", \"${file}\"] } }\n```",
           "additionalProperties": {
             "type": "object",
             "properties": {
@@ -441,6 +451,9 @@
                 "items": {
                   "type": "string"
                 }
+              },
+              "debug": {
+                "type": "object"
               }
             }
           },

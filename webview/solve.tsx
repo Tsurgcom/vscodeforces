@@ -2,7 +2,7 @@ import { render } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { markOutput, tokens } from '../src/checker';
 import type { PageLoad, SolveMessage, SolveState } from '../src/messages';
-import type { SubmissionState, TestCase, TestResult } from '../src/model';
+import { type SubmissionState, type TestCase, type TestResult, testNames } from '../src/model';
 import { Button, Icon, IconButton, OUTCOMES, Rating, isFailure, seconds, vscode } from './shared';
 import './solve.css';
 
@@ -194,10 +194,7 @@ function Tests({ state, tests }: { state: SolveState; tests: TestCase[] }) {
     return tests.length === 1 ? '1 test' : `${tests.length} tests`;
   };
   const tone = run.phase !== 'done' ? '' : failed ? 'some-failed' : passed === tests.length && passed > 0 ? 'all-passed' : '';
-  const names = new Map<string, string>();
-  let samples = 0;
-  let own = 0;
-  for (const test of tests) names.set(test.id, test.sample ? `Sample ${++samples}` : `My test ${++own}`);
+  const names = testNames(tests);
 
   return (
     <section>
@@ -223,6 +220,7 @@ function Tests({ state, tests }: { state: SolveState; tests: TestCase[] }) {
           result={results[test.id]}
           pending={run.phase === 'running' && run.pending.includes(test.id)}
           limit={state.problem?.timeLimitMs}
+          debug={state.debug}
         />
       ))}
     </section>
@@ -236,12 +234,13 @@ interface TestProps {
   result?: TestResult;
   pending: boolean;
   limit?: number;
+  debug?: boolean;
 }
 
 /** What makes one result differ from the next. Every update brings new copies of the same ones. */
 const signature = (result?: TestResult) => result && JSON.stringify([result.outcome, result.ms, result.stdout.length, result.exit]);
 
-function Test({ problem, test, name, result, pending, limit }: TestProps) {
+function Test({ problem, test, name, result, pending, limit, debug }: TestProps) {
   const failed = isFailure(result);
   const latest = signature(result);
   const remembered = folds()[test.id];
@@ -282,6 +281,7 @@ function Test({ problem, test, name, result, pending, limit }: TestProps) {
         </button>
         <div class="test-tools">
           <IconButton icon="play" label={`Run ${name}`} onClick={() => send({ type: 'run-test', id: test.id })} />
+          {debug && <IconButton icon="debug-alt" label={`Debug ${name}`} onClick={() => send({ type: 'debug-test', id: test.id })} />}
           <IconButton icon="trash" label={`Delete ${name}`} onClick={() => send({ type: 'delete-test', id: test.id })} />
         </div>
       </div>

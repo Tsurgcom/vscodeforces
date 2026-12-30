@@ -9,6 +9,8 @@ import { ContestTree, contestIdOf, duration } from './contests';
 import { chooseFolder } from './folder';
 import { asksForReals } from './checker';
 import type { Merged } from './includes';
+import { TestDebugger } from './debug';
+import { canDebug } from './debuggers';
 import { type Language, isInstalled, languageForFile, resolveLanguages, toolOf } from './languages';
 import { Library } from './library';
 import type { PageLoad, ProblemsMessage, ProblemsState, SolveMessage, SolveState, StatementContext, StatementMessage } from './messages';
@@ -25,6 +27,7 @@ import {
   parseProblemRef,
   problemId,
   problemUrl,
+  testNames,
 } from './model';
 import { Outgoing } from './outgoing';
 import { NeedsPerson, PageClosed, PageError, type PageState, Pages, explain } from './pages';
@@ -90,6 +93,7 @@ export class Studio implements vscode.Disposable {
   private readonly tracker: SubmissionTracker;
   private readonly pages: Pages;
   private readonly outgoing = new Outgoing();
+  private readonly debug: TestDebugger;
   private readonly solveView: SidebarView<SolveState, SolveMessage>;
   private readonly problemsView: SidebarView<ProblemsState, ProblemsMessage>;
 
@@ -104,6 +108,7 @@ export class Studio implements vscode.Disposable {
       handle => this.signIn(handle),
     );
     this.pages = new Pages(vscode.Uri.joinPath(extensionUri, 'dist', 'page.js').fsPath);
+    this.debug = new TestDebugger(vscode.Uri.joinPath(extensionUri, 'media', 'debug').fsPath, join(globalStorageUri.fsPath, 'debug'));
     this.catalog = new Catalog(
       this.api,
       globalStorageUri.fsPath,
@@ -222,6 +227,8 @@ export class Studio implements vscode.Disposable {
       command('changeFolder', () => this.changeFolder()),
       command('showSubmission', () => this.showSubmission()),
       this.outgoing,
+      command('debug', () => this.debugTest()),
+      this.debug,
     );
     this.showAccount();
     this.onEditor(vscode.window.activeTextEditor);
@@ -419,7 +426,10 @@ export class Studio implements vscode.Disposable {
   }
 
   private solveState(): SolveState {
+    const source = this.active?.source;
+    const language = source && this.languageOf(source)?.language;
     return {
+      debug: Boolean(language && canDebug(source, language)),
       problem: this.active,
       page: this.active && this.loads.get(this.active.id),
       run: this.run,
@@ -783,6 +793,39 @@ export class Studio implements vscode.Disposable {
     }
   }
 
+  /** Runs the solution on one test in the debugger. */
+  private async debugTest(only?: string) {
+    if (this.active && !this.active.source) return this.startSolving(this.active);
+    const { problem, file, language } = await this.solution();
+    const test = await this.pickTest(problem, only);
+    if (!test) return;
+    try {
+      await vscode.window.withProgress({ location: { viewId: 'codeforces.solve' } }, () =>
+        this.debug.start(testNames(problem.tests).get(test.id)!, file, language, test.input),
+      );
+    } catch (error) {
+      if (!(error instanceof CompileError)) throw error;
+      if (this.active !== problem) return;
+      this.runner?.abort();
+      this.runner = undefined;
+      this.run = { phase: 'compile-error', output: error.message };
+      this.showRun();
+      void vscode.commands.executeCommand('codeforces.solve.focus', { preserveFocus: true });
+    }
+  }
+
+  private async pickTest({ tests }: Problem, id?: string): Promise<TestCase | undefined> {
+    if (id) return tests.find(test => test.id === id);
+    if (!tests.length) throw new Error('Add a test first.');
+    if (tests.length === 1) return tests[0];
+    const names = testNames(tests);
+    const results = this.run.phase === 'done' ? this.run.results : {};
+    const failed = ({ id }: TestCase) => id in results && !['passed', 'finished', 'stopped'].includes(results[id].outcome);
+    const items = tests.map(test => ({ label: names.get(test.id)!, description: failed(test) ? 'failed' : '', detail: test.input.split('\n').slice(0, 3).join(' '), test }));
+    items.sort((a, b) => Number(failed(b.test)) - Number(failed(a.test)));
+    return (await vscode.window.showQuickPick(items, { title: 'Which test do you want to debug?' }))?.test;
+  }
+
   private async onSolve(message: SolveMessage) {
     if (message.type === 'ready') return;
     // Coming back to the window reads the folder again. Changes made here go on top of that.
@@ -804,6 +847,8 @@ export class Studio implements vscode.Disposable {
     switch (message.type) {
       case 'run-test':
         return this.runTests(message.id);
+      case 'debug-test':
+        return this.debugTest(message.id);
       case 'add-test':
         problem.tests.push({ id: newTestId(), input: '', expected: '', sample: false });
         await store.save(problem);

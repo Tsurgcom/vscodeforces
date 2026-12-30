@@ -129,6 +129,7 @@
 }
 .topic { margin: 4px 4px 0 0; padding: 1px 7px; border: 1px solid var(--line); border-radius: 3px; background: none; color: inherit; font: inherit; cursor: pointer; }
 .topic:hover { background: var(--vscode-toolbar-hoverBackground); }
-.topic[aria-pressed='true'] { border-color: var(--vscode-inputOption-activeBorder); background: var(--vscode-inputOption-activeBackground); color: var(--vscode-inputOption-activeForeground); }
+/* Like the chosen tags in the filters of the list. */
+.topic[aria-pressed='true'] { border-color: transparent; background: var(--vscode-badge-background); color: var(--vscode-badge-foreground); }
 .topics summary { color: var(--vscode-textLink-foreground); cursor: pointer; }
 .missing { display: grid; gap: 12px; justify-items: start; padding-top: 12px; color: var(--muted); }

@@ -1,4 +1,4 @@
-# VSCodeforces
+# Codeforces for Visual Studio Code
 
 Find [Codeforces](https://codeforces.com) problems, test your solutions and submit them from VS Code. Unofficial, and not endorsed by Codeforces.
 
@@ -14,10 +14,10 @@ On a Mac, `Alt` is the Option key.
 
 ## Install
 
-Search for VSCodeforces in the Extensions view, or run:
+Search for “Codeforces for Visual Studio Code” in the Extensions view, or run:
 
 ```sh
-code --install-extension tsurgcom.vscodeforces
+code --install-extension tsurgcom.codeforces
 ```
 
 You need:

@@ -18,8 +18,8 @@ body:
     id: versions
     attributes:
       label: Versions
-      description: VSCodeforces, VS Code and your operating system.
-      placeholder: VSCodeforces 0.10.1, VS Code 1.151.1, Windows 11
+      description: This extension, VS Code and your operating system.
+      placeholder: Extension 0.10.1, VS Code 1.151.1, Windows 11
     validations:
       required: true
   - type: input

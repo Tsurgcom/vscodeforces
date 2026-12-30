@@ -1,6 +1,6 @@
 {
-  "name": "vscodeforces",
-  "displayName": "VSCodeforces",
+  "name": "codeforces",
+  "displayName": "Codeforces for Visual Studio Code",
   "description": "Find, test and submit Codeforces problems in VS Code. Unofficial. No telemetry: your handle, password and code go only to Codeforces.",
   "version": "0.10.1",
   "publisher": "tsurgcom",
@@ -570,7 +570,7 @@
       }
     ],
     "configuration": {
-      "title": "VSCodeforces",
+      "title": "Codeforces",
       "properties": {
         "codeforces.folder": {
           "type": "string",

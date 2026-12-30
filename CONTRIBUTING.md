@@ -14,7 +14,7 @@ npm run check      # types
 npm test           # tests
 npm run package    # makes the .vsix
 npm run smoke      # downloads VS Code and starts the .vsix in it, needs Node.js 24
-code --install-extension vscodeforces-*.vsix
+code --install-extension codeforces-*.vsix
 ```
 
 Tests of a language are skipped if its compiler is not installed.

@@ -62,6 +62,6 @@ This is the registry that VSCodium and other editors use. ([Steps](https://githu
    git push origin vX.Y.Z
    ```
 
-4. Look at the run under Actions, and then at the [Marketplace page](https://marketplace.visualstudio.com/items?itemName=tsurgcom.vscodeforces).
+4. Look at the run under Actions, and then at the [Marketplace page](https://marketplace.visualstudio.com/items?itemName=tsurgcom.codeforces).
 
 A version can be published only once. If something is wrong, release a higher one. Don't remove the extension: its name could then never be used again.

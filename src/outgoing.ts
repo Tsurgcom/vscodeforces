@@ -39,17 +39,22 @@ export class Outgoing implements vscode.Disposable {
 
   /** Whether to go ahead. Asks if the code will not work without files that stay behind. */
   async check(file: string, language: Language, { source, code }: Merged, checking: () => void): Promise<boolean> {
+    const trouble = await this.trouble(file, language, { source, code }, checking);
+    return !trouble || this.ask(trouble.text, trouble.output, trouble.output !== undefined && code !== source ? () => this.show(file, code) : undefined);
+  }
+
+  /** Why the code will not work without files that stay behind, if so. */
+  async trouble(file: string, language: Language, { source, code }: Merged, checking = () => {}): Promise<{ text: string; output?: string } | undefined> {
     checkSize(code);
     const name = basename(file);
     const loaded = loadedFile(file, code);
-    if (loaded) return this.ask(`${name} loads ${loaded}, which is not submitted with it.`);
+    if (loaded) return { text: `${name} loads ${loaded}, which is not submitted with it.` };
     const merged = code !== source;
-    if (!merged && !(await mayNeedOthers(file, source))) return true;
+    if (!merged && !(await mayNeedOthers(file, source))) return undefined;
     checking();
-    const problem = await compileAlone(file, language, code);
-    if (problem === undefined) return true;
-    const text = merged ? `${name} doesn't compile with your files merged into it.` : `${name} doesn't compile without your other files.`;
-    return this.ask(text, problem, merged ? () => this.show(file, code) : undefined);
+    const output = await compileAlone(file, language, code);
+    if (output === undefined) return undefined;
+    return { text: merged ? `${name} doesn't compile with your files merged into it.` : `${name} doesn't compile without your other files.`, output };
   }
 
   private async ask(text: string, problem = '', show?: () => Promise<void>): Promise<boolean> {

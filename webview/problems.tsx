@@ -390,6 +390,7 @@ function List({ element, rows, state, filters, onToggle, onChoose }: ListProps) 
       several: problems.length > 1,
       startable: problems.some(id => !local.has(id)),
       removable: problems.some(id => local.has(id)),
+      submittable: problems.filter(id => local.has(id) && !picked.some(row => row.id === id && row.status === 'solved')),
       saved: problems.every(id => saved.has(id)),
       dismissable: picked.every(({ dismissable }) => dismissable),
     };

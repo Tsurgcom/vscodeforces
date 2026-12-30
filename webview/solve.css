@@ -1,5 +1,7 @@
 @import './common.css';
 
+/* Room for the scrollbar at all times, so that nothing moves when it comes. */
+html { scrollbar-gutter: stable; }
 body { font-variant-numeric: tabular-nums; }
 .solve { padding: 0; }
 .head { padding: 10px var(--gap) var(--gap); }
@@ -19,7 +21,6 @@ body { font-variant-numeric: tabular-nums; }
   display: flex;
   gap: 8px;
   padding: 8px var(--gap);
-  border-top: 1px solid var(--line);
 }
 .notice .codicon { flex: none; margin-top: 1px; }
 .notice .detail { color: var(--muted); }
@@ -27,14 +28,14 @@ body { font-variant-numeric: tabular-nums; }
 .notice.accepted { color: var(--good-text); }
 .notice.rejected { color: var(--bad-text); }
 
-.compiler { border-top: 1px solid var(--line); padding: 8px var(--gap); }
+.compiler { padding: 8px var(--gap); }
 .compiler summary { cursor: pointer; }
 .compiler.error > strong { color: var(--bad-text); }
 
 .compiler .advice { margin-top: 6px; }
 .compiler .button { margin-top: 8px; }
 
-.stress { padding: 6px var(--gap) var(--gap); border-top: 1px solid var(--line); }
+.stress { padding: 6px var(--gap) var(--gap); }
 .stress-head { display: flex; align-items: center; margin-right: -6px; }
 .stress-head strong { flex: 1; font-weight: 600; }
 .stress ul { margin: 8px 0 0; padding: 0; list-style: none; }
@@ -52,7 +53,6 @@ body { font-variant-numeric: tabular-nums; }
   gap: 8px;
   min-height: 34px;
   padding: 0 var(--gap);
-  border-top: 1px solid var(--line);
   color: var(--muted);
 }
 .tests-head > :first-child { flex: 1; min-width: 0; overflow-wrap: anywhere; }

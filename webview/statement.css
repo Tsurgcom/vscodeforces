@@ -1,6 +1,9 @@
 @import 'katex/dist/katex.min.css';
 @import './common.css';
 
+/* Room for the scrollbar at all times, so that nothing moves when it comes. */
+html { scrollbar-gutter: stable; }
+
 .bar {
   position: sticky;
   top: 0;
@@ -38,6 +41,7 @@
 /* As tall as a line of the title, which keeps it in the middle of the first one. */
 .title .star-button { flex: none; width: 2em; height: calc(1.75em * 1.25); font-size: inherit; }
 .title .star-button .codicon { font-size: 1.75em; }
+.heading:not(:hover) .star-button:not([aria-pressed='true'], :focus-visible) { opacity: 0; }
 .facts { margin: 6px 0 0; color: var(--muted); }
 
 /* The numbers that decide which algorithm is fast enough, those in the text included. */
@@ -75,7 +79,7 @@
 .text .tex-tabular td, .text .bordertable td, .text .bordertable th { padding: 4px 10px; border: 1px solid var(--line); }
 .text > pre, .text div > pre { font-family: var(--mono); }
 
-.text .statement-footnote { margin-top: 1.4em; padding-top: 0.7em; border-top: 1px solid var(--line); color: var(--muted); font-size: 0.92em; }
+.text .statement-footnote { margin-top: 1.4em; color: var(--muted); font-size: 0.92em; }
 .footnote-mark { padding: 0 1px; color: var(--vscode-textLink-foreground); cursor: help; }
 
 .popover {
@@ -97,11 +101,10 @@
 /* All samples share two columns, of the same width if the lines fit in there. If they don't fit at all, the panes are stacked. */
 .sample-tests { display: grid; grid-template-columns: repeat(2, minmax(max-content, 1fr)); }
 .sample-tests > * { grid-column: 1 / -1; min-width: 0; }
-.sample { display: grid; grid-template-columns: subgrid; margin: 0 0 12px; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+.sample { display: grid; grid-template-columns: subgrid; margin: 0 0 12px; border: 1px solid var(--vscode-contrastBorder, transparent); border-radius: 6px; background: var(--fill); overflow: hidden; }
 /* As a grid, Chromium forgets to make room for a scrollbar here. */
 .sample-tests.stacked, .stacked .sample { display: block; }
-.sample.failed { border-color: var(--bad); }
-.sample-head { display: flex; grid-column: 1 / -1; align-items: center; gap: 12px; min-height: 30px; padding: 0 6px 0 12px; border-bottom: 1px solid var(--line); font-size: var(--vscode-font-size, 13px); }
+.sample-head { display: flex; grid-column: 1 / -1; align-items: center; gap: 12px; min-height: 30px; padding: 0 6px 0 12px; font-size: var(--vscode-font-size, 13px); }
 .sample-head:empty { display: none; }
 .sample-name { flex: none; }
 .verdict { display: flex; flex: 1; align-items: center; gap: 6px; min-width: 0; }
@@ -110,10 +113,8 @@
 .samples-tools { display: flex; align-items: center; gap: 12px; font-size: var(--vscode-font-size, 13px); font-weight: normal; }
 .pane { min-width: 0; }
 .pane:only-of-type { grid-column: 1 / -1; }
-.pane.output { border-left: 1px solid var(--line); }
-.stacked .pane.output { border-top: 1px solid var(--line); border-left: 0; }
 /* What the user's program prints must not move the columns. */
-.pane.yours { grid-column: 1 / -1; contain: inline-size; border-top: 1px solid var(--line); }
+.pane.yours { grid-column: 1 / -1; contain: inline-size; }
 .pane-label { display: flex; align-items: center; justify-content: space-between; min-height: 30px; padding: 0 6px 0 12px; color: var(--muted); font-size: var(--vscode-font-size, 13px); }
 /* Hidden only from the eye, so that the keyboard and screen readers still get to it. */
 @media (hover: hover) {
@@ -126,9 +127,9 @@
 .sample .line.hover { background: color-mix(in srgb, var(--vscode-foreground) 10%, transparent); }
 .sample mark { border-radius: 2px; background: var(--vscode-diffEditor-removedTextBackground, rgba(255, 90, 90, 0.3)); color: inherit; }
 
-.topics { margin-top: 28px; padding-top: 12px; border-top: 1px solid var(--line); color: var(--muted); }
+.topics { margin-top: 28px; color: var(--muted); }
 
-.notes { margin-top: 28px; padding-top: 12px; border-top: 1px solid var(--line); }
+.notes { margin-top: 28px; }
 .notes label { display: block; margin-bottom: 6px; color: var(--muted); }
 .notes textarea {
   display: block;
@@ -144,7 +145,7 @@
   font-size: calc(1em * var(--text-size));
   line-height: 1.5;
 }
-.topic { margin: 4px 4px 0 0; padding: 1px 7px; border: 1px solid var(--line); border-radius: 3px; background: none; color: inherit; font: inherit; cursor: pointer; }
+.topic { margin: 4px 4px 0 0; padding: 2px 8px; border: 1px solid var(--vscode-contrastBorder, transparent); border-radius: 3px; background: var(--fill); color: inherit; font: inherit; cursor: pointer; }
 .topic:hover { background: var(--vscode-toolbar-hoverBackground); }
 /* Like the chosen tags in the filters of the list. */
 .topic[aria-pressed='true'] { border-color: transparent; background: var(--vscode-badge-background); color: var(--vscode-badge-foreground); }

@@ -68,7 +68,7 @@ export const Star = ({ saved, onClick, tabIndex }: { saved: boolean; onClick: ()
   const label = saved ? 'Remove from Saved' : 'Save';
   return (
     <button class="icon-button star-button" title={label} aria-label={label} aria-pressed={saved} tabIndex={tabIndex} onClick={onClick}>
-      <Icon name={saved ? 'star-full' : 'star-empty'} />
+      <Icon name="star-full" />
     </button>
   );
 };

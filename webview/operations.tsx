@@ -63,7 +63,7 @@ interface ProblemToolsProps {
 }
 
 export function ProblemTools({ picked, isAll, send, onMenu }: ProblemToolsProps) {
-  const { problems: ids, startable, saved } = picked;
+  const { problems: ids, startable, submittable, saved } = picked;
   const them = ids.length === 1 ? '1 problem' : `${isAll ? 'all ' : ''}${ids.length.toLocaleString('en')} problems`;
   return (
     <Toolbar label={isAll ? 'All problems' : 'Selected problems'}>
@@ -71,6 +71,14 @@ export function ProblemTools({ picked, isAll, send, onMenu }: ProblemToolsProps)
       <IconButton icon="code" label={`Start solving ${them}`} disabled={!startable} onClick={() => send({ type: 'start', ids })} />
       <IconButton icon="cloud-download" label={`Load ${them}`} onClick={() => send({ type: 'load', ids })} />
       <IconButton icon={saved ? 'star-full' : 'star-empty'} label={saved ? `Remove ${them} from Saved` : `Save ${them}`} onClick={() => send({ type: 'save', ids })} />
+      {!isAll && (
+        <IconButton
+          icon="cloud-upload"
+          label={submittable.length ? `Submit ${submittable.length === 1 ? '1 solution' : `${submittable.length} solutions`}` : 'Nothing to submit'}
+          disabled={!submittable.length}
+          onClick={() => send({ type: 'submit', ids: submittable })}
+        />
+      )}
       <IconButton icon="ellipsis" label="More actions" onClick={e => onMenu(e.currentTarget as Element)} />
     </Toolbar>
   );

@@ -53,6 +53,7 @@ import { expandHome, inspectFolder } from './paths';
 import { Statements, isSingle } from './statement';
 import { type ContestRecord, QUESTION, Store, isByContest, newTestId, parseQuestion, writeNotes } from './store';
 import { type Account, HOME, type PageForm } from './session';
+import { Batch, SUBMIT_AT_MOST, agreement } from './batch';
 import { ASK_ABOVE, AT_MOST, byContest, lines, named } from './several';
 import { findShape, misfit } from './shape';
 import { checkBrute, stress } from './stress';
@@ -134,6 +135,9 @@ export class Studio implements vscode.Disposable {
   /** The problem asked for last. */
   private wanted?: string;
   private starting?: Promise<void>;
+  private submittingAll?: Promise<void>;
+  /** Solutions that were submitted together and have no verdict yet. */
+  private batches: Batch[] = [];
   private syncing: Promise<unknown> = Promise.resolve();
   private opening: Promise<void> = Promise.resolve();
   /** The file being saved in order to run it, which must not start a second run. */
@@ -413,6 +417,7 @@ export class Studio implements vscode.Disposable {
       picked('start', ids => this.startAll(ids)),
       picked('browse', ids => this.browse(ids)),
       picked('load', ids => this.loadMissing(ids)),
+      picked('submit', ids => this.submitAll(ids)),
       picked('save', ids => this.toggleSaved(ids)),
       picked('unsave', ids => this.toggleSaved(ids)),
       picked('dismiss', ids => this.dismiss(ids)),
@@ -1101,6 +1106,7 @@ export class Studio implements vscode.Disposable {
           status: this.catalog.status(ref),
           tries: this.catalog.tries(ref),
           started: Boolean(this.store?.get(problemId(ref))?.source),
+          judging: this.judgingText(problemId(ref)),
           saved: this.library.isSaved(problemId(ref)),
         };
       }),
@@ -1130,6 +1136,8 @@ export class Studio implements vscode.Disposable {
         return this.loadMissing(ids);
       case 'browse':
         return this.browse(ids);
+      case 'submit':
+        return this.submitAll(ids);
       case 'save':
         return this.toggleSaved(ids);
       case 'remove':
@@ -2273,14 +2281,22 @@ export class Studio implements vscode.Disposable {
     } finally {
       this.checking.delete(id);
     }
-    const contest = await this.contests.find(problem.contestId);
-    const url =
-      contest?.phase === 'FINISHED' && !isGym(problem.contestId)
-        ? `https://codeforces.com/problemset/submit/${problem.contestId}/${problem.index}`
-        : `${contestUrl(problem.contestId)}/submit/${problem.index}`;
     if (!(await this.canStandAlone(problem, file, language, merged))) return;
-    if (settings().get('submitDirectly', true) && (await this.submitDirectly(problem, url, values))) return;
+    if (settings().get('submitDirectly', true) && (await this.submitDirectly(problem, values)) !== 'by-hand') return;
+    await this.fillForm(problem, language, values);
+  }
 
+  private async submitUrl({ contestId, index }: ProblemRef): Promise<string> {
+    const contest = await this.contests.find(contestId);
+    return contest?.phase === 'FINISHED' && !isGym(contestId)
+      ? `https://codeforces.com/problemset/submit/${contestId}/${index}`
+      : `${contestUrl(contestId)}/submit/${index}`;
+  }
+
+  /** Opens the form on Codeforces with everything in it, for the user to press Submit. */
+  private async fillForm(problem: Problem, language: Language, values: PageForm) {
+    const { id } = problem;
+    const url = await this.submitUrl(problem);
     // A second press replaces the form of the first. Other problems keep theirs.
     void this.forms.get(id)?.close?.();
     const form: { close?: () => Promise<void> } = {};
@@ -2340,15 +2356,16 @@ export class Studio implements vscode.Disposable {
     return verdict().doubt;
   }
 
-  /** Submits without showing Codeforces. False if it takes the form after all. */
-  private async submitDirectly(problem: Problem, url: string, values: PageForm): Promise<boolean> {
+  /** Submits without showing Codeforces. `by-hand` says that it takes the form after all, and `dropped` that nothing was sent. */
+  private async submitDirectly(problem: Problem, values: PageForm): Promise<'sent' | 'dropped' | 'by-hand'> {
     const { id } = problem;
-    if (this.sending.has(id)) return true;
+    if (this.sending.has(id)) return 'dropped';
     this.sending.add(id);
     let restore: (() => void) | undefined;
     try {
       const handle = this.accounts.handle || (this.accounts.optedOut ? undefined : await this.accounts.askToAdd());
-      if (!handle) return false;
+      if (!handle) return 'by-hand';
+      const url = await this.submitUrl(problem);
       const form = this.forms.get(id);
       if (form) {
         void form.close?.();
@@ -2377,15 +2394,156 @@ export class Studio implements vscode.Disposable {
         this.noteJudging(id, { handle, baseline: before, at: Date.now() });
         void this.tracker.follow(problem, handle, before, true);
       }
-      return true;
+      return 'sent';
     } catch (error) {
       restore?.();
-      if (error instanceof PageClosed) return true;
+      if (error instanceof PageClosed) return 'dropped';
       if (!(error instanceof NeedsPerson)) throw error;
       if (error.message) void vscode.window.showInformationMessage(plain(error.message));
-      return false;
+      return 'by-hand';
     } finally {
       this.sending.delete(id);
+    }
+  }
+
+  // Submitting several at once
+
+  private judgingText(id: string): string | undefined {
+    const state = this.submissions.get(id);
+    return state?.phase === 'judging' ? state.text : undefined;
+  }
+
+  private submitAll(ids: string[]): Promise<void> {
+    this.submittingAll ??= this.submitAllNow(ids).finally(() => (this.submittingAll = undefined));
+    return this.submittingAll;
+  }
+
+  /** Tests the solutions, asks once, and submits those that nothing speaks against, one after the other. */
+  private async submitAllNow(ids: string[]) {
+    await this.syncing;
+    const started = ids.flatMap(id => this.store?.get(id) ?? []).filter(({ source }) => source);
+    if (!started.length) throw new Error('Start solving first. There is nothing to submit yet.');
+    const problems = started.filter(problem => this.catalog.status(problem) !== 'solved' && this.submissions.get(problem.id)?.phase !== 'accepted');
+    if (!problems.length) return void vscode.window.showInformationMessage(started.length === 1 ? `${started[0].id} is solved already.` : 'All of these are solved already.');
+    if (problems.length > SUBMIT_AT_MOST) throw new Error(`Select at most ${SUBMIT_AT_MOST} solutions to submit at once.`);
+
+    const checked = await vscode.window.withProgress(
+      { location: vscode.ProgressLocation.Notification, title: problems.length === 1 ? 'Checking solution' : `Checking ${problems.length} solutions`, cancellable: true },
+      async (progress, token) => {
+        const stop = new AbortController();
+        token.onCancellationRequested(() => stop.abort());
+        const checked: { problem: Problem; language?: Language; code: string; doubt?: string; untested?: boolean }[] = [];
+        for (const problem of problems) {
+          progress.report({ message: problemHeading(problem) });
+          const result = await this.readyToSubmit(problem, stop.signal).catch(error => ({ code: '', doubt: `${problem.id}: ${error instanceof Error ? error.message : String(error)}` }));
+          if (stop.signal.aborted) return undefined;
+          checked.push({ problem, ...result });
+          progress.report({ increment: 100 / problems.length });
+        }
+        return checked;
+      },
+    );
+    if (!checked) return;
+    const leftOut = checked.flatMap(({ doubt }) => doubt ?? []);
+    const ready = checked.filter(({ doubt }) => !doubt);
+    if (!ready.length) {
+      return void vscode.window.showWarningMessage(problems.length === 1 ? 'The solution is not ready to submit.' : 'None of the solutions are ready to submit.', { modal: true, detail: lines(leftOut) });
+    }
+
+    const direct = settings().get('submitDirectly', true);
+    const handle = direct ? this.accounts.handle || (this.accounts.optedOut ? undefined : await this.accounts.askToAdd()) : undefined;
+    const submit = 'Submit';
+    const names = ready.map(({ problem, untested }) => `${problem.id}. ${problem.name}${untested ? ' (not tested)' : ''}`);
+    const question = ready.length === 1 ? `Submit ${ready[0].problem.id} to Codeforces?` : `Submit ${ready.length} solutions to Codeforces?`;
+    if ((await vscode.window.showWarningMessage(question, { modal: true, detail: agreement(names, leftOut, handle) }, submit)) !== submit) return;
+
+    const batch = new Batch(ready.map(({ problem }) => problem.id));
+    this.batches.push(batch);
+    await vscode.window.withProgress(
+      { location: vscode.ProgressLocation.Notification, title: ready.length === 1 ? 'Submitting' : `Submitting ${ready.length} solutions`, cancellable: true },
+      async (progress, token) => {
+        let stopped: string | undefined;
+        for (const { problem, language, code } of ready) {
+          const { id } = problem;
+          if (token.isCancellationRequested) stopped ??= 'not sent';
+          if (stopped) {
+            batch.settle(id, false, stopped);
+            continue;
+          }
+          progress.report({ message: problemHeading(problem) });
+          const values = { contestId: problem.contestId, index: problem.index, code, submitAs: language!.submitAs };
+          try {
+            const how = handle ? await this.submitDirectly(problem, values) : 'by-hand';
+            if (how === 'dropped') batch.settle(id, false, 'not sent');
+            if (how === 'by-hand') {
+              // From here on it is up to the user, who gets to see the verdict on its own.
+              batch.drop(id);
+              await this.fillForm(problem, language!, values);
+              // A check that this one ran into would come up for the others as well.
+              if (handle) stopped = 'not sent. Submit it again once Codeforces is done with its check';
+            }
+          } catch (error) {
+            batch.settle(id, false, error instanceof Error ? error.message : String(error));
+          }
+          progress.report({ increment: 100 / ready.length });
+        }
+      },
+    );
+    this.reportBatches();
+  }
+
+  /** What would be sent for a problem, and what speaks against it. */
+  private async readyToSubmit(problem: Problem, signal: AbortSignal): Promise<{ language?: Language; code: string; doubt?: string; untested?: boolean }> {
+    const { id, tests } = problem;
+    const no = (doubt: string) => ({ code: '', doubt });
+    if (this.sending.has(id) || this.checking.has(id) || this.judgingText(id)) return no(`${id} is being judged.`);
+    const file = this.store!.sourcePath(problem)!;
+    if (!(await stat(file).catch(() => undefined))) return no(`${id} has no solution file any more.`);
+    await this.saveOpen(file);
+    const { key, language } = this.languageOf(file) ?? {};
+    if (!key || !language) return no(`${id} is in a language that is not set up.`);
+    await this.saveIncluded(file, language);
+    const merged = await merge(file, language);
+    if (!merged.source.trim() || merged.source.trim() === fillTemplate(await this.template(key, language)).text.trim()) return no(`${id} has only its starting code.`);
+    const { code } = merged;
+    const canTest = tests.length > 0 && (!problem.interactive || Boolean((await findHelpers(file, Object.values(this.languages()))).judge));
+    const isTested = canTest && settings().get('testBeforeSubmitting', true);
+    if (isTested) {
+      const { doubt } = testVerdict(id, tests, await this.testQuietly(problem, file, language, signal));
+      if (doubt) return no(doubt);
+      if ((await this.outgoingCode(file, language)) !== code) return no(`${id} changed while its tests ran.`);
+    }
+    const trouble = await this.outgoing.trouble(file, language, merged);
+    return trouble ? no(trouble.text) : { language, code, untested: !isTested };
+  }
+
+  /** Runs all tests of a problem that need not be the one on screen. */
+  private async testQuietly(problem: Problem, file: string, language: Language, signal: AbortSignal): Promise<RunState> {
+    try {
+      const helpers = await this.readyHelpers(file);
+      const real = asksForReals((await this.storeOf(problem).statement(problem.id)) ?? '');
+      const { command } = await build(language, file, this.buildRoot, signal);
+      const solve = await this.solver(problem, command, file, helpers, real, signal);
+      const results: Record<string, TestResult> = {};
+      await runAll(problem.tests, async test => {
+        results[test.id] = signal.aborted ? { outcome: 'stopped', ms: 0, stdout: '', stderr: '' } : await solve(test, signal);
+      });
+      return { phase: 'done', results, pending: [] };
+    } catch (error) {
+      if (error instanceof CompileError) return { phase: 'compile-error', output: error.message };
+      throw error;
+    }
+  }
+
+  /** Says how it went once the last verdict of a batch is in. */
+  private reportBatches() {
+    if (this.submittingAll && !this.batches.every(({ isDone }) => isDone)) return;
+    for (const batch of this.batches.filter(({ isDone }) => isDone)) {
+      this.batches = this.batches.filter(other => other !== batch);
+      const summary = batch.summary();
+      if (!summary) continue;
+      if (summary.good) void vscode.window.showInformationMessage(summary.text);
+      else void vscode.window.showWarningMessage(plain(summary.text));
     }
   }
 
@@ -2479,18 +2637,27 @@ export class Studio implements vscode.Disposable {
       void this.forms.get(state.problemId)?.close?.();
       this.forms.delete(state.problemId);
     }
+    // Before anything is drawn again, since the pages show it.
+    if (submission && state.phase !== 'judging' && state.phase !== 'waiting' && handle && this.accounts.isActive(handle)) this.catalog.add(submission);
     this.refresh();
     if (state.phase === 'judging') {
       if (submission && handle && !this.judging[state.problemId]) this.noteJudging(state.problemId, { handle, baseline: submission.id - 1, at: Date.now() });
       return;
     }
     if (state.phase !== 'waiting') this.noteJudging(state.problemId);
+    const batch = this.batches.find(batch => batch.awaits(state.problemId));
+    if (batch && state.phase !== 'waiting') {
+      batch.settle(state.problemId, state.phase === 'accepted', state.text);
+      this.reportBatches();
+    }
     if (!submission) return;
-    if (handle && this.accounts.isActive(handle)) this.catalog.add(submission);
     this.contests.repaint();
     const name = `${state.problemId} ${submission.problem.name}`;
-    if (state.phase === 'accepted') void vscode.window.showInformationMessage(plain(`${state.text}: ${name}`));
-    else void vscode.window.showWarningMessage(plain(`${state.text}: ${name}`));
+    // Those of a batch are reported together.
+    if (!batch) {
+      if (state.phase === 'accepted') void vscode.window.showInformationMessage(plain(`${state.text}: ${name}`));
+      else void vscode.window.showWarningMessage(plain(`${state.text}: ${name}`));
+    }
     const number = settings().get('addFailedTests', true) ? failedTest(submission) : undefined;
     if (number && handle) void this.fetchFailedTest(state.problemId, submission.id, number, handle);
   }

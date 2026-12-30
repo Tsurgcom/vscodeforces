@@ -93,7 +93,7 @@ export interface LibraryState {
 export type ProblemsState = CatalogState & LibraryState & { type: 'state' };
 
 /** What the lists of problems can do with several at once. */
-export type ProblemsAction = { type: 'start' | 'load' | 'browse' | 'save' | 'remove'; ids: string[] };
+export type ProblemsAction = { type: 'start' | 'load' | 'browse' | 'submit' | 'save' | 'remove'; ids: string[] };
 
 export type ProblemsMessage =
   | ProblemsAction
@@ -113,6 +113,8 @@ export interface PickedProblems {
   startable: boolean;
   /** Some have one. */
   removable: boolean;
+  /** Those with a solution that has not been accepted yet. */
+  submittable: string[];
   /** All are saved. */
   saved: boolean;
   /** All are there because of something that can be dismissed. */
@@ -178,6 +180,8 @@ export interface ContestRow {
   tries: number;
   /** There is a solution file. */
   started: boolean;
+  /** How it is going with a submission that has no verdict yet. */
+  judging?: string;
   saved: boolean;
 }
 

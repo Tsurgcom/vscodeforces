@@ -19,9 +19,9 @@ interface RowProps {
 }
 
 function Row({ problem, isSelected, isChecked, isCurrent, onPress, onCheck }: RowProps) {
-  const { id, index, rating, solvedCount, status, tries, started, saved } = problem;
+  const { id, index, rating, solvedCount, status, tries, started, judging, saved } = problem;
   const wrong = tries > 0 && `${tries} wrong ${tries === 1 ? 'try' : 'tries'}`;
-  const progress = status !== 'solved' && (wrong || (started && 'Started'));
+  const progress = judging || (status !== 'solved' && (wrong || (started && 'Started')));
   const label = status === 'solved' ? 'Solved' : status === 'tried' ? 'Tried' : started ? 'Started' : 'Not started';
   return (
     <tr id={`row-${id}`} data-id={id} class={`${isSelected ? 'selected' : ''}${isCurrent ? ' current' : ''}`} role="row" aria-selected={isSelected} onMouseDown={onPress} onClick={e => isPlain(e) && send({ type: 'open', id })}>
@@ -72,6 +72,7 @@ function Problems({ problems, facts }: { problems: ContestRow[]; facts: string }
       several: picked.length > 1,
       startable: picked.some(({ started }) => !started),
       removable: picked.some(({ started }) => started),
+      submittable: picked.filter(({ started, status }) => started && status !== 'solved').map(({ id }) => id),
       saved: picked.every(({ saved }) => saved),
       dismissable: false,
     };
@@ -138,12 +139,18 @@ function Problems({ problems, facts }: { problems: ContestRow[]; facts: string }
 
 function Contest({ id, name, time, problems, complete, page }: ContestState) {
   const solved = problems.filter(({ status }) => status === 'solved').length;
+  const submittable = problems.filter(({ started, status }) => started && status !== 'solved').map(({ id }) => id);
   const facts = [time, complete && problems.length > 0 && `${solved} of ${problems.length} solved`].filter(Boolean);
   return (
     <>
       <header>
         <h1>{name}</h1>
-        <Button onClick={() => send({ type: 'browse-contest' })}>Open on Codeforces</Button>
+        <div class="buttons">
+          <Button onClick={() => send({ type: 'browse-contest' })}>Open on Codeforces</Button>
+          <Button disabled={!submittable.length} title={submittable.length ? undefined : 'Nothing to submit'} onClick={() => send({ type: 'submit', ids: submittable })}>
+            Submit All
+          </Button>
+        </div>
       </header>
       {problems.length > 0 ? <Problems key={id} problems={problems} facts={facts.join(' · ')} /> : facts.length > 0 && <p class="facts">{facts.join(' · ')}</p>}
       {page?.phase === 'loading' && !problems.length && <p class="facts" role="status">Loading from Codeforces…</p>}

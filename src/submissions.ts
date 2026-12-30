@@ -9,6 +9,7 @@ const ASLEEP_MS = 5 * 60_000;
 /** Follows submissions from before Submit is pressed to their final verdict, one for each problem. */
 export class SubmissionTracker {
   private readonly following = new Map<string, AbortController>();
+  private latest?: { handle: string; at: number; answer: Promise<ApiSubmission[]> };
 
   constructor(
     private readonly api: Pick<Api, 'submissions'>,
@@ -28,6 +29,15 @@ export class SubmissionTracker {
   /** Whether something newer than the baseline has been submitted for a problem. */
   async find(problem: Problem, handle: string, baseline: number): Promise<number | undefined> {
     return newer(problem, baseline, await this.api.submissions(handle, 10))?.id;
+  }
+
+  /** One answer does for all that are followed, because the API takes only one call every two seconds. */
+  private recent(handle: string): Promise<ApiSubmission[]> {
+    const { latest } = this;
+    if (this.following.size > 1 && latest?.handle === handle && Date.now() - latest.at < this.pollMs) return latest.answer;
+    const answer = this.api.submissions(handle, 10 + 2 * (this.following.size - 1));
+    this.latest = { handle, at: Date.now(), answer };
+    return answer;
   }
 
   /** `sent` says that the submission is known to exist already. */
@@ -58,7 +68,7 @@ export class SubmissionTracker {
       const idle = !seen && Date.now() - started > 100 * this.pollMs;
       await new Promise(resolve => setTimeout(resolve, idle ? 5 * this.pollMs : this.pollMs));
       if (signal.aborted) return;
-      const recent = await this.api.submissions(handle, 10).catch(() => undefined);
+      const recent = await this.recent(handle).catch(() => undefined);
       if (signal.aborted) return;
       const submission = recent && newer(problem, baseline, recent);
       if (!submission) continue;
@@ -69,7 +79,7 @@ export class SubmissionTracker {
       const memory = `${Math.round(submission.memoryConsumedBytes / 1048576)} MB`;
       const detail = accepted ? `ran for ${submission.timeConsumedMillis} ms, used ${memory}` : undefined;
       this.onUpdate({ problemId: problem.id, phase, text, detail, submissionId: submission.id }, submission, handle);
-      if (final) return;
+      if (final) return this.stop(problem.id);
     }
     if (!signal.aborted) {
       const text = seen || sent ? 'Still being judged. See Codeforces for the verdict.' : 'No submission seen';

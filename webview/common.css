@@ -5,7 +5,8 @@
   --muted: var(--vscode-descriptionForeground);
   /* The border colours of some themes are those of the background. */
   --line: var(--vscode-contrastBorder, color-mix(in srgb, var(--vscode-foreground) 16%, transparent));
-  --frame: 1px solid var(--vscode-contrastBorder, color-mix(in srgb, var(--vscode-foreground) 24%, transparent));
+  /* Sets things apart without a border. High contrast themes get one anyway. */
+  --fill: color-mix(in srgb, var(--vscode-foreground) 7%, transparent);
   --good: var(--vscode-charts-green, #4cbf56);
   --bad: var(--vscode-testing-iconFailed, #ff5b5b);
   --warn: var(--vscode-editorWarning-foreground, #e0a030);
@@ -72,14 +73,14 @@ button, input, textarea, select { font: inherit; color: inherit; }
   min-height: 26px;
   padding: 2px 12px;
   white-space: nowrap;
-  /* Only an outline. In many themes the colours for secondary buttons are as loud as the primary one. */
-  border: var(--frame);
+  /* In many themes the colours for secondary buttons are as loud as the primary one. */
+  border: 1px solid var(--vscode-contrastBorder, transparent);
   border-radius: var(--radius);
-  background: none;
+  background: var(--fill);
   color: var(--vscode-foreground);
   cursor: pointer;
 }
-.button:hover { background: var(--vscode-toolbar-hoverBackground); }
+.button:hover { background: color-mix(in srgb, var(--vscode-foreground) 13%, transparent); }
 .button.primary {
   border-color: var(--vscode-button-border, transparent);
   background: var(--vscode-button-background);
@@ -103,24 +104,23 @@ button, input, textarea, select { font: inherit; color: inherit; }
 .icon-button:disabled { opacity: 0.35; cursor: default; }
 .icon-button:hover:enabled { background: var(--vscode-toolbar-hoverBackground); }
 
-/* Cells of one size, in one frame. */
-.toolbar { display: flex; flex: none; overflow: hidden; border: var(--frame); border-radius: var(--radius); }
-.toolbar .icon-button { width: 28px; height: 22px; border-radius: 0; }
-.toolbar .icon-button + .icon-button { box-sizing: content-box; border-left: var(--frame); }
+.toolbar { display: flex; flex: none; }
+.toolbar .icon-button { width: 28px; height: 24px; }
 .count { display: flex; align-items: center; gap: 4px; min-width: 0; white-space: nowrap; }
 .count span { overflow: hidden; text-overflow: ellipsis; }
 /* These are in the menu as well. */
-@media (max-width: 270px) { .toolbar .icon-button:is(:has(.codicon-link-external), :has(.codicon-cloud-download)) { display: none; } }
+@media (max-width: 320px) { .toolbar .icon-button:is(:has(.codicon-link-external), :has(.codicon-cloud-download)) { display: none; } }
 .check { position: absolute; top: 0; bottom: 0; display: grid; place-items: center; width: 28px; padding: 0; border: 0; background: none; cursor: pointer; opacity: 0; }
 .box { display: grid; place-items: center; width: 16px; height: 16px; border: 1px solid color-mix(in srgb, var(--vscode-foreground) 45%, transparent); border-radius: 3px; background: var(--vscode-checkbox-background); }
 .box .codicon { font-size: 12px; }
 [aria-checked='true'] > .box { border-color: transparent; background: var(--vscode-button-background); color: var(--vscode-button-foreground); }
 
-/* Pointing at a star fills the star, and not a box around it. */
+/* Out of sight until the pointer is near or it is set. Then a thin line in the colour of the star, which fills on the way to a click. */
 .icon-button.star-button:hover { background: none; }
-.star-button .codicon { position: relative; }
-.star-button:hover .codicon-star-empty::after { content: "\eb59"; position: absolute; inset: 0; opacity: 0.35; }
-.star-button:hover .codicon-star-full { opacity: 0.7; }
+.star-button .codicon { -webkit-text-stroke: 0.75px currentColor; -webkit-text-fill-color: transparent; }
+.star-button:hover .codicon { -webkit-text-fill-color: color-mix(in srgb, currentColor 30%, transparent); }
+.star-button[aria-pressed='true'] .codicon { -webkit-text-fill-color: currentColor; }
+.star-button[aria-pressed='true']:hover .codicon { -webkit-text-fill-color: color-mix(in srgb, currentColor 70%, transparent); }
 
 select {
   width: 100%;

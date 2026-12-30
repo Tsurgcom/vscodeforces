@@ -21,6 +21,7 @@ export interface SolveState {
   page?: PageLoad;
   run: RunState;
   submission?: SubmissionState;
+  menu?: QuestionMenu;
   /** The problem has a judge that its solution can talk to. */
   judged: boolean;
   /** There is a debugger for the language of the solution. */
@@ -135,6 +136,26 @@ export interface FilterChange {
   on: boolean;
 }
 
+/** What the menu of a question goes by, in the conditions of package.json. */
+export interface QuestionMenu {
+  webviewSection: 'question';
+  question: string;
+  started: boolean;
+  /** Accepted, and not started over since. */
+  done: boolean;
+  running: boolean;
+  readable: boolean;
+  saved: boolean;
+  /** Another problem of the contest is left. */
+  next: boolean;
+  /** There is an account with submissions. */
+  mine: boolean;
+  abandon: boolean;
+  debug: boolean;
+  /** The round has ended. */
+  over: boolean;
+}
+
 export interface StatementContext {
   page?: PageLoad;
   run: RunState;
@@ -147,8 +168,7 @@ export interface StatementContext {
   /** The tags that the problem list is filtered by. */
   filterTags: string[];
   submission?: SubmissionState;
-  /** What the menu offers besides what the rest of this says. */
-  offers: { next: boolean; mine: boolean; abandon: boolean; debug: boolean; over: boolean };
+  menu: QuestionMenu;
 }
 
 export interface StatementState extends StatementContext {

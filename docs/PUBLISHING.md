@@ -54,7 +54,7 @@ This is the registry that VSCodium and other editors use. ([Steps](https://githu
 ## Every release
 
 1. Set the version in `package.json` with `npm version <X.Y.Z> --no-git-tag-version`, and describe it in `CHANGELOG.md`.
-2. Commit to `main` and wait for CI to pass.
+2. Commit to `main`. The release runs the tests on Linux itself, and nothing waits for the checks on Windows and macOS.
 3. Tag that commit, with the same version as in `package.json`:
 
    ```sh

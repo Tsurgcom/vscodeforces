@@ -3,6 +3,7 @@ import { type Api, type ApiContest, type RoundProblem, isStale } from './api';
 import type { Catalog } from './catalog';
 import type { Problem } from './model';
 import { clockRound, describeProblem, isRunning, openRounds } from './rounds';
+import { shortName } from './titles';
 import { isRecent } from './values';
 
 const RECENT = 40;
@@ -230,15 +231,16 @@ export class ContestTree implements vscode.TreeDataProvider<Node> {
     const started = (contest.startTimeSeconds ?? 0) <= now;
     const open = openRounds(this.latest, this.events.isMine, now).has(id);
     const waiting = this.events.isWaiting(id);
-    const item = new vscode.TreeItem(name, open ? Expanded : started ? Collapsed : None);
+    const time = describeTime(contest);
+    // In a narrow sidebar there is only room for what comes first. Before the end of a round, that is the time.
+    const isTimed = contest.phase !== 'FINISHED';
+    const item = new vscode.TreeItem(isTimed ? time : shortName(name), open ? Expanded : started ? Collapsed : None);
     // VS Code only unfolds an item it has not seen before.
     item.id = `${open ? 'round' : 'contest'}:${id}`;
     item.contextValue = `contest.${started ? 'open' : 'upcoming'}${waiting ? '.waiting' : ''}`;
-    const time = describeTime(contest);
-    item.description = time;
+    item.description = isTimed ? shortName(name) : time;
     if (waiting) item.iconPath = new vscode.ThemeIcon('cloud-download');
     const times = `${new Date((contest.startTimeSeconds ?? 0) * 1000).toLocaleString()}, ${duration(contest.durationSeconds)}`;
-    // In a narrow sidebar the name leaves no room for the time.
     item.tooltip = [name, contest.phase === 'FINISHED' ? undefined : time, times, waiting && (started ? 'Loading problems' : 'Problems load at the start')].filter(Boolean).join('\n');
     return item;
   }

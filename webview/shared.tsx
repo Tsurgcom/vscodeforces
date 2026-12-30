@@ -72,6 +72,17 @@ export const IconButton = (props: {
   </button>
 );
 
+/** How the last submission is going, or went. */
+export const Verdict = ({ submission: { phase, text, detail } }: { submission: Omit<SubmissionState, 'problemId'> }) => (
+  <span class={`submission ${phase}`} title={detail}>
+    <Icon name={SUBMISSION_ICONS[phase]} spin={phase === 'judging'} />
+    {text}
+  </span>
+);
+
+/** Takes the place of the buttons. The submission may be from an earlier session. */
+export const Accepted = ({ submission }: { submission?: SubmissionState }) => <Verdict submission={submission ?? { phase: 'accepted', text: 'Accepted' }} />;
+
 /** Opens the same menu as a right-click on what is around it, without what VS Code adds to that. */
 export const MenuButton = () => (
   <button

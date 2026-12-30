@@ -1,0 +1,53 @@
+# The checks themselves, for the workflows that say where they run.
+name: Test
+
+on:
+  workflow_call:
+    inputs:
+      os:
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ${{ inputs.os }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: npm
+
+      - name: Keep everything away from Codeforces
+        shell: bash
+        run: |
+          line='127.0.0.1 codeforces.com www.codeforces.com'
+          if [ "$RUNNER_OS" = Windows ]; then
+            printf '\r\n%s\r\n' "$line" >> /c/Windows/System32/drivers/etc/hosts
+          else
+            printf '\n%s\n' "$line" | sudo tee -a /etc/hosts
+          fi
+          node -e 'require("dns").lookup("codeforces.com", (error, address) => process.exit(address === "127.0.0.1" ? 0 : 1))'
+
+      - run: npm ci
+      - run: npm test
+      - name: Check types and package
+        run: npm run package
+      - name: Start the package in VS Code
+        shell: bash
+        run: |
+          if [ "$RUNNER_OS" = Linux ]; then xvfb-run --auto-servernum npm run smoke; else npm run smoke; fi
+
+      - uses: actions/upload-artifact@v7
+        if: inputs.os == 'ubuntu-latest'
+        with:
+          name: vsix
+          path: '*.vsix'
+          if-no-files-found: error
+          retention-days: 14

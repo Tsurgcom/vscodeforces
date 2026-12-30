@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
+import { shortName } from '../src/titles';
 
 interface Item {
   command?: string;
@@ -26,11 +27,18 @@ test('menus only offer what there is', async () => {
 
 test('the menu of a question goes by what its page says', async () => {
   const { contributes } = JSON.parse(await readFile('package.json', 'utf8'));
-  const page = await readFile('webview/statement.tsx', 'utf8');
   const messages = await readFile('src/messages.ts', 'utf8');
-  const known = page.slice(page.indexOf('const menuContext'), page.indexOf('...offers')) + /offers: \{(.*)\}/.exec(messages)![1];
+  const known = /interface QuestionMenu \{([^}]*)\}/.exec(messages)![1];
   for (const { when } of contributes.menus['webview/context'] as Item[]) {
     if (!when?.includes("'question'")) continue;
-    for (const [, key] of when.matchAll(/&& !?(\w+)/g)) assert.match(known, new RegExp(`\\b${key}\\b`), key);
+    for (const [, key] of when.matchAll(/&& !?(\w+)/g)) assert.match(known, new RegExp(`\\b${key}: boolean`), key);
   }
+});
+
+test('names of contests lose what they have in common', () => {
+  assert.equal(shortName('Codeforces Round 1070 (Div. 1 + Div. 2)'), 'Round 1070 (Div. 1 + Div. 2)');
+  assert.equal(shortName('Educational Codeforces Round 190 (Rated for Div. 2)'), 'Educational Round 190 (Div. 2)');
+  assert.equal(shortName('Codeforces Global Round 30 (Div. 1 + Div. 2)'), 'Global Round 30 (Div. 1 + Div. 2)');
+  assert.equal(shortName('2026 ICPC World Finals'), '2026 ICPC World Finals');
+  assert.equal(shortName('CodeTON Round 9 (Div. 1 + Div. 2, Rated, Prizes!)'), 'CodeTON Round 9 (Div. 1 + Div. 2, Rated, Prizes!)');
 });

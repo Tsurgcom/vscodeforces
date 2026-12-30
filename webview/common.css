@@ -104,6 +104,10 @@ button, input, textarea, select { font: inherit; color: inherit; }
 .icon-button:disabled { opacity: 0.35; cursor: default; }
 .icon-button:hover:enabled { background: var(--vscode-toolbar-hoverBackground); }
 
+.submission { display: flex; align-items: center; gap: 6px; min-width: 0; color: var(--muted); }
+.submission.accepted { color: var(--good-text); }
+.submission.rejected { color: var(--bad-text); }
+
 .toolbar { display: flex; flex: none; }
 .toolbar .icon-button { width: 28px; height: 24px; color: var(--muted); }
 .toolbar .icon-button:hover:enabled { color: var(--vscode-icon-foreground); }

@@ -23,3 +23,6 @@ export function questionTitle(pattern: string, problem: Problem): string {
 /** The title of a contest's tab. */
 export const contestTitle = (pattern: string, contestId: number, contestName: string) =>
   fill(pattern, { contest: String(contestId), contestName }) || CONTEST_TITLE;
+
+/** The name of a contest without what most of them have in common, for places with little room. */
+export const shortName = (name: string) => name.replace(/\bCodeforces (?=(\w+ )?Round\b)/, '').replace('(Rated for ', '(');

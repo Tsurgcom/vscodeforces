@@ -1,12 +1,12 @@
 import { type ComponentChildren, render } from 'preact';
 import { markOutput } from '../src/checker';
 import type { PageLoad, StatementMessage, StatementState } from '../src/messages';
-import { type Failure, type RunState, type SubmissionState, type TestResult, problemHeading, sameInput, testNames } from '../src/model';
+import { type Failure, type RunState, type TestResult, problemHeading, sameInput, testNames } from '../src/model';
 import { isShortened } from '../src/protocol';
 import { type Article, type Sample, buildArticle, copyButton, element, limitElement } from './article';
 import { Notes } from './notes';
 import { hide } from './popover';
-import { Button, Fact, Icon, IconButton, MenuButton, OUTCOMES, PageLink, Rating, SUBMISSION_ICONS, Star, Title, inSeconds, isFailure, vscode } from './shared';
+import { Accepted, Button, Fact, Icon, IconButton, MenuButton, OUTCOMES, PageLink, Rating, Star, Title, Verdict, inSeconds, isFailure, vscode } from './shared';
 import './statement.css';
 
 const send = (message: StatementMessage) => vscode.postMessage(message);
@@ -41,15 +41,9 @@ function Bar({ state }: { state: StatementState }) {
   );
 }
 
-/** How the last submission is going, or went. */
-const Verdict = ({ submission: { phase, text, detail } }: { submission: SubmissionState }) => (
-  <span class={`submission ${phase}`} title={detail}>
-    <Icon name={SUBMISSION_ICONS[phase]} spin={phase === 'judging'} />
-    {text}
-  </span>
-);
-
 const LONG = 20_000;
+
+const resultsOf = (run: RunState): Record<string, TestResult> => (run.phase === 'running' || (run.phase === 'done' && !run.stale) ? run.results : {});
 
 function Pane({ label, text, wide, children }: { label: string; text: string; wide?: boolean; children?: ComponentChildren }) {
   return (
@@ -63,19 +57,31 @@ function Pane({ label, text, wide, children }: { label: string; text: string; wi
   );
 }
 
-/** The test that a submission failed, as far as Codeforces shows it. */
-function Failed({ number, input, expected, output, comment }: Failure) {
+/** The test that a submission failed, as far as Codeforces shows it. It can be run again here, which shows what comes out now. */
+function Failed({ failure, state }: { failure: Failure; state: StatementState }) {
+  const { number, input, expected, comment } = failure;
+  const { problem, run } = state;
+  const test = input === undefined || !problem.source ? undefined : problem.tests.find(test => sameInput(test.input, input));
+  const result = test && resultsOf(run)[test.id];
+  const output = isFailure(result) ? (result!.stdout.trim() ? result!.stdout : result!.stderr) : failure.output;
   const isWhole = expected !== undefined && output !== undefined && !isShortened(expected) && !isShortened(output);
+  const name = number ? `Codeforces test ${number}` : 'Compiler';
   return (
     <div class="sample failure">
       <div class="sample-head">
-        <span class="sample-name">{number ? `Codeforces test ${number}` : 'Compiler'}</span>
-        <span class="verdict" />
+        {test ? (
+          <SampleHead id={test.id} name={name} run={run} result={result} />
+        ) : (
+          <>
+            <span class="sample-name">{name}</span>
+            <span class="verdict" />
+          </>
+        )}
         <IconButton icon="close" label="Hide" onClick={() => send({ type: 'hide-failure' })} />
       </div>
       {input?.trim() && <Pane label="Input" text={input} />}
       {expected?.trim() && <Pane label="Expected output" text={expected} />}
-      {output !== undefined && number && (
+      {output !== undefined && number && result?.outcome !== 'passed' && (
         <Pane label="Your output" text={output} wide={!input?.trim() || !expected?.trim()}>
           {!output.trim()
             ? '(empty stdout)'
@@ -89,29 +95,10 @@ function Failed({ number, input, expected, output, comment }: Failure) {
               ))}
         </Pane>
       )}
-      {comment && (number ? <Pane label="Checker" text={comment} wide /> : <pre>{comment.slice(0, LONG)}</pre>)}
+      {comment && !result && (number ? <Pane label="Checker" text={comment} wide /> : <pre>{comment.slice(0, LONG)}</pre>)}
     </div>
   );
 }
-
-/** Whether there is nothing left to do, from now or from an earlier session. A later submission counts for more. */
-const isDone = ({ problem, submission, status }: StatementState) =>
-  Boolean(problem.source) && !problem.again && (submission ? submission.phase === 'accepted' : status === 'solved');
-
-/** What the menu goes by. */
-const menuContext = (state: StatementState) => {
-  const { problem, run, saved, html, offers } = state;
-  return {
-    webviewSection: 'question',
-    question: problem.id,
-    started: Boolean(problem.source),
-    done: isDone(state),
-    running: run.phase === 'compiling' || run.phase === 'running',
-    readable: html !== '',
-    saved,
-    ...offers,
-  };
-};
 
 /** What there is to do with a problem, with the same main action as in the sidebar. */
 function Actions(state: StatementState) {
@@ -124,9 +111,7 @@ function Actions(state: StatementState) {
       </Button>
     );
   }
-  if (isDone(state)) {
-    return <Verdict submission={submission ?? { problemId: problem.id, phase: 'accepted', text: 'Accepted' }} />;
-  }
+  if (state.menu.done) return <Accepted submission={submission} />;
   return (
     <>
       <Button onClick={() => send({ type: 'submit' })}>Submit</Button>
@@ -139,7 +124,7 @@ function Actions(state: StatementState) {
 
 function Heading({ state, limits, files }: { state: StatementState; limits: Article['limits']; files: Article['files'] }) {
   const { problem, status, saved } = state;
-  const done = isDone(state);
+  const { done } = state.menu;
   return (
     <>
       <div class="top">
@@ -164,7 +149,7 @@ function Heading({ state, limits, files }: { state: StatementState; limits: Arti
           </div>
         </div>
       </div>
-      {state.submission?.failure && <Failed {...state.submission.failure} />}
+      {state.submission?.failure && <Failed failure={state.submission.failure} state={state} />}
       <dl class="details">
         {((status === 'solved' && !done) || problem.abandoned) && <Fact name="Status">{status === 'solved' ? 'Solved' : 'Abandoned'}</Fact>}
         {problem.rating && (
@@ -286,7 +271,7 @@ function update(next: StatementState) {
   if (state && changed) positions.set(state.problem.id, window.scrollY);
   state = next;
   document.documentElement.style.setProperty('--text-size', String(next.textSize));
-  document.body.dataset.vscodeContext = JSON.stringify(menuContext(next));
+  document.body.dataset.vscodeContext = JSON.stringify(next.menu);
   render(<Bar state={next} />, bar);
 
   if (changed) {
@@ -313,7 +298,7 @@ function update(next: StatementState) {
     footer,
   );
 
-  const results = run.phase === 'running' || (run.phase === 'done' && !run.stale) ? run.results : {};
+  const results = resultsOf(run);
   const names = testNames(problem.tests);
   for (const sample of article?.samples ?? []) {
     const test = problem.tests.find(test => sameInput(test.input, sample.input));

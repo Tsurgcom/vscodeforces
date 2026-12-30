@@ -6,7 +6,7 @@ import { type Exchange, type SubmissionState, type TestCase, type TestResult, pr
 import { CheckBox, Count, Toolbar, useChoosing } from './operations';
 import { useReorder } from './reorder';
 import { type Selection, follow, move, rowsOf, select, selectAll, selectOne, startWith, targets } from './selection';
-import { Button, Icon, IconButton, inSeconds, isFailure, OUTCOMES, Rating, seconds, SUBMISSION_ICONS, vscode } from './shared';
+import { Accepted, Button, Icon, IconButton, inSeconds, isFailure, MenuButton, OUTCOMES, Rating, seconds, SUBMISSION_ICONS, vscode } from './shared';
 import './solve.css';
 
 const send = (message: SolveMessage) => vscode.postMessage(message);
@@ -14,7 +14,7 @@ const command = (name: string) => send({ type: 'command', command: `codeforces.$
 const LONG_OUTPUT = 20_000;
 
 function App({ state }: { state: SolveState }) {
-  const { problem, run } = state;
+  const { problem, run, menu } = state;
   // The view is hidden while no problem is open.
   if (!problem) return null;
 
@@ -37,7 +37,7 @@ function App({ state }: { state: SolveState }) {
           ))}
         </nav>
       )}
-      <header class="head">
+      <header class="head" data-vscode-context={JSON.stringify(menu)}>
         <div class="head-row">
           <h1>
             {problemHeading(problem)}
@@ -45,28 +45,28 @@ function App({ state }: { state: SolveState }) {
           {problem.rating && <Rating value={problem.rating} />}
         </div>
         <p class="meta">{problem.contestName ?? `Contest ${problem.contestId}`}</p>
-        <div class="actions">
+        <div class="actions" role={menu?.done ? 'status' : undefined}>
           {!problem.source ? (
             <Button primary onClick={() => send({ type: 'start' })}>
               Start solving
             </Button>
-          ) : busy ? (
-            <Button primary onClick={() => command('stop')}>
-              Stop
-            </Button>
+          ) : menu?.done ? (
+            <Accepted submission={state.submission} />
           ) : (
-            <Button primary disabled={!problem.tests.length} onClick={() => command('run')}>
-              Run tests
-            </Button>
+            <>
+              <Button primary disabled={!busy && !problem.tests.length} onClick={() => command(busy ? 'stop' : 'run')}>
+                {busy ? 'Stop' : 'Run tests'}
+              </Button>
+              <Button onClick={() => command('submit')}>Submit</Button>
+            </>
           )}
-          {problem.source && (
-            <Button onClick={() => command('submit')}>
-              Submit
-            </Button>
-          )}
+          <MenuButton />
         </div>
       </header>
-      {state.submission && <Submission submission={state.submission} />}
+      {state.submission && !menu?.done && <Submission submission={state.submission} />}
+      {state.submission && menu?.done && (state.submission.detail || state.submission.note) && (
+        <p class="outcome-note">{[state.submission.detail, state.submission.note].filter(Boolean).map(text => <span key={text}>{text}</span>)}</p>
+      )}
       {state.page && <Page page={state.page} />}
       {problem.interactive && !state.judged && (
         <div class="notice">
@@ -133,7 +133,7 @@ const Submission = ({ submission }: { submission: SubmissionState }) => (
     <Icon name={SUBMISSION_ICONS[submission.phase]} spin={submission.phase === 'judging'} />
     <p>
       {submission.text}
-      {submission.detail && (submission.phase === 'accepted' ? <span class="detail">{submission.detail}</span> : ` ${submission.detail}`)}
+      {submission.detail && ` ${submission.detail}`}
       {submission.failure?.comment && <span class="note">{shorten(submission.failure.comment)}</span>}
       {submission.note && <span class="note">{submission.note}</span>}
     </p>

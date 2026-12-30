@@ -19,7 +19,7 @@ import { canDebug } from './debuggers';
 import { create } from './files';
 import { type Language, fillTemplate, isInstalled, languageForFile, resolveLanguages, toolOf } from './languages';
 import { Library } from './library';
-import type { PageLoad, PickedProblems, ProblemsAction, ProblemsMessage, ProblemsState, SolveMessage, SolveRequest, SolveState, StatementContext, StatementMessage, ContestMessage, ContestState, StressPart } from './messages';
+import type { PageLoad, PickedProblems, ProblemsAction, ProblemsMessage, ProblemsState, QuestionMenu, SolveMessage, SolveRequest, SolveState, StatementContext, StatementMessage, ContestMessage, ContestState, StressPart } from './messages';
 import {
   type Problem,
   type ProblemRef,
@@ -848,6 +848,8 @@ export class Studio implements vscode.Disposable {
     void this.noteMerging();
     void this.statement.follow(problem);
     if (before && problem && before.id !== problem.id) this.followTabs(problem, before);
+    // The page says whether it is solved, also to people who never open the list.
+    if (problem && this.accounts.handle) void this.guard(() => this.catalog.restore().then(() => this.catalog.loadProgress()));
     void this.syncHelpers();
   }
 
@@ -905,14 +907,37 @@ export class Studio implements vscode.Disposable {
       textSize: this.textSize / 100,
       filterTags: this.filterTags,
       submission: this.submissions.get(problem.id),
-      offers: {
-        next: this.nextUnsolved(problem) !== undefined,
-        mine: Boolean(this.accounts.handle),
-        abandon: this.isAbandonable(problem),
-        debug: Boolean(problem.source && problem.tests.length && canDebug(problem.source, this.languageFor(problem.source))),
-        over: !this.contests.running(problem.contestId),
-      },
+      menu: this.menuOf(problem),
     };
+  }
+
+  private menuOf(problem: Problem): QuestionMenu {
+    const { id, source, tests, again, contestId } = problem;
+    const submission = this.submissions.get(id);
+    return {
+      webviewSection: 'question',
+      question: id,
+      started: Boolean(source),
+      // From now or from an earlier session. A later submission counts for more.
+      done: Boolean(source) && !again && (submission ? submission.phase === 'accepted' : this.catalog.status(problem) === 'solved'),
+      running: id === this.active?.id && (this.run.phase === 'compiling' || this.run.phase === 'running'),
+      readable: problem.contestName !== undefined || problem.timeLimitMs !== undefined,
+      saved: this.library.isSaved(id),
+      next: this.nextUnsolved(problem) !== undefined,
+      mine: Boolean(this.accounts.handle),
+      abandon: this.isAbandonable(problem),
+      debug: Boolean(source && tests.length && canDebug(source, this.languageFor(source))),
+      over: !this.contests.running(contestId),
+    };
+  }
+
+  private async celebrate(id: string, message: string) {
+    const problem = this.find(id);
+    const go = 'Next Problem';
+    if ((await vscode.window.showInformationMessage(message, ...(problem && this.nextUnsolved(problem) ? [go] : []))) !== go) return;
+    // Some others may be solved by now.
+    const next = this.nextUnsolved(problem!);
+    if (next) await this.openProblem(next);
   }
 
   /** The problem of the same contest to go on with: the first unsolved one after this, or else from the start. */
@@ -989,6 +1014,7 @@ export class Studio implements vscode.Disposable {
       page: this.active && this.loads.get(this.active.id),
       run: this.run,
       submission: this.active && this.submissions.get(this.active.id),
+      menu: this.active && this.menuOf(this.active),
       judged: Boolean(this.helpers.judge),
       stress: this.stressParts,
       round: this.active ? this.roundState(this.active.contestId) : [],
@@ -2897,7 +2923,7 @@ export class Studio implements vscode.Disposable {
     const name = `${state.problemId} ${submission.problem.name}`;
     // Those of a batch are reported together.
     if (!batch) {
-      if (state.phase === 'accepted') void vscode.window.showInformationMessage(plain(`${state.text}: ${name}`));
+      if (state.phase === 'accepted') void this.guard(() => this.celebrate(state.problemId, plain(`${state.text}: ${name}`)));
       else void vscode.window.showWarningMessage(plain(`${state.text}: ${name}`));
     }
     if (handle) void this.fetchTests(state.problemId, submission, handle);

@@ -1,9 +1,12 @@
 # Changelog
 
-## 0.15.3
+## 0.16.0
 
-- Once a problem is accepted, its question says so in place of the buttons.
+- Once a problem is accepted, its question and the sidebar say so in place of the buttons, and the message about it leads to the next problem.
 - Every question has a menu, behind the three dots or a right-click: the next unsolved problem, running, debugging and submitting, the editorial, solutions of others and your submissions, copying the link, the statement or the code, starting over, and more.
+- The test that Codeforces rejected you for can be run again right where it is shown.
+- Contests that are coming up show when they start first, so that it fits in a narrow sidebar.
+- What you have solved is up to date without opening the Codeforces sidebar.
 
 ## 0.15.2
 

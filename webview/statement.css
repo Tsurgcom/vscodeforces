@@ -41,9 +41,6 @@ html { scrollbar-gutter: stable; }
 .actions { display: flex; align-items: center; justify-content: flex-end; gap: 6px; min-height: 26px; }
 /* As high as the line it is beside, whether there is something to tell or not. */
 .latest { display: flex; justify-content: flex-end; min-height: 1.4em; margin-top: 6px; }
-.submission { display: flex; align-items: center; gap: 6px; min-width: 0; color: var(--muted); }
-.submission.accepted { color: var(--good-text); }
-.submission.rejected { color: var(--bad-text); }
 .bar .submission { flex: none; padding: 0 4px; visibility: hidden; }
 .bar.scrolled .submission { visibility: visible; }
 /* As wide while the tests run, so that the other button stays where it is. */

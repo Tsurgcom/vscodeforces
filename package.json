@@ -2,7 +2,7 @@
   "name": "codeforces",
   "displayName": "Codeforces for Visual Studio Code",
   "description": "Find, test and submit Codeforces problems in VS Code. Unofficial. No telemetry: your handle, password and code go only to Codeforces.",
-  "version": "0.15.2",
+  "version": "0.15.3",
   "publisher": "tsurg",
   "license": "MIT",
   "private": true,
@@ -423,6 +423,56 @@
       {
         "command": "codeforces.selectAllTests",
         "title": "Select All Tests",
+        "category": "Codeforces"
+      },
+      {
+        "command": "codeforces.nextUnsolved",
+        "title": "Next Unsolved Problem",
+        "category": "Codeforces"
+      },
+      {
+        "command": "codeforces.showMine",
+        "title": "Show My Submissions",
+        "category": "Codeforces"
+      },
+      {
+        "command": "codeforces.copyLink",
+        "title": "Copy Link",
+        "category": "Codeforces"
+      },
+      {
+        "command": "codeforces.copyStatement",
+        "title": "Copy Statement",
+        "category": "Codeforces"
+      },
+      {
+        "command": "codeforces.copyCode",
+        "title": "Copy Code to Submit",
+        "category": "Codeforces"
+      },
+      {
+        "command": "codeforces.goToCode",
+        "title": "Go to Code",
+        "category": "Codeforces"
+      },
+      {
+        "command": "codeforces.showInExplorer",
+        "title": "Show in Explorer",
+        "category": "Codeforces"
+      },
+      {
+        "command": "codeforces.startOver",
+        "title": "Start Over",
+        "category": "Codeforces"
+      },
+      {
+        "command": "codeforces.reloadStatement",
+        "title": "Reload Statement",
+        "category": "Codeforces"
+      },
+      {
+        "command": "codeforces.remove",
+        "title": "Remove from Folder",
         "category": "Codeforces"
       }
     ],
@@ -857,6 +907,46 @@
         {
           "command": "codeforces.abandon",
           "when": "codeforces.abandonable"
+        },
+        {
+          "command": "codeforces.nextUnsolved",
+          "when": "codeforces.hasProblem"
+        },
+        {
+          "command": "codeforces.copyLink",
+          "when": "codeforces.hasProblem"
+        },
+        {
+          "command": "codeforces.copyStatement",
+          "when": "codeforces.hasProblem"
+        },
+        {
+          "command": "codeforces.reloadStatement",
+          "when": "codeforces.hasProblem"
+        },
+        {
+          "command": "codeforces.showMine",
+          "when": "codeforces.hasProblem && codeforces.hasAccount"
+        },
+        {
+          "command": "codeforces.copyCode",
+          "when": "codeforces.started"
+        },
+        {
+          "command": "codeforces.goToCode",
+          "when": "codeforces.started"
+        },
+        {
+          "command": "codeforces.showInExplorer",
+          "when": "codeforces.started"
+        },
+        {
+          "command": "codeforces.startOver",
+          "when": "codeforces.started"
+        },
+        {
+          "command": "codeforces.remove",
+          "when": "codeforces.started"
         }
       ],
       "webview/context": [
@@ -994,6 +1084,133 @@
           "command": "codeforces.deleteTests",
           "when": "webviewId == 'codeforces.solve' && webviewSection == 'test' && canDelete",
           "group": "2_edit@4"
+        },
+        {
+          "command": "codeforces.nextUnsolved",
+          "when": "webviewSection == 'question' && next",
+          "group": "1_next@1"
+        },
+        {
+          "command": "codeforces.run",
+          "when": "webviewSection == 'question' && done && !running",
+          "group": "2_run@1"
+        },
+        {
+          "command": "codeforces.stop",
+          "when": "webviewSection == 'question' && done && running",
+          "group": "2_run@1"
+        },
+        {
+          "command": "codeforces.submit",
+          "when": "webviewSection == 'question' && done",
+          "group": "2_run@2"
+        },
+        {
+          "command": "codeforces.debug",
+          "when": "webviewSection == 'question' && debug",
+          "group": "2_run@3"
+        },
+        {
+          "command": "codeforces.stressTest",
+          "when": "webviewSection == 'question' && started",
+          "group": "2_run@4"
+        },
+        {
+          "command": "codeforces.openPage",
+          "when": "webviewSection == 'question'",
+          "group": "3_web@1"
+        },
+        {
+          "command": "codeforces.openEditorial",
+          "when": "webviewSection == 'question' && over",
+          "group": "3_web@2"
+        },
+        {
+          "command": "codeforces.showAccepted",
+          "when": "webviewSection == 'question' && over",
+          "group": "3_web@3"
+        },
+        {
+          "command": "codeforces.showMine",
+          "when": "webviewSection == 'question' && mine",
+          "group": "3_web@4"
+        },
+        {
+          "command": "codeforces.copyLink",
+          "when": "webviewSection == 'question'",
+          "group": "4_copy@1"
+        },
+        {
+          "command": "codeforces.copyStatement",
+          "when": "webviewSection == 'question' && readable",
+          "group": "4_copy@2"
+        },
+        {
+          "command": "codeforces.copyCode",
+          "when": "webviewSection == 'question' && started",
+          "group": "4_copy@3"
+        },
+        {
+          "submenu": "codeforces.solution",
+          "when": "webviewSection == 'question' && started",
+          "group": "5_more@1"
+        },
+        {
+          "submenu": "codeforces.view",
+          "when": "webviewSection == 'question'",
+          "group": "5_more@2"
+        },
+        {
+          "command": "codeforces.save",
+          "when": "webviewSection == 'question' && !saved",
+          "group": "6_manage@1"
+        },
+        {
+          "command": "codeforces.unsave",
+          "when": "webviewSection == 'question' && saved",
+          "group": "6_manage@1"
+        },
+        {
+          "command": "codeforces.abandon",
+          "when": "webviewSection == 'question' && abandon",
+          "group": "6_manage@2"
+        },
+        {
+          "command": "codeforces.remove",
+          "when": "webviewSection == 'question' && started",
+          "group": "6_manage@3"
+        }
+      ],
+      "codeforces.solution": [
+        {
+          "command": "codeforces.goToCode",
+          "group": "1_go@1"
+        },
+        {
+          "command": "codeforces.showInExplorer",
+          "group": "1_go@2"
+        },
+        {
+          "command": "codeforces.changeLanguage",
+          "group": "2_change@1"
+        },
+        {
+          "command": "codeforces.startOver",
+          "group": "2_change@2"
+        }
+      ],
+      "codeforces.view": [
+        {
+          "command": "codeforces.largerText",
+          "group": "1_text@1"
+        },
+        {
+          "command": "codeforces.smallerText",
+          "group": "1_text@2"
+        },
+        {
+          "command": "codeforces.reloadStatement",
+          "group": "2_load@1"
         }
       ]
     },
@@ -1393,7 +1610,17 @@
       "workbench.editor.autoLockGroups": {
         "mainThreadWebview-codeforces.statement": true
       }
-    }
+    },
+    "submenus": [
+      {
+        "id": "codeforces.solution",
+        "label": "Solution"
+      },
+      {
+        "id": "codeforces.view",
+        "label": "View"
+      }
+    ]
   },
   "scripts": {
     "build": "node scripts/build.mjs",

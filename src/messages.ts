@@ -147,6 +147,8 @@ export interface StatementContext {
   /** The tags that the problem list is filtered by. */
   filterTags: string[];
   submission?: SubmissionState;
+  /** What the menu offers besides what the rest of this says. */
+  offers: { next: boolean; mine: boolean; abandon: boolean; debug: boolean; over: boolean };
 }
 
 export interface StatementState extends StatementContext {

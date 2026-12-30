@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.15.3
+
+- Once a problem is accepted, its question says so in place of the buttons.
+- Every question has a menu, behind the three dots or a right-click: the next unsolved problem, running, debugging and submitting, the editorial, solutions of others and your submissions, copying the link, the statement or the code, starting over, and more.
+
 ## 0.15.2
 
 - Says so when the Cloudflare check does not load, instead of waiting for it.

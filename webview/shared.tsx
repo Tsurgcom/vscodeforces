@@ -72,6 +72,23 @@ export const IconButton = (props: {
   </button>
 );
 
+/** Opens the same menu as a right-click on what is around it, without what VS Code adds to that. */
+export const MenuButton = () => (
+  <button
+    class="icon-button"
+    title="More actions"
+    aria-label="More actions"
+    aria-haspopup="menu"
+    data-vscode-context={JSON.stringify({ preventDefaultContextMenuItems: true })}
+    onClick={({ currentTarget }) => {
+      const { left, bottom } = currentTarget.getBoundingClientRect();
+      currentTarget.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: left, clientY: bottom + 2 }));
+    }}
+  >
+    <Icon name="ellipsis" />
+  </button>
+);
+
 /** A fact and its name, in a `dl` of the class `details`. */
 export const Fact = ({ name, children }: { name: string; children: ComponentChildren }) => (
   <>

@@ -28,7 +28,7 @@ export function Notes({ text, onSave }: { text: string; onSave: (text: string, b
     if (text.trim() !== draft.trim()) setDraft(text);
   }, [text]);
   return (
-    <section class="notes">
+    <section class="notes" data-vscode-context='{"webviewSection":"notes"}'>
       <label for="notes">Notes</label>
       <textarea
         id="notes"

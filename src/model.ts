@@ -35,6 +35,8 @@ export interface Problem {
   openedAt?: number;
   /** The user gave up on it. Its files stay, and working on it again takes this back. */
   abandoned?: boolean;
+  /** The user started over after solving it. */
+  again?: boolean;
 }
 
 export interface ProblemRef {

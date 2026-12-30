@@ -38,7 +38,7 @@ html { scrollbar-gutter: stable; }
 .top { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 10px 16px; }
 .names { flex: 1 1 14em; min-width: 0; }
 .side { max-width: 100%; }
-.actions { display: flex; justify-content: flex-end; gap: 6px; }
+.actions { display: flex; align-items: center; justify-content: flex-end; gap: 6px; min-height: 26px; }
 /* As high as the line it is beside, whether there is something to tell or not. */
 .latest { display: flex; justify-content: flex-end; min-height: 1.4em; margin-top: 6px; }
 .submission { display: flex; align-items: center; gap: 6px; min-width: 0; color: var(--muted); }
@@ -48,6 +48,8 @@ html { scrollbar-gutter: stable; }
 .bar.scrolled .submission { visibility: visible; }
 /* As wide while the tests run, so that the other button stays where it is. */
 .actions .primary { min-width: 86px; }
+/* The dots end where the text of the page does, and not the room around them. */
+.actions .icon-button { margin-right: -3px; }
 .facts { margin: 6px 0 0; color: var(--muted); }
 
 /* The numbers that decide which algorithm is fast enough, those in the text included. */

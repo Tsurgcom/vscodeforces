@@ -6,7 +6,7 @@ import { isShortened } from '../src/protocol';
 import { type Article, type Sample, buildArticle, copyButton, element, limitElement } from './article';
 import { Notes } from './notes';
 import { hide } from './popover';
-import { Button, Fact, Icon, IconButton, OUTCOMES, PageLink, Rating, SUBMISSION_ICONS, Star, Title, inSeconds, isFailure, vscode } from './shared';
+import { Button, Fact, Icon, IconButton, MenuButton, OUTCOMES, PageLink, Rating, SUBMISSION_ICONS, Star, Title, inSeconds, isFailure, vscode } from './shared';
 import './statement.css';
 
 const send = (message: StatementMessage) => vscode.postMessage(message);
@@ -94,8 +94,28 @@ function Failed({ number, input, expected, output, comment }: Failure) {
   );
 }
 
+/** Whether there is nothing left to do, from now or from an earlier session. A later submission counts for more. */
+const isDone = ({ problem, submission, status }: StatementState) =>
+  Boolean(problem.source) && !problem.again && (submission ? submission.phase === 'accepted' : status === 'solved');
+
+/** What the menu goes by. */
+const menuContext = (state: StatementState) => {
+  const { problem, run, saved, html, offers } = state;
+  return {
+    webviewSection: 'question',
+    question: problem.id,
+    started: Boolean(problem.source),
+    done: isDone(state),
+    running: run.phase === 'compiling' || run.phase === 'running',
+    readable: html !== '',
+    saved,
+    ...offers,
+  };
+};
+
 /** What there is to do with a problem, with the same main action as in the sidebar. */
-function Actions({ problem, run }: StatementState) {
+function Actions(state: StatementState) {
+  const { problem, run, submission } = state;
   const busy = run.phase === 'compiling' || run.phase === 'running';
   if (!problem.source) {
     return (
@@ -103,6 +123,9 @@ function Actions({ problem, run }: StatementState) {
         Start solving
       </Button>
     );
+  }
+  if (isDone(state)) {
+    return <Verdict submission={submission ?? { problemId: problem.id, phase: 'accepted', text: 'Accepted' }} />;
   }
   return (
     <>
@@ -116,6 +139,7 @@ function Actions({ problem, run }: StatementState) {
 
 function Heading({ state, limits, files }: { state: StatementState; limits: Article['limits']; files: Article['files'] }) {
   const { problem, status, saved } = state;
+  const done = isDone(state);
   return (
     <>
       <div class="top">
@@ -131,17 +155,18 @@ function Heading({ state, limits, files }: { state: StatementState; limits: Arti
           </p>
         </div>
         <div class="side">
-          <div class="actions">
+          <div class="actions" role={done ? 'status' : undefined}>
             <Actions {...state} />
+            <MenuButton />
           </div>
           <div class="latest" role="status">
-            {state.submission && <Verdict submission={state.submission} />}
+            {state.submission && !done && <Verdict submission={state.submission} />}
           </div>
         </div>
       </div>
       {state.submission?.failure && <Failed {...state.submission.failure} />}
       <dl class="details">
-        {(status === 'solved' || problem.abandoned) && <Fact name="Status">{status === 'solved' ? 'Solved' : 'Abandoned'}</Fact>}
+        {((status === 'solved' && !done) || problem.abandoned) && <Fact name="Status">{status === 'solved' ? 'Solved' : 'Abandoned'}</Fact>}
         {problem.rating && (
           <Fact name="Rating">
             <Rating value={problem.rating} />
@@ -261,6 +286,7 @@ function update(next: StatementState) {
   if (state && changed) positions.set(state.problem.id, window.scrollY);
   state = next;
   document.documentElement.style.setProperty('--text-size', String(next.textSize));
+  document.body.dataset.vscodeContext = JSON.stringify(menuContext(next));
   render(<Bar state={next} />, bar);
 
   if (changed) {

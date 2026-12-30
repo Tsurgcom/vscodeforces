@@ -42,6 +42,7 @@ import {
   testNames,
 } from './model';
 import { Outgoing } from './outgoing';
+import { describe } from './question';
 import { NeedsPerson, PageClosed, PageError, type PageState, Pages, explain } from './pages';
 import { ReviewList } from './review';
 import { describeProblem } from './rounds';
@@ -93,6 +94,12 @@ function failure({ message, output, input, file, advice, wantsChecker }: HelperE
 
 /** Whether two texts only differ in what an editor may change on its own when it saves. */
 const isSameCode = (a: string, b: string) => a.replace(/\s+/g, ' ').trim() === b.replace(/\s+/g, ' ').trim();
+
+/** Says so where it does not get in the way. */
+async function copy(text: string, what: string) {
+  await vscode.env.clipboard.writeText(text);
+  vscode.window.setStatusBarMessage(`$(check) Copied the ${what}`, 2_000);
+}
 
 const setContext = (key: string, value: unknown) =>
   void vscode.commands.executeCommand('setContext', `codeforces.${key}`, value);
@@ -309,7 +316,12 @@ export class Studio implements vscode.Disposable {
     // Without the folder, there is still a way to choose another.
     await this.guard(() => this.openStore());
     const command = (name: string, action: (...args: any[]) => unknown) =>
-      vscode.commands.registerCommand(`codeforces.${name}`, (...args) => this.guard(async () => action(...args)));
+      vscode.commands.registerCommand(`codeforces.${name}`, (...args) =>
+        this.guard(async () => {
+          await this.onMenu(args[0]);
+          return action(...args);
+        }),
+      );
     /** An action in the context menu of the lists of problems. */
     const picked = (name: string, action: (ids: string[]) => unknown) => command(`problems.${name}`, (context?: Partial<PickedProblems>) => context?.problems?.length && action(context.problems));
     // Together with one that says so, for the menu of a whole contest.
@@ -431,6 +443,30 @@ export class Studio implements vscode.Disposable {
       picked('dismiss', ids => this.dismiss(ids)),
       ...pickedOrAll('copyLink', ids => vscode.env.clipboard.writeText(this.refsOf(ids).map(problemUrl).join('\n'))),
       ...pickedOrAll('remove', ids => this.remove(ids)),
+      command('nextUnsolved', () => {
+        const next = this.active && this.nextUnsolved(this.active);
+        return next ? this.openProblem(next) : void vscode.window.showInformationMessage('No other problem of this contest is left to solve.');
+      }),
+      command('showMine', () => this.active && this.showMine(this.active)),
+      command('copyLink', () => this.active && copy(problemUrl(this.active), 'link')),
+      command('copyStatement', () => this.active && this.copyStatement(this.active)),
+      command('copyCode', async () => {
+        const { file, language } = await this.solution();
+        await copy((await merge(file, language)).code, 'code');
+      }),
+      command('goToCode', () => this.active?.source && this.openSolution(this.active)),
+      command('showInExplorer', () => {
+        const file = this.active && this.store?.sourcePath(this.active);
+        if (!file) return;
+        const uri = vscode.Uri.file(file);
+        return vscode.commands.executeCommand(vscode.workspace.getWorkspaceFolder(uri) ? 'revealInExplorer' : 'revealFileInOS', uri);
+      }),
+      command('startOver', () => this.startOver()),
+      command('reloadStatement', () => {
+        const { active } = this;
+        return active && vscode.window.withProgress({ location: { viewId: 'codeforces.solve' } }, () => this.load(active));
+      }),
+      command('remove', () => this.active && this.remove([this.active.id])),
       command('largerText', () => this.resizeText(true)),
       command('smallerText', () => this.resizeText(false)),
       command('refresh', () => {
@@ -635,6 +671,14 @@ export class Studio implements vscode.Disposable {
   private returnToCode(editor = vscode.window.activeTextEditor) {
     const problem = editor && this.store?.findByFile(editor.document.uri.fsPath);
     if (problem && problem.id !== this.active?.id && editor === vscode.window.activeTextEditor) this.onEditor(editor);
+  }
+
+  /** The menu of a question is about that one, whatever was active before. */
+  private async onMenu(from?: { question?: unknown }) {
+    if (typeof from?.question !== 'string') return;
+    await this.syncing;
+    const problem = this.find(from.question);
+    if (problem) await this.onQuestion(problem);
   }
 
   /** A button above the code and a key pressed in it, which both say so, are about that code. */
@@ -861,7 +905,22 @@ export class Studio implements vscode.Disposable {
       textSize: this.textSize / 100,
       filterTags: this.filterTags,
       submission: this.submissions.get(problem.id),
+      offers: {
+        next: this.nextUnsolved(problem) !== undefined,
+        mine: Boolean(this.accounts.handle),
+        abandon: this.isAbandonable(problem),
+        debug: Boolean(problem.source && problem.tests.length && canDebug(problem.source, this.languageFor(problem.source))),
+        over: !this.contests.running(problem.contestId),
+      },
     };
+  }
+
+  /** The problem of the same contest to go on with: the first unsolved one after this, or else from the start. */
+  private nextUnsolved({ id, contestId }: Problem): ProblemRef | undefined {
+    const listed = this.contests.running(contestId) ?? this.records.get(contestId)?.problems ?? this.round(contestId);
+    const refs = listed.map(({ index, name }) => ({ contestId, index, name }));
+    const at = refs.findIndex(ref => problemId(ref) === id);
+    return [...refs.slice(at + 1), ...refs.slice(0, Math.max(at, 0))].find(ref => this.catalog.status(ref) !== 'solved' && !this.find(problemId(ref))?.abandoned);
   }
 
   /** `file` is the question's own file, if the page was opened from one. */
@@ -1597,6 +1656,50 @@ export class Studio implements vscode.Disposable {
   private async showAccepted({ contestId, index }: Problem) {
     if (!isOver(await this.contests.find(contestId))) throw new Error('Solutions of others can be seen after the round.');
     await this.showPage(`${contestUrl(contestId)}/status/${index}`);
+  }
+
+  private async showMine({ contestId }: Problem) {
+    const { handle } = this.accounts;
+    if (handle) await this.showPage(`${HOME}submissions/${encodeURIComponent(handle)}/contest/${contestId}`);
+  }
+
+  private async copyStatement(problem: Problem) {
+    const html = await this.storeOf(problem).statement(problem.id);
+    const text = html && describe(problem, html)?.text;
+    if (!text) throw new Error('This problem has no statement yet.');
+    await copy(text, 'statement');
+  }
+
+  /** Puts the starting code back. That is not saved, so the file has the old one until the user goes on. */
+  private async startOver() {
+    const { problem, file } = await this.solution();
+    const { key, language } = this.languageOf(file) ?? (await this.language());
+    const { text, cursor } = fillTemplate(await this.template(key, language));
+    const document = await vscode.workspace.openTextDocument(file);
+    const old = document.getText();
+    const replace = async (code: string) => {
+      const edit = new vscode.WorkspaceEdit();
+      edit.replace(document.uri, new vscode.Range(0, 0, document.lineCount, 0), code);
+      await vscode.workspace.applyEdit(edit);
+    };
+    const mark = async (again: boolean) => {
+      const now = this.store?.get(problem.id);
+      if (!now) return;
+      if (again) now.again = true;
+      else delete now.again;
+      await this.store!.save(now);
+      this.refresh();
+    };
+    const { again = false } = problem;
+    await this.showAt(document);
+    await replace(text);
+    await this.showAt(document, cursor);
+    // So that it can be tested and submitted like a new one.
+    if (this.submissions.get(problem.id)?.phase !== 'judging') this.submissions.delete(problem.id);
+    await mark(this.catalog.status(problem) === 'solved');
+    if ((await vscode.window.showInformationMessage(plain(`Started ${problemHeading(problem)} over.`), 'Undo')) !== 'Undo') return;
+    await replace(old);
+    await mark(again);
   }
 
   /** Links to problems open as problems. Everything else on Codeforces opens as a page. */
@@ -2770,6 +2873,11 @@ export class Studio implements vscode.Disposable {
       // It went through, so the form has done its job.
       void this.forms.get(state.problemId)?.close?.();
       this.forms.delete(state.problemId);
+    }
+    const solved = state.phase === 'accepted' ? this.store?.get(state.problemId) : undefined;
+    if (solved?.again) {
+      delete solved.again;
+      void this.guard(() => this.store!.save(solved));
     }
     // Before anything is drawn again, since the pages show it.
     if (submission && state.phase !== 'judging' && state.phase !== 'waiting' && handle && this.accounts.isActive(handle)) this.catalog.add(submission);

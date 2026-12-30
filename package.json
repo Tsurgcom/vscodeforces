@@ -621,6 +621,18 @@
             "markdownDescription": "Where new solutions go inside the solutions folder, without the extension. Variables: `${contest}`, `${contestName}`, `${index}`, `${slug}`, `${rating}`.",
             "order": 3
           },
+          "codeforces.questionFile": {
+            "type": "string",
+            "default": "${index}. ${name}",
+            "markdownDescription": "Name of new question files, without the extension `.problem`. Variables: `${index}`, `${name}`, `${contest}`, `${slug}`, `${rating}`, and `${solution}` for the name of the solution file.",
+            "order": 4
+          },
+          "codeforces.contestFile": {
+            "type": "string",
+            "default": "",
+            "markdownDescription": "Name of new contest files, without the extension `.contest`. Variables: `${contest}`, `${contestName}`.",
+            "order": 5
+          },
           "codeforces.templates": {
             "type": "object",
             "default": {},
@@ -629,7 +641,7 @@
               "type": "string"
             },
             "markdownDescription": "Template file per language, for example `{ \"cpp\": \"~/cp/template.cpp\" }`. `${cursor}` in the file marks where the cursor lands.",
-            "order": 4
+            "order": 6
           },
           "codeforces.languages": {
             "type": "object",
@@ -665,7 +677,7 @@
                 }
               }
             },
-            "order": 5
+            "order": 7
           }
         }
       },

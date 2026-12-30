@@ -383,7 +383,7 @@ export class Studio implements vscode.Disposable {
       if (!root && (await inspectFolder(path)) === 'codeforces') root = path;
     }
     if (root === this.store?.root) return;
-    this.store = root ? await Store.open(root) : undefined;
+    this.store = root ? await Store.open(root, () => ({ question: settings().get('questionFile', ''), contest: settings().get('contestFile', '') })) : undefined;
     this.watchNotes();
     const { store } = this;
     if (store) {
@@ -939,7 +939,7 @@ export class Studio implements vscode.Disposable {
     problem.openedAt = Date.now();
     await store.save(problem);
     await store.ensureQuestion(problem);
-    if (isByContest(settings().get('filePattern', ''))) await store.saveContest(problem);
+    if (isByContest(settings().get('filePattern', ''))) await store.saveContest(problem, this.contests.nameOf(problem.contestId));
     if (!current()) return;
     this.activate(problem);
     this.problemsView.update();

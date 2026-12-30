@@ -33,11 +33,13 @@ Click Codeforces in the activity bar, open a problem and press **Start solving**
 2262 Codeforces Round 1120 (Div. 1)/
   F.py                      your solution
   F. Rank Removal.problem   the question, with your notes below it
-  All problems.contest      what you have solved in this contest
+  .contest                  what you have solved in this contest
 .codeforces/
   cache/                    downloaded again when missing
   tests/                    your own tests
 ```
+
+`codeforces.filePattern`, `codeforces.questionFile` and `codeforces.contestFile` set the names of new files. Existing files can have any name: they are recognised by the address in them.
 
 ## Account and privacy
 

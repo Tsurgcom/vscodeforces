@@ -23,6 +23,8 @@ export interface Problem {
   /** Solution path relative to the solutions folder, with forward slashes. Absent until the user starts solving. */
   source?: string;
   notes?: string;
+  /** The question's file, if that was made before the problem's name was known. */
+  namelessFile?: string;
   /** Address of the round's editorial, once it has been found. */
   editorial?: string;
   /** When the solution was last opened, in milliseconds. */

@@ -3,8 +3,8 @@ import { mkdir, mkdtemp, readFile, readdir, rename, rm, writeFile } from 'node:f
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
-import { type Outcome, type RunState, type TestCase, fileName } from '../src/model';
-import { Store } from '../src/store';
+import { type Outcome, type Problem, type RunState, type TestCase, fileName } from '../src/model';
+import { Store, contestFileName, questionName } from '../src/store';
 import { testVerdict } from '../src/verdict';
 
 let folder: string;
@@ -127,11 +127,55 @@ test('the file of a question may have any name', async () => {
   assert.deepEqual(await readdir(join(root, '2302')), ['A.py', 'birds.problem']);
   assert.equal((await Store.open(root)).get('2302A')!.notes, 'mine\n');
 
-  // Except when it only has the letter, because the name was not known yet.
   await rename(put('birds.problem'), put('A.problem'));
-  await store.saveNotes(problem);
-  assert.deepEqual(await readdir(join(root, '2302')), ['A. Ooowl.problem', 'A.py']);
-  assert.match(await readFile(put('A. Ooowl.problem'), 'utf8'), /mine/);
+  await store.ensureQuestion(problem);
+  assert.deepEqual(await readdir(join(root, '2302')), ['A.problem', 'A.py']);
+});
+
+test('a question gets its name when that is known', async () => {
+  const root = join(folder, 'nameless');
+  const store = await Store.open(root);
+  const nameless: Problem = { ...ref, id: '2302A', name: '2302A', tests: [] };
+  await store.start(nameless, '2302/A.py');
+  await store.saveNotes(nameless, 'mine');
+  assert.deepEqual(await readdir(join(root, '2302')), ['A.problem']);
+
+  const again = await Store.open(root);
+  await again.ensureQuestion(await again.merge(ref, page));
+  assert.deepEqual(await readdir(join(root, '2302')), ['A. Ooowl.problem']);
+  assert.match(await readFile(join(root, '2302', 'A. Ooowl.problem'), 'utf8'), /mine/);
+});
+
+test('the names of new files can be chosen', async () => {
+  const problem: Problem = { ...ref, id: '2302A', name: 'Con: a/b?', contestName: 'Round 5 (Div. 1)', source: '2302/main.py', tests: [] };
+  const nameless = { ...problem, name: '2302A', contestName: undefined };
+  const names = (pattern: string) => [problem, nameless].map(each => questionName(pattern, each));
+  assert.deepEqual(names('${index}. ${name}'), ['A. Con a b', 'A']);
+  assert.deepEqual(names('${solution}'), ['main', 'main']);
+  assert.deepEqual(names('${name}'), ['Con a b', 'A']);
+  assert.deepEqual(names('../${contest}/${slug} ${rating}'), ['.. 2302 con-ab unrated', '.. 2302 2302a unrated']);
+  assert.deepEqual(names(' '), ['A. Con a b', 'A']);
+  assert.deepEqual(names('nul'), ['nul_', 'nul_']);
+  assert.deepEqual([problem, nameless].map(each => contestFileName('${contestName}', each)), ['Round 5 (Div. 1)', '']);
+  assert.deepEqual(['', 'aux', '${contest}/x'].map(pattern => contestFileName(pattern, problem)), ['', 'aux_', '2302 x']);
+});
+
+test('files keep their names when the setting changes', async () => {
+  const root = join(folder, 'patterns');
+  let names = { question: '${solution}', contest: '${contest} ${contestName}' };
+  const store = await Store.open(root, () => names);
+  const problem = await store.merge(ref, page);
+  await store.start(problem, '2302/A.py');
+  await store.saveContest(problem, 'Round 5');
+  await store.saveNotes(problem, 'mine');
+  names = { question: '${index}. ${name}', contest: '' };
+  await store.ensureQuestion(problem);
+  await store.saveNotes(problem, 'still mine');
+  await store.saveContest(problem);
+  const next = await store.merge({ ...ref, index: 'B' }, { ...page, name: 'B. Other' });
+  await store.start(next, '2302/B.py');
+  assert.deepEqual((await readdir(join(root, '2302'))).sort(), ['2302 Round 5.contest', 'A.problem', 'B. Other.problem']);
+  assert.equal((await Store.open(root)).get('2302A')!.notes, 'still mine\n');
 });
 
 test('notes changed in a file are brought in, but not over newer ones', async () => {
@@ -188,7 +232,7 @@ test('a contest has one folder and one file', async () => {
   assert.equal(await store.newSource(pattern, { ...next, id: '9B', contestId: 9 }, '.py'), '9 Codeforces Round 1142/B.py');
 
   await store.saveContest(problem);
-  const file = join(root, '2302', 'All problems.contest');
+  const file = join(root, '2302', '.contest');
   assert.equal(await readFile(file, 'utf8'), 'https://codeforces.com/contest/2302\n');
   await rename(file, join(root, '2302', 'round.contest'));
   await store.saveContest(problem);

@@ -80,7 +80,7 @@ Ruby, for example:
 
 ## Privacy and security
 
-The extension talks to codeforces.com and nothing else. You sign in on the Codeforces page itself, and the extension never handles your password. It never presses Submit for you.
+The extension talks to codeforces.com and nothing else. If you save your password, it is kept encrypted and used only to sign in there; see [Your password](#your-password). Your code is sent only when you submit. Tests, checkers and other helpers run on your computer with your own rights, just as if you had started them yourself.
 
 ## Development
 

@@ -53,12 +53,7 @@ int main(void) {
     extension: '.py',
     run: [python, '${file}'],
     submitAs: ['PyPy 3.*64', 'PyPy 3', 'Python 3'],
-    template: `import sys
-
-input = sys.stdin.readline
-
-
-def main():
+    template: `def main():
     \${cursor}pass
 
 

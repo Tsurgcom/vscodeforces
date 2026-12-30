@@ -18,7 +18,7 @@ Browse, solve, test and submit Codeforces problems without leaving VS Code.
    ```sh
    npm install
    npm run package
-   code --install-extension codeforces-studio-0.7.0.vsix
+   code --install-extension codeforces-studio-0.7.1.vsix
    ```
 
 2. Click the Codeforces icon in the activity bar and open any problem.

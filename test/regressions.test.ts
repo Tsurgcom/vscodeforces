@@ -1,3 +1,5 @@
+import katex from 'katex';
+import { KATEX, forKatex } from '../webview/tex';
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
@@ -181,4 +183,12 @@ test('limits in less common wordings', () => {
   assert.equal(read('The sum of ', 'n', ' over all test cases is at most ', '10^5', '.')[0].total, true);
   assert.equal(read('The sum of ', 'k_i', ' does not exceed ', '10^5', '.')[0].total, false);
   assert.equal(read('If ', 't_i > 0', ', then a person enters.').length, 0);
+});
+
+test('links inside formulas are links, and only to the web', () => {
+  const html = (tex: string) => katex.renderToString(forKatex(tex), KATEX);
+  const link = html(String.raw`\href{https://en.wikipedia.org/wiki/Rank_(linear_algebra)}{\text{ranks}}`);
+  assert.match(link, /<a href="https:\/\/en\.wikipedia\.org\/wiki\/Rank_\(linear_algebra\)"/);
+  assert.doesNotMatch(link, /#cc0000/);
+  assert.doesNotMatch(html(String.raw`\href{javascript:alert(1)}{x}`), /<a /);
 });

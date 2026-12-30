@@ -2,6 +2,7 @@ import DOMPurify from 'dompurify';
 import katex from 'katex';
 import { type Limit, type Token, findLimits, htmlToTex, variableOf } from './limits';
 import { attachPopover } from './popover';
+import { KATEX, forKatex } from './tex';
 
 /** Turns the HTML from Codeforces into something pleasant to read. */
 
@@ -40,22 +41,10 @@ DOMPurify.addHook('afterSanitizeAttributes', node => {
   }
 });
 
-/** Codeforces uses MathJax, which accepts a few things that KaTeX does not. */
-export const forKatex = (tex: string) =>
-  tex
-    .replace(/\\(text(?:tt|bf|it|rm|sf)?|mbox)\s*\{((?:[^{}\\]|\\.)*)\}/g, (_, name, inner: string) => {
-      // Inside text these are ordinary characters.
-      const plain = inner.replace(/\\.|[#%&_]|\^/g, char => (char === '^' ? '\\textasciicircum{}' : char.length > 1 ? char : `\\${char}`));
-      return `\\${name}{${plain}}`;
-    })
-    .replace(/\\(begin|end)\{(align|eqnarray)(\*?)\}/g, (_, edge, name) =>
-      name === 'align' ? `\\${edge}{aligned}` : edge === 'begin' ? '\\begin{array}{rcl}' : '\\end{array}',
-    );
-
 export function formula(tex: string, displayMode = false): HTMLElement {
   const span = element('span', 'formula');
   span.dataset.tex = tex;
-  katex.render(forKatex(tex), span, { displayMode, throwOnError: false, strict: false, colorIsTextColor: true });
+  katex.render(forKatex(tex), span, { displayMode, ...KATEX });
   return span;
 }
 

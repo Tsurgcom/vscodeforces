@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.7.1
+
+- Links inside formulas work instead of showing a red `\href`
+- The Python starter no longer replaces `input`, which left a line break at the end of every string
+
 ## 0.7.0
 
 - Submitting happens in the background, with no page to visit. If your tests fail, you are asked first

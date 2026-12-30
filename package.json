@@ -2,7 +2,7 @@
   "name": "codeforces",
   "displayName": "Codeforces for Visual Studio Code",
   "description": "Find, test and submit Codeforces problems in VS Code. Unofficial. No telemetry: your handle, password and code go only to Codeforces.",
-  "version": "0.10.1",
+  "version": "0.11.0",
   "publisher": "tsurg",
   "license": "MIT",
   "private": true,
@@ -932,7 +932,6 @@
     "dompurify": "^3.5.2",
     "esbuild": "^0.28.2",
     "katex": "^0.19.5",
-    "playwright-core": "^1.66.1",
     "preact": "^11.3.0",
     "typescript": "^7.1.2"
   },
